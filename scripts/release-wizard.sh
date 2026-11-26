@@ -318,13 +318,14 @@ release_assets() {
   printf '%s\n' "Stardraft-$1-arm64.dmg" "Stardraft-$1-arm64-mac.zip" "latest-mac.yml" "Stardraft-Setup-$1.exe" "latest.yml" | LC_ALL=C sort
 }
 
-# wait_for_run WORKFLOW BRANCH는 그 브랜치·태그에서 가장 최근 워크플로 실행이 끝날 때까지 지켜본다. 실패하면 거짓.
+# wait_for_run WORKFLOW BRANCH는 그 브랜치·태그에서 방금 푸시한 커밋(HEAD)의 워크플로 실행이 끝날 때까지 지켜본다. 실패하면 거짓.
 wait_for_run() {
-  # 워크플로 파일 이름, 브랜치·태그, 찾은 실행 ID, 찾은 횟수.
-  local workflow="$1" branch="$2" id="" tries=0
-  # 푸시 직후에는 실행이 아직 목록에 없을 수 있다.
+  # 워크플로 파일 이름, 브랜치·태그, 방금 푸시한 커밋, 찾은 실행 ID, 찾은 횟수.
+  local workflow="$1" branch="$2" commit id="" tries=0
+  commit=$(git rev-parse HEAD)
+  # 푸시 직후에는 실행이 아직 목록에 없을 수 있다. 커밋으로 거르지 않으면 그 사이에 앞 커밋의 끝난 실행을 잡는다.
   while [[ -z "$id" && $tries -lt 30 ]]; do
-    id=$(gh run list --repo "$(repo)" --workflow "$workflow" --branch "$branch" --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)
+    id=$(gh run list --repo "$(repo)" --workflow "$workflow" --branch "$branch" --commit "$commit" --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)
     [[ -n "$id" ]] || { sleep 4; tries=$((tries + 1)); }
   done
   [[ -n "$id" ]] || { warn "$workflow 실행을 찾지 못했습니다: https://github.com/$(repo)/actions"; return 1; }

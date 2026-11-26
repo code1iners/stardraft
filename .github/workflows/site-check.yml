@@ -1,0 +1,36 @@
+# 하루에 한 번 다운로드 사이트가 설치 파일을 내주는지 본다. 실패하면 GitHub가 저장소 주인에게 메일로 알린다.
+# 사이트의 GitHub 토큰이 만료되거나 Release에 설치 파일이 빠지면 방문자가 받지 못하는데, 직접 눌러 보기 전에는 알 길이 없다.
+name: Site check
+
+on:
+  schedule:
+    # 매일 09:00 KST.
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    name: 다운로드 사이트 점검
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE: https://stardraft.squadify.app
+    steps:
+      - name: 첫 페이지
+        run: curl -fsS -o /dev/null --retry 2 "$SITE/"
+      - name: 최근 Release 목록
+        run: |
+          version=$(curl -fsS --retry 2 "$SITE/api/releases" | jq -er '.releases[0].version')
+          echo "최신 버전: $version"
+      - name: 설치 파일 주소
+        run: |
+          for os in mac windows; do
+            target=$(curl -sS -o /dev/null --retry 2 -w '%{http_code} %{redirect_url}' "$SITE/download/$os")
+            echo "/download/$os -> $target"
+            case "$target" in
+              "302 https://github.com/${{ github.repository }}/releases/download/"*) ;;
+              *) echo "::error::/download/$os 가 설치 파일로 보내지 않습니다: $target"; exit 1 ;;
+            esac
+          done

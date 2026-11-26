@@ -199,6 +199,7 @@ describe('다운로드 사이트 페이지', () => {
     const text = textOf(section('uninstall'));
 
     expect(text).toContain('~/Library/Application Support/Stardraft/');
+    expect(text).toContain('~/Library/Logs/Stardraft/');
     expect(text).toContain('%APPDATA%\\Stardraft\\');
     expect(text).toContain('Stardraft Safe Storage');
   });

@@ -212,6 +212,30 @@ describe('맥락 수집: 댓글 스레드 묶음', () => {
     expect(result.context.otherComments.map((comment) => comment.id)).toEqual(['900000101']);
   });
 
+  it('멘션이 일어난 대댓글이 사람 글이어도 첨부 때문에 systemCode(S13)가 붙어 오면 사라진 멘션으로 보지 않고 맥락에 넣는다. 다른 시스템 대댓글은 그대로 뺀다', async () => {
+    const flow = new FakeFlowApi();
+    flow.addPost({ postId: POST_ID, title: '오류 문의', textComponents: [{ contents: '본문', mentions: [] }] });
+    flow.addComment(POST_ID, { commentId: '900000102', contents: '로그인이 안 됩니다', registerId: SENDER, registerName: '보낸 사람', registeredDateTime: at(1) });
+    flow.addReply(POST_ID, '900000102', {
+      replyId: '9000201',
+      contents: `${MY_MARKUP} 캡처를 확인해 주세요`,
+      registerId: SENDER,
+      registerName: '보낸 사람',
+      registeredDateTime: at(2),
+      systemCode: 'S13',
+      attachments: ['캡처.png'],
+    });
+    flow.addReply(POST_ID, '900000102', { replyId: '9000202', contents: '업무 상태를 바꿨습니다.', systemCode: 'S45_2^^대기^^진행', registeredDateTime: at(3) });
+
+    const result = await collectBundleContext(flow, bundle('900000102', [mention({ remarkId: '900000102', replyId: '9000201' })]), NOW, [ME]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.goneMentions).toEqual([]);
+    expect(result.myMentions).toEqual([{ postId: POST_ID, remarkId: '900000102', replyId: '9000201' }]);
+    expect(result.context.targetThread?.replies).toMatchObject([{ id: '9000201', authorId: SENDER, mention: true, attachments: ['캡처.png'] }]);
+  });
+
   it('머리 댓글이 목록에 없으면 대상 댓글 스레드가 사라졌다고, 조회가 실패하면 그 실패를 돌려준다', async () => {
     const flow = threadFlow();
     await expect(collectBundleContext(flow, bundle('900000999', [mention({ remarkId: '900000999' })]), NOW, [ME])).resolves.toEqual({

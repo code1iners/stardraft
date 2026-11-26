@@ -182,8 +182,15 @@ export async function collectBundleContext(api: FlowApi, bundle: ContextTarget, 
     /** 머리 댓글의 대댓글 전부. */
     const replies = head.replyHasNext ? await allReplies(api, bundle.postId, head.commentId) : { ok: true as const, value: head.replies };
     if (!replies.ok) return replies;
-    /** 사람이 쓴 대댓글. 오래된 것부터다. */
-    const humanReplies = replies.value.filter(isHumanRemark).sort(compareRemarks((reply) => reply.replyId));
+    /** 묶음의 멘션이 일어난 대댓글 ID. */
+    const mentionedReplyIds = new Set(bundle.mentions.filter((mention) => mentionPlaceOf(mention) === 'reply').map((mention) => mention.replyId));
+    /**
+     * 사람이 쓴 대댓글. 오래된 것부터다. 머리 댓글처럼 첨부가 있는 사람 글에도 `systemCode`가 붙어 오므로,
+     * 멘션이 일어난 대댓글은 `systemCode`가 있어도 사람 글로 둔다.
+     */
+    const humanReplies = replies.value
+      .filter((reply) => isHumanRemark(reply) || mentionedReplyIds.has(reply.replyId))
+      .sort(compareRemarks((reply) => reply.replyId));
     targetThread = { ...remarkOf(head.commentId, head), replies: humanReplies.map((reply) => remarkOf(reply.replyId, reply)) };
     myAnswers = myAnswersAmong(humanReplies, myIds);
     stillMentions = (mention) => {

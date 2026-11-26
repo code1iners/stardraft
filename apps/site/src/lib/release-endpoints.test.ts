@@ -42,7 +42,7 @@ function toGitHubRelease(release: FakeRelease) {
 }
 
 /** 받은 요청을 기록하고, 들고 있는 Release 목록으로 GitHub API처럼 답하는 가짜 fetch. */
-function fakeGitHub(releases: FakeRelease[], options: { status?: number } = {}) {
+function fakeGitHub(releases: FakeRelease[], options: { status?: number; tokenExpired?: boolean } = {}) {
   /** 받은 요청. */
   const requests: Request[] = [];
   /** 가짜 fetch. */
@@ -52,6 +52,8 @@ function fakeGitHub(releases: FakeRelease[], options: { status?: number } = {}) 
 
     // 대본에 오류 응답이 있나요?
     if (options.status) return new Response('{}', { status: options.status });
+    // 만료된 토큰을 실어 보내면 GitHub는 공개 정보에도 401로 답한다.
+    if (options.tokenExpired && request.headers.has('Authorization')) return Response.json({ message: 'Bad credentials' }, { status: 401 });
 
     const url = new URL(request.url);
     const base = `/repos/${OWNER}/${REPO}/releases`;
@@ -109,6 +111,16 @@ describe('최신 버전 다운로드 (/download/<os>)', () => {
 
     expect((await latestDownloadResponse(onlyDraft.source, 'mac')).status).toBe(404);
     expect((await latestDownloadResponse(noExe.source, 'windows')).status).toBe(404);
+  });
+
+  it('토큰이 만료되어 GitHub가 401로 답하면 인증 없이 한 번 더 불러 302 한다', async () => {
+    const { source, requests } = fakeGitHub([{ tag: 'v0.2.0' }], { tokenExpired: true });
+
+    const response = await latestDownloadResponse(source, 'mac');
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('Location')).toBe(`https://github.com/${OWNER}/${REPO}/releases/download/v0.2.0/Stardraft-0.2.0-arm64.dmg`);
+    expect(requests.map((request) => request.headers.get('Authorization'))).toEqual(['Bearer fake-read-token', null]);
   });
 
   it('GitHub가 오류로 답하거나 연결되지 않으면 502이고 CDN에 담아 두지 않는다', async () => {

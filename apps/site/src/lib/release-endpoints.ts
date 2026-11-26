@@ -43,23 +43,29 @@ function parseOs(value: string | undefined): InstallerOs | null {
   return INSTALLER_OSES.find((os) => os === value) ?? null;
 }
 
-/** GitHub API를 부른다. 404면 null, 그 밖의 실패는 GitHubUnavailableError. */
-async function requestGitHub<T>(source: ReleaseSource, path: string): Promise<T | null> {
+/** GitHub API를 한 번 부른다. 연결하지 못하면 GitHubUnavailableError. */
+async function fetchGitHub(source: ReleaseSource, path: string, token: string | undefined): Promise<Response> {
   /** 요청 머리글. */
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
     'User-Agent': 'stardraft-site',
   };
-  if (source.token) headers.Authorization = `Bearer ${source.token}`;
+  if (token) headers.Authorization = `Bearer ${token}`;
 
-  /** GitHub 응답. */
-  let response: Response;
   try {
-    response = await source.fetch(`https://api.github.com/repos/${source.owner}/${source.repo}${path}`, { headers });
+    return await source.fetch(`https://api.github.com/repos/${source.owner}/${source.repo}${path}`, { headers });
   } catch (error) {
     throw new GitHubUnavailableError('GitHub에 연결하지 못했습니다.', { cause: error });
   }
+}
+
+/** GitHub API를 부른다. 404면 null, 그 밖의 실패는 GitHubUnavailableError. */
+async function requestGitHub<T>(source: ReleaseSource, path: string): Promise<T | null> {
+  /** GitHub 응답. */
+  let response = await fetchGitHub(source, path, source.token);
+  // 토큰이 만료되거나 지워지면 GitHub는 공개 정보에도 401로 답한다. 다운로드가 함께 멈추지 않게 인증 없이 한 번 더 부른다.
+  if (response.status === 401 && source.token) response = await fetchGitHub(source, path, undefined);
   if (response.status === 404) return null;
   if (!response.ok) throw new GitHubUnavailableError(`GitHub가 ${response.status}로 답했습니다.`);
   return (await response.json()) as T;

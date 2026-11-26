@@ -149,10 +149,12 @@ export function latestDownloadResponse(source: ReleaseSource, osParam: string | 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 /** `/download/<버전>/<os>`: 그 버전의 공개 Release 설치 파일로 302 한다. */
-export function versionDownloadResponse(source: ReleaseSource, version: string | undefined, osParam: string | undefined): Promise<Response> {
+export function versionDownloadResponse(source: ReleaseSource, versionParam: string | undefined, osParam: string | undefined): Promise<Response> {
   /** 받을 OS. */
   const os = parseOs(osParam);
   if (!os) return unknownOsResponse();
+  /** 받을 버전. 페이지와 GitHub 태그가 `v0.1.0`으로 적으므로 앞의 `v`도 받는다. */
+  const version = versionParam?.replace(/^v/, '');
   if (!version || !VERSION_PATTERN.test(version)) return Promise.resolve(textError(404, '버전 모양이 아닙니다. 예: /download/0.1.0/mac'));
 
   return withGitHubErrors(

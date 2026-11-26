@@ -147,6 +147,15 @@ describe('버전별 다운로드 (/download/<버전>/<os>)', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store');
   });
 
+  it('페이지와 태그에 적힌 대로 앞에 v를 붙인 버전도 받는다', async () => {
+    const { source } = fakeGitHub([{ tag: 'v0.1.0' }]);
+
+    const response = await versionDownloadResponse(source, 'v0.1.0', 'windows');
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('Location')).toBe(`https://github.com/${OWNER}/${REPO}/releases/download/v0.1.0/Stardraft-Setup-0.1.0.exe`);
+  });
+
   it('초안과 사전 릴리스로 멈춘 버전, 없는 버전은 404', async () => {
     const { source } = fakeGitHub([{ tag: 'v0.3.0', draft: true }, { tag: 'v0.2.0', prerelease: true }, { tag: 'v0.1.0' }]);
 

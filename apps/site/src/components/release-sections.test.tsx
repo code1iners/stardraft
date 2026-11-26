@@ -48,7 +48,19 @@ describe('지금 버전의 파일 표', () => {
     expect(html).toContain('href="/download/0.2.0/mac"');
     expect(html).toContain('href="/download/0.2.0/windows"');
     expect(html).toContain('121 MB');
-    expect(html).toContain('shasum -a 256 ~/Downloads/Stardraft-0.2.0-arm64.dmg');
-    expect(html).toContain('Get-FileHash &quot;$env:USERPROFILE\\Downloads\\Stardraft-Setup-0.2.0.exe&quot;');
+    expect(html).toContain(`echo &quot;${'a'.repeat(64)}  $HOME/Downloads/Stardraft-0.2.0-arm64.dmg&quot; | shasum -a 256 -c`);
+    expect(html).toContain(`(Get-FileHash &quot;$env:USERPROFILE\\Downloads\\Stardraft-Setup-0.2.0.exe&quot;).Hash -eq &quot;${'c'.repeat(64)}&quot;`);
+    expect(html).toContain('macOS는 <code>OK</code>, Windows는 <code>True</code>가 나오면 같은 파일입니다.');
+  });
+
+  it('GitHub가 SHA256을 주지 않은 파일은 값을 계산하는 명령만 보인다', () => {
+    /** SHA256이 없는 Release. */
+    const noDigest = release('0.2.0');
+    noDigest.files = noDigest.files.map((file) => ({ ...file, sha256: null }));
+    const html = renderToStaticMarkup(<CurrentFilesView state={{ status: 'ready', releases: [noDigest] }} />);
+
+    expect(html).toContain('<code>shasum -a 256 ~/Downloads/Stardraft-0.2.0-arm64.dmg</code>');
+    expect(html).toContain('<code>Get-FileHash &quot;$env:USERPROFILE\\Downloads\\Stardraft-Setup-0.2.0.exe&quot;</code>');
+    expect(html).not.toContain('같은 파일입니다');
   });
 });

@@ -3,11 +3,22 @@ import { versionDownloadPath, type InstallerFile, type ReleaseSummary } from '..
 import { CopyButton } from './CopyButton';
 import { useReleases, type ReleasesState } from './use-releases';
 
-/** OS마다 받은 파일의 SHA256을 확인하는 명령. 브라우저의 기본 다운로드 폴더에 받았다고 본다. */
+/**
+ * OS마다 받은 파일의 SHA256을 확인하는 명령. 브라우저의 기본 다운로드 폴더에 받았다고 본다.
+ * 값을 알면 명령이 대신 비교해 결과만 보이고, GitHub가 값을 주지 않은 파일은 계산한 값만 보인다.
+ */
 function hashCommand(file: InstallerFile): { shell: string; command: string } {
-  return file.os === 'mac'
-    ? { shell: 'macOS 터미널', command: `shasum -a 256 ~/Downloads/${file.name}` }
-    : { shell: 'Windows PowerShell', command: `Get-FileHash "$env:USERPROFILE\\Downloads\\${file.name}"` };
+  if (file.os === 'mac') {
+    return {
+      shell: 'macOS 터미널',
+      command: file.sha256
+        ? `echo "${file.sha256}  $HOME/Downloads/${file.name}" | shasum -a 256 -c`
+        : `shasum -a 256 ~/Downloads/${file.name}`,
+    };
+  }
+  /** 받은 파일의 SHA256을 계산하는 PowerShell 명령. */
+  const getHash = `Get-FileHash "$env:USERPROFILE\\Downloads\\${file.name}"`;
+  return { shell: 'Windows PowerShell', command: file.sha256 ? `(${getHash}).Hash -eq "${file.sha256}"` : getHash };
 }
 
 /** 지금 버전의 설치 파일 표와 확인 명령. */
@@ -48,7 +59,15 @@ function FilesTable({ release }: { release: ReleaseSummary }) {
           ))}
         </tbody>
       </table>
-      <p className="small">받은 파일의 값이 위와 같은지 확인하는 명령입니다.</p>
+      <p className="small">
+        받은 파일의 값이 위와 같은지 확인하는 명령입니다.
+        {release.files.some((file) => file.sha256) && (
+          <>
+            {' '}
+            macOS는 <code>OK</code>, Windows는 <code>True</code>가 나오면 같은 파일입니다.
+          </>
+        )}
+      </p>
       <div className="cmds">
         {release.files.map((file) => {
           const { shell, command } = hashCommand(file);

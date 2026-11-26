@@ -1,0 +1,31 @@
+---
+import appIconUrl from '../../../desktop/build/icon.png?url';
+import '../styles/global.css';
+---
+
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>페이지를 찾을 수 없습니다 · Stardraft</title>
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/png" href={appIconUrl} />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap">
+        <a class="brand" href="/"><img src={appIconUrl} width="26" height="26" alt="" />Stardraft</a>
+      </div>
+    </header>
+    <div class="wrap">
+      <main>
+        <section class="first">
+          <h1>페이지를 찾을 수 없습니다</h1>
+          <p class="lead">주소가 바뀌었거나 잘못 입력됐습니다. 다운로드와 설치 안내는 첫 페이지에 있습니다.</p>
+          <p><a class="btn primary lg" href="/">Stardraft 다운로드로 가기</a></p>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

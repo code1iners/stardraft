@@ -56,6 +56,13 @@ describe('다운로드 사이트 페이지', () => {
     expect(textOf(download)).toContain('유료 인증서로 서명하지 않은 오픈소스 앱이라, 설치할 때 macOS와 Windows가 경고를 띄웁니다. 이 주소에서 받은 파일만 설치하세요.');
   });
 
+  it('링크를 붙여 넣은 곳에 제목·한 줄 소개·소개 영상 첫 화면이 미리보기로 뜬다', () => {
+    expect(html).toContain('<meta property="og:title" content="Stardraft 다운로드">');
+    expect(html).toContain('<meta property="og:description" content="업무 중 받은 질문에 대해, 내 PC의 코드 저장소를 읽고 근거가 있는 답변 초안을 만들어 주는 앱입니다.">');
+    expect(html).toContain('<meta property="og:image" content="https://stardraft.squadify.app/tutorial/poster-f596ca02.jpg">');
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+  });
+
   it('설치 안내는 OS 탭과 macOS 5단계·Windows 4단계이고, JS가 돌기 전에는 macOS 탭이 열려 있다', () => {
     const install = section('install');
 

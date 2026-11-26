@@ -9,7 +9,7 @@ import { Changelog } from '../components/Changelog';
 import { CurrentFiles } from '../components/CurrentFiles';
 import { DownloadHero } from '../components/DownloadHero';
 import { InstallGuide } from '../components/InstallGuide';
-import { releaseListUrl, repoUrl } from '../lib/releases';
+import { releaseListUrl, repoUrl, SITE_URL } from '../lib/releases';
 import '../styles/global.css';
 
 /** 소스 코드가 있는 GitHub 저장소 주소. */
@@ -18,6 +18,10 @@ const sourceUrl = repoUrl(VERCEL_GIT_REPO_OWNER);
 const releasesUrl = releaseListUrl(VERCEL_GIT_REPO_OWNER);
 /** 한 줄 소개. 기능 홍보 없이 무엇인지만 적는다. */
 const intro = '업무 중 받은 질문에 대해, 내 PC의 코드 저장소를 읽고 근거가 있는 답변 초안을 만들어 주는 앱입니다.';
+/** 페이지 제목. */
+const title = 'Stardraft 다운로드';
+/** 링크를 붙여 넣은 곳에 미리보기로 뜨는 그림. 소개 영상의 첫 화면이다. */
+const previewImage = new URL('tutorial/poster-f596ca02.jpg', SITE_URL).href;
 
 /** 목차. id는 앱이 여는 섹션 주소(#update, #changelog)와 같다. */
 const sections = [
@@ -37,9 +41,18 @@ const sections = [
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Stardraft 다운로드</title>
+    <title>{title}</title>
     <meta name="description" content={intro} />
     <link rel="canonical" href={Astro.site} />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta property="og:url" content={SITE_URL} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={intro} />
+    <meta property="og:image" content={previewImage} />
+    <meta property="og:image:width" content="1920" />
+    <meta property="og:image:height" content="1080" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/png" href={appIconUrl} />
   </head>
   <body>

@@ -411,7 +411,7 @@ push_tag_and_check() {
   require "main 최신 커밋에 v$version 태그를 달아 푸시할까요?"
   git rev-parse -q --verify "refs/tags/v$version" >/dev/null || run git tag -a "v$version" -m "v$version"
   run git push origin "v$version"
-  wait_for_run release.yml "v$version" || stop_here "태그 워크플로가 실패했습니다. 로그의 오류를 고친 뒤, 버전을 올려 새 태그를 달거나 태그를 지우고 다시 다세요."
+  wait_for_run release.yml "v$version" || stop_here "태그 워크플로가 실패했습니다. 러너를 배정받지 못한 실패(The job was not acquired by Runner)면 위 주소의 실행 번호로 gh run rerun <실행 번호> 를 돌린 뒤 이 단계를 다시 하세요. 그 밖에는 로그의 오류를 고친 뒤, 버전을 올려 새 태그를 달거나 태그를 지우고 다시 다세요."
   actual=$(gh release view "v$version" --repo "$(repo)" --json isDraft,assets --jq 'select(.isDraft) | .assets[].name' | LC_ALL=C sort)
   say "초안 Release v${version}의 파일:"
   printf '%s\n' "$actual" | sed 's/^/    /'

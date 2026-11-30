@@ -66,11 +66,11 @@ export function projectStatusText(project: SentryProjectSnapshot, status: Sentry
   }
 }
 
-/** 편집 창을 열었을 때의 저장소와 재현 허용. 추가 창은 `null`이다. */
-export interface ReproductionBaseline {
-  /** 열었을 때 매핑된 저장소. 없으면 `null`. */
+/** 프로젝트의 저장소와 재현 허용 한 쌍. 편집 창을 열었을 때의 값이면 추가 창에서는 `null`이고, 창 안에서 고르는 임시 값으로도 쓴다. */
+export interface RepoReproduction {
+  /** 매핑된 저장소. 없으면 `null`. */
   repoPath: string | null;
-  /** 열었을 때 저장된 재현 허용. */
+  /** 재현 허용. */
   reproductionEnabled: boolean;
 }
 
@@ -79,12 +79,21 @@ export interface ReproductionBaseline {
  * 허용한 것은 이전 저장소의 코드와 `.env`이므로 다른 폴더로 바꾸거나 지우면 체크가 풀린다.
  * 같은 폴더를 다시 고르면 그대로 두고, 열었을 때의 저장소로 되돌리면 열었을 때의 체크로 돌아간다. 추가 창은 건드리지 않는다.
  */
-export function reproductionAfterRepoChange(baseline: ReproductionBaseline | null, checked: boolean, current: string | null, next: string | null): boolean {
+export function reproductionAfterRepoChange(baseline: RepoReproduction | null, checked: boolean, current: string | null, next: string | null): boolean {
   if (baseline === null || next === current) return checked;
   return next === baseline.repoPath ? baseline.reproductionEnabled : false;
 }
 
-/** 체크 상자 아래에 "저장소를 바꿔서 재현 허용을 껐습니다" 이유를 보일지 여부. 켜 두었던 프로젝트의 저장소가 바뀌어 체크가 풀려 있을 때다. */
-export function reproductionOffByRepoChange(baseline: ReproductionBaseline | null, repoPath: string | null, checked: boolean): boolean {
-  return baseline !== null && baseline.reproductionEnabled && repoPath !== baseline.repoPath && !checked;
+/** 편집·추가 창 안의 재현 허용 임시 값. 저장소와 체크, 그리고 저장소를 바꿔서 체크가 풀렸는지 여부다. */
+export interface ReproductionDraft extends RepoReproduction {
+  /** 저장소를 바꿔서 체크가 풀렸는지 여부. 참이면 체크 상자 아래에 이유를 보인다. 사용자가 체크 상자를 직접 누르면 거짓이 된다. */
+  offByRepoChange: boolean;
+}
+
+/** 저장소를 `next`로 바꾼 창의 값. 체크는 `reproductionAfterRepoChange`가 정하고, 그 때문에 풀렸으면 이유를 남긴다. */
+export function withRepoPath(current: ReproductionDraft, baseline: RepoReproduction | null, next: string | null): ReproductionDraft {
+  /** 바꾼 뒤의 체크. */
+  const reproductionEnabled = reproductionAfterRepoChange(baseline, current.reproductionEnabled, current.repoPath, next);
+  // 이미 저장소 때문에 풀려 있었다면 다른 폴더로 또 바꿔도 이유를 유지한다. 체크가 돌아왔으면 이유는 없다.
+  return { repoPath: next, reproductionEnabled, offByRepoChange: !reproductionEnabled && (current.offByRepoChange || current.reproductionEnabled) };
 }

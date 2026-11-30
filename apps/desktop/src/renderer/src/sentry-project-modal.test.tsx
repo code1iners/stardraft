@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { SentryCandidatesSnapshot, SentryProjectSnapshot } from '../../shared/ipc';
 import { ReproductionGroup, SentryProjectModal } from './SentryProjectModal';
-import { folderName, projectFilterSummary, projectStatus, reproductionAfterRepoChange, reproductionOffByRepoChange } from './sentry-project-text';
+import { folderName, projectFilterSummary, projectStatus, reproductionAfterRepoChange, withRepoPath, type ReproductionDraft } from './sentry-project-text';
 
 /** 등록할 수 있는 프로젝트 목록. `웹`은 `production`이 있고 `배치`는 없다. */
 const LOADED: SentryCandidatesSnapshot = {
@@ -198,18 +198,29 @@ describe('Sentry 프로젝트 모달: 저장소를 바꾸면 재현 허용 체�
 
   it('꺼져 있던 프로젝트는 저장소를 바꿔도 체크가 꺼진 채이고 이유도 보이지 않는다', () => {
     expect(reproductionAfterRepoChange(OFF, false, '/fake/work/web-app', '/fake/work/other')).toBe(false);
-    expect(reproductionOffByRepoChange(OFF, '/fake/work/other', false)).toBe(false);
+    expect(withRepoPath({ ...OFF, offByRepoChange: false }, OFF, '/fake/work/other')).toEqual({ repoPath: '/fake/work/other', reproductionEnabled: false, offByRepoChange: false });
   });
 
   it('추가 창은 저장소를 바꿔도 체크를 건드리지 않는다', () => {
     expect(reproductionAfterRepoChange(null, true, '/fake/work/a', '/fake/work/b')).toBe(true);
-    expect(reproductionOffByRepoChange(null, '/fake/work/b', false)).toBe(false);
+    expect(withRepoPath({ repoPath: '/fake/work/a', reproductionEnabled: true, offByRepoChange: false }, null, '/fake/work/b')).toMatchObject({ reproductionEnabled: true, offByRepoChange: false });
   });
 
-  it('이유는 켜 두었던 프로젝트의 저장소가 바뀌어 체크가 풀려 있을 때만 보인다', () => {
-    expect(reproductionOffByRepoChange(ON, '/fake/work/other', false)).toBe(true);
-    expect(reproductionOffByRepoChange(ON, '/fake/work/other', true)).toBe(false);
-    expect(reproductionOffByRepoChange(ON, '/fake/work/web-app', false)).toBe(false);
+  it('켜 두었던 프로젝트의 저장소가 바뀌어 체크가 풀리면 이유가 남고, 다른 폴더로 또 바꿔도 유지되며, 원래 저장소로 돌아오면 사라진다', () => {
+    /** 열었을 때의 창 값. */
+    const opened: ReproductionDraft = { ...ON, offByRepoChange: false };
+    const changed = withRepoPath(opened, ON, '/fake/work/other');
+    expect(changed).toEqual({ repoPath: '/fake/work/other', reproductionEnabled: false, offByRepoChange: true });
+
+    expect(withRepoPath(changed, ON, '/fake/work/third').offByRepoChange).toBe(true);
+    expect(withRepoPath(changed, ON, '/fake/work/web-app')).toEqual({ ...ON, offByRepoChange: false });
+  });
+
+  it('사용자가 체크를 직접 풀어 둔 상태에서 저장소를 바꾸면 저장소 때문에 껐다는 이유는 붙지 않는다', () => {
+    /** 켜 두었다가 사용자가 직접 체크를 푼 창 값. */
+    const unchecked: ReproductionDraft = { ...ON, reproductionEnabled: false, offByRepoChange: false };
+
+    expect(withRepoPath(unchecked, ON, '/fake/work/other').offByRepoChange).toBe(false);
   });
 });
 

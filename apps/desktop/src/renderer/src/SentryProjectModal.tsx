@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   SENTRY_LEVEL_IDS,
   type SentryCandidateSnapshot,
@@ -12,9 +12,9 @@ import {
   CANDIDATES_FAILURE_TEXT,
   SAVE_FAILURE_TEXT,
   environmentLabel,
-  reproductionAfterRepoChange,
-  reproductionOffByRepoChange,
-  type ReproductionBaseline,
+  withRepoPath,
+  type RepoReproduction,
+  type ReproductionDraft,
 } from './sentry-project-text';
 
 /** 모든 환경을 뜻하는 선택 상자 값. 환경 이름과 겹치지 않게 빈 문자열을 쓴다. */
@@ -35,17 +35,8 @@ interface SentryProjectModalProps {
 }
 
 /** 편집 창을 열었을 때의 저장소와 재현 허용. 추가 창(`editing`이 `null`)은 `null`이다. */
-function baselineOf(editing: SentryProjectSnapshot | null): ReproductionBaseline | null {
+function baselineOf(editing: SentryProjectSnapshot | null): RepoReproduction | null {
   return editing ? { repoPath: editing.repo?.path ?? null, reproductionEnabled: editing.reproductionEnabled } : null;
-}
-
-/** 저장소를 `next`로 바꾼 창의 값. 켜 두었던 재현 허용은 새 저장소에 대한 동의가 아니므로 체크가 풀리고, 다시 체크해야 켠다. */
-function withRepoPath(
-  current: { repoPath: string | null; reproductionEnabled: boolean },
-  baseline: ReproductionBaseline | null,
-  next: string | null,
-): { repoPath: string | null; reproductionEnabled: boolean } {
-  return { repoPath: next, reproductionEnabled: reproductionAfterRepoChange(baseline, current.reproductionEnabled, current.repoPath, next) };
 }
 
 /** 필터 기본값에 쓰는 환경. `production`이 있으면 그것, 없으면 모든 환경이다. */
@@ -71,8 +62,13 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
    * 고른 저장소 폴더(없으면 `null`)와 재현 허용 체크 상태. 창 안의 임시 값이다.
    * 저장소를 바꾸면 체크도 함께 바뀌므로 한 값으로 묶어 둔다.
    */
-  const [draft, setDraft] = useState({ repoPath: editing?.repo?.path ?? null, reproductionEnabled: editing?.reproductionEnabled ?? false });
-  const { repoPath, reproductionEnabled } = draft;
+  const [draft, setDraft] = useState<ReproductionDraft>({
+    repoPath: editing?.repo?.path ?? null,
+    reproductionEnabled: editing?.reproductionEnabled ?? false,
+    offByRepoChange: false,
+  });
+  /** 위 임시 값을 풀어 쓴 이름. */
+  const { repoPath, reproductionEnabled, offByRepoChange } = draft;
   /** 저장 요청을 보내고 결과를 기다리는 중인지 여부. */
   const [saving, setSaving] = useState(false);
   /** 마지막 저장의 실패 이유. */
@@ -82,7 +78,7 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
   /** 처음 초점을 줄 [취소] 버튼. */
   const cancelRef = useRef<HTMLButtonElement>(null);
   /** 편집 창을 열었을 때의 저장소와 재현 허용. 추가 창은 `null`이다. */
-  const baseline = baselineOf(editing);
+  const baseline = useMemo(() => baselineOf(editing), [editing]);
   /** 목록에서 고를 수 있는 프로젝트(이미 등록한 것은 뺀다). */
   const choices: SentryCandidateSnapshot[] =
     candidates.status === 'loaded' ? candidates.projects.filter((project) => !registeredIds.has(project.projectId)) : [];
@@ -109,7 +105,7 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
     function followSaveResults() {
       return window.stardraft.onEvent((event) => {
         if (event.type === 'sentry-draft-folder-picked') {
-          setDraft((current) => withRepoPath(current, baselineOf(editing), event.path));
+          setDraft((current) => withRepoPath(current, baseline, event.path));
         } else if (event.type === 'sentry-project-saved') {
           setSaving(false);
           if (event.result === 'registered' || event.result === 'updated') onClose();
@@ -117,7 +113,7 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
         }
       });
     },
-    [onClose, editing],
+    [onClose, baseline],
   );
 
   /** 프로젝트를 고른다. 환경은 그 프로젝트의 기본값(`production`이 있으면 그것)으로 맞춘다. */
@@ -274,9 +270,9 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
         {showsReproduction && (
           <ReproductionGroup
             enabled={reproductionEnabled}
-            offByRepoChange={reproductionOffByRepoChange(baseline, repoPath, reproductionEnabled)}
+            offByRepoChange={offByRepoChange}
             disabled={saving}
-            onChange={(enabled) => setDraft((current) => ({ ...current, reproductionEnabled: enabled }))}
+            onChange={(enabled) => setDraft((current) => ({ ...current, reproductionEnabled: enabled, offByRepoChange: false }))}
           />
         )}
 

@@ -424,7 +424,8 @@ export class SentryProjects {
 
   /**
    * 등록한 프로젝트의 필터와 저장소, 재현 허용을 바꾼다. 기준 시각은 그대로다. `repoPath`가 `null`이면 저장소 매핑을 지운다.
-   * 재현 허용은 바꾼 뒤의 저장소 매핑으로 판단한다. 환경은 등록할 때와 달리 목록과 견주지 않는다. 그 사이 환경이 목록에서 빠져도 고른 값은 남겨야 하기 때문이다.
+   * 재현 허용은 요청 값을 바꾼 뒤의 저장소 매핑으로 판단한다. 저장소를 바꾸면서 켠다는 요청은 새 저장소에 대한 동의로 받고,
+   * 켜지 않고 바꾸면 꺼진다(편집 창이 저장소를 바꾸면 체크를 풀어 보낸다). 환경은 등록할 때와 달리 목록과 견주지 않는다. 그 사이 환경이 목록에서 빠져도 고른 값은 남겨야 하기 때문이다.
    */
   async update(projectId: string, input: SentryProjectInput): Promise<SentryUpdateOutcome> {
     /** 정리한 필터. */
@@ -456,6 +457,7 @@ export class SentryProjects {
   /**
    * 폴더 선택 창에서 고른 폴더를 프로젝트의 저장소로 정한다. 저장소 칸의 [바꾸기…]·[폴더 고르기…]가 쓴다.
    * 등록하지 않은 프로젝트나 받지 않는 폴더(네트워크·WSL)면 바꾸지 않고 받지 않은 폴더를 돌려준다.
+   * 다른 경로로 바뀌면 재현 허용을 끈다. 사용자가 허용한 것은 이전 저장소의 코드와 `.env`이기 때문이다. 같은 경로면 그대로 둔다.
    */
   async setRepo(projectId: string, path: string): Promise<RejectedFolder | null> {
     /** 저장소로 받는 폴더. */
@@ -463,8 +465,15 @@ export class SentryProjects {
     if (repo.path === null) return repo.rejected;
     /** 저장한 결과. */
     const saved = await this.updates.run(async () => {
-      if (!(projectId in this.registered)) return false;
-      return this.save(this.registered, { ...this.mappings, [projectId]: [repo.path!] });
+      /** 지금 등록. */
+      const current = this.registered[projectId];
+      if (!current) return false;
+      /** 저장소가 다른 경로로 바뀌었는지 여부. 매핑이 없다가 생긴 것도 바뀐 것이다. */
+      const changed = this.mappings[projectId]?.[0] !== repo.path;
+      return this.save(changed ? { ...this.registered, [projectId]: { ...current, reproductionEnabled: false } } : this.registered, {
+        ...this.mappings,
+        [projectId]: [repo.path!],
+      });
     });
     if (saved) {
       this.emit();

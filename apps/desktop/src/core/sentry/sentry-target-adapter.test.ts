@@ -1185,6 +1185,23 @@ describe('Sentry 어댑터: 재현하는 진단', () => {
     }
   });
 
+  it('재현을 켠 프로젝트의 저장소를 다른 폴더로 바꾸면 다음 진단은 읽기 전용으로 돈다', async () => {
+    const env = await setup({ reproduction: { enabled: true } });
+    /** 바꿀 저장소. 원본과 같은 내용이 필요 없고 폴더만 있으면 된다. */
+    const other = makeDir();
+    await env.projects.setRepo('11', other);
+    await env.detect('101');
+    env.executor.script({ outcome: { type: 'completed', output: reportOutput(other) } });
+
+    await env.queue.start();
+    await settle();
+
+    expect(env.executor.requests[0]!.reproduction ?? null).toBeNull();
+    expect(env.executor.requests[0]!.readRoots).toEqual([other]);
+    expect(existsSync(env.copiesRoot)).toBe(false);
+    expect(env.byIssue('101')!.report).toMatchObject({ reproduction: { result: 'impossible', impossibleReason: 'not-allowed' }, run: { reproductionAllowed: false } });
+  });
+
   it('사본을 만들지 못하면 코드만 읽고 진단하고, 재현 칸은 앱이 불가(환경 실패)로 채운다', async () => {
     const env = await setup({ reproduction: { enabled: true, failClone: true } });
     await env.detect('101');

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   SENTRY_LEVEL_IDS,
   type SentryCandidateSnapshot,
@@ -8,7 +8,14 @@ import {
   type SentryProjectSnapshot,
 } from '../../shared/ipc';
 import { ALLOWED_THINGS } from './reproduction-text';
-import { CANDIDATES_FAILURE_TEXT, SAVE_FAILURE_TEXT, environmentLabel } from './sentry-project-text';
+import {
+  CANDIDATES_FAILURE_TEXT,
+  SAVE_FAILURE_TEXT,
+  environmentLabel,
+  withRepoPath,
+  type RepoReproduction,
+  type ReproductionDraft,
+} from './sentry-project-text';
 
 /** 모든 환경을 뜻하는 선택 상자 값. 환경 이름과 겹치지 않게 빈 문자열을 쓴다. */
 const ALL_ENVIRONMENTS = '';
@@ -25,6 +32,11 @@ interface SentryProjectModalProps {
   reproductionSupported: boolean;
   /** 모달을 닫는다. */
   onClose: () => void;
+}
+
+/** 편집 창을 열었을 때의 저장소와 재현 허용. 추가 창(`editing`이 `null`)은 `null`이다. */
+function baselineOf(editing: SentryProjectSnapshot | null): RepoReproduction | null {
+  return editing ? { repoPath: editing.repo?.path ?? null, reproductionEnabled: editing.reproductionEnabled } : null;
 }
 
 /** 필터 기본값에 쓰는 환경. `production`이 있으면 그것, 없으면 모든 환경이다. */
@@ -46,10 +58,17 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
   const [environment, setEnvironment] = useState(editing ? (editing.environment ?? ALL_ENVIRONMENTS) : ALL_ENVIRONMENTS);
   /** 고른 레벨. */
   const [levels, setLevels] = useState<SentryLevelId[]>(editing ? editing.levels : ['fatal', 'error']);
-  /** 고른 저장소 폴더. 없으면 `null`. */
-  const [repoPath, setRepoPath] = useState<string | null>(editing?.repo?.path ?? null);
-  /** 재현 허용 체크 상태. 창 안의 임시 값이다. */
-  const [reproductionEnabled, setReproductionEnabled] = useState(editing?.reproductionEnabled ?? false);
+  /**
+   * 고른 저장소 폴더(없으면 `null`)와 재현 허용 체크 상태. 창 안의 임시 값이다.
+   * 저장소를 바꾸면 체크도 함께 바뀌므로 한 값으로 묶어 둔다.
+   */
+  const [draft, setDraft] = useState<ReproductionDraft>({
+    repoPath: editing?.repo?.path ?? null,
+    reproductionEnabled: editing?.reproductionEnabled ?? false,
+    offByRepoChange: false,
+  });
+  /** 위 임시 값을 풀어 쓴 이름. */
+  const { repoPath, reproductionEnabled, offByRepoChange } = draft;
   /** 저장 요청을 보내고 결과를 기다리는 중인지 여부. */
   const [saving, setSaving] = useState(false);
   /** 마지막 저장의 실패 이유. */
@@ -58,7 +77,8 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
   const [confirmingUnregister, setConfirmingUnregister] = useState(false);
   /** 처음 초점을 줄 [취소] 버튼. */
   const cancelRef = useRef<HTMLButtonElement>(null);
-
+  /** 편집 창을 열었을 때의 저장소와 재현 허용. 추가 창은 `null`이다. */
+  const baseline = useMemo(() => baselineOf(editing), [editing]);
   /** 목록에서 고를 수 있는 프로젝트(이미 등록한 것은 뺀다). */
   const choices: SentryCandidateSnapshot[] =
     candidates.status === 'loaded' ? candidates.projects.filter((project) => !registeredIds.has(project.projectId)) : [];
@@ -85,7 +105,7 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
     function followSaveResults() {
       return window.stardraft.onEvent((event) => {
         if (event.type === 'sentry-draft-folder-picked') {
-          setRepoPath(event.path);
+          setDraft((current) => withRepoPath(current, baseline, event.path));
         } else if (event.type === 'sentry-project-saved') {
           setSaving(false);
           if (event.result === 'registered' || event.result === 'updated') onClose();
@@ -93,7 +113,7 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
         }
       });
     },
-    [onClose],
+    [onClose, baseline],
   );
 
   /** 프로젝트를 고른다. 환경은 그 프로젝트의 기본값(`production`이 있으면 그것)으로 맞춘다. */
@@ -240,7 +260,7 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
               {repoPath === null ? '폴더 고르기…' : '바꾸기…'}
             </button>
             {repoPath !== null && (
-              <button type="button" className="btn sm" disabled={saving} onClick={() => setRepoPath(null)}>
+              <button type="button" className="btn sm" disabled={saving} onClick={() => setDraft((current) => withRepoPath(current, baseline, null))}>
                 지우기
               </button>
             )}
@@ -248,26 +268,12 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
         </div>
 
         {showsReproduction && (
-          <fieldset className="field plain-fieldset reproduction-group" disabled={saving}>
-            <legend className="field-label">재현</legend>
-            <p className="field-help muted">켜면 이 프로젝트의 오류를 내 PC에서 직접 따라 해 봅니다.</p>
-            <label className="choice-row">
-              <input type="checkbox" checked={reproductionEnabled} onChange={(event) => setReproductionEnabled(event.target.checked)} />
-              재현 허용
-            </label>
-            {reproductionEnabled && (
-              <div className="reproduction-notice">
-                <p className="field-label">켜면 허용되는 일</p>
-                <ul className="reproduction-list">
-                  {ALLOWED_THINGS.map((thing) => (
-                    <li key={thing}>{thing}</li>
-                  ))}
-                </ul>
-                <p className="danger-text">저장소의 .env 파일을 그대로 씁니다. 운영 키가 들어 있다면 켜지 마세요.</p>
-                <p className="muted small">.env 파일의 값과 MCP 인증 값은 에이전트에게 노출될 수 있습니다. 막을 방법이 없어서 켜기 전에 알려 드립니다.</p>
-              </div>
-            )}
-          </fieldset>
+          <ReproductionGroup
+            enabled={reproductionEnabled}
+            offByRepoChange={offByRepoChange}
+            disabled={saving}
+            onChange={(enabled) => setDraft((current) => ({ ...current, reproductionEnabled: enabled, offByRepoChange: false }))}
+          />
         )}
 
         {failure && (
@@ -315,4 +321,46 @@ function projectPlaceholder(candidates: SentryCandidatesSnapshot, choiceCount: n
   if (candidates.status === 'idle' || candidates.status === 'loading') return '프로젝트를 불러오는 중…';
   if (candidates.status === 'failed') return '프로젝트를 불러오지 못함';
   return choiceCount > 0 ? '프로젝트 고르기' : '등록할 프로젝트가 없습니다';
+}
+
+/** 재현 묶음에 넘기는 값. */
+interface ReproductionGroupProps {
+  /** 재현 허용 체크 상태. */
+  enabled: boolean;
+  /** 저장소를 바꿔서 체크가 풀렸는지 여부. 참이면 체크 상자 아래에 이유를 보인다. */
+  offByRepoChange: boolean;
+  /** 저장하는 중이라 바꿀 수 없는지 여부. */
+  disabled: boolean;
+  /** 체크 상태를 바꾼다. */
+  onChange: (enabled: boolean) => void;
+}
+
+/**
+ * 프로젝트 편집·추가 창의 "재현" 묶음. 체크하면 허용되는 일과 `.env` 주의가 그 자리에 펼쳐진다.
+ * 저장소를 바꿔 체크가 풀렸으면 체크 상자 아래에 이유를 한 줄 보이고, 다시 체크하면 이유가 사라진다.
+ */
+export function ReproductionGroup({ enabled, offByRepoChange, disabled, onChange }: ReproductionGroupProps) {
+  return (
+    <fieldset className="field plain-fieldset reproduction-group" disabled={disabled}>
+      <legend className="field-label">재현</legend>
+      <p className="field-help muted">켜면 이 프로젝트의 오류를 내 PC에서 직접 따라 해 봅니다.</p>
+      <label className="choice-row">
+        <input type="checkbox" checked={enabled} onChange={(event) => onChange(event.target.checked)} />
+        재현 허용
+      </label>
+      {offByRepoChange && !enabled && <p className="muted small">저장소를 바꿔서 재현 허용을 껐습니다. 새 저장소에서도 재현하려면 다시 켜 주세요.</p>}
+      {enabled && (
+        <div className="reproduction-notice">
+          <p className="field-label">켜면 허용되는 일</p>
+          <ul className="reproduction-list">
+            {ALLOWED_THINGS.map((thing) => (
+              <li key={thing}>{thing}</li>
+            ))}
+          </ul>
+          <p className="danger-text">저장소의 .env 파일을 그대로 씁니다. 운영 키가 들어 있다면 켜지 마세요.</p>
+          <p className="muted small">.env 파일의 값과 MCP 인증 값은 에이전트에게 노출될 수 있습니다. 막을 방법이 없어서 켜기 전에 알려 드립니다.</p>
+        </div>
+      )}
+    </fieldset>
+  );
 }

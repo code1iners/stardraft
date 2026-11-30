@@ -24,3 +24,9 @@
 - 움직임 줄이기: `loading-dev` 0.3.8의 `Loop`는 `@media (prefers-reduced-motion: reduce)`에서 `animation: none`을 스스로 적용한다(dist/frame.js 확인). 그래서 `playState`로 따로 맞추지 않았다. Electron 창을 직접 띄워 OS 설정을 켠 화면은 이 세션에서 확인하지 못했다(패키지 CSS 확인까지만).
 - 편집 창 저장 뒤 목록 갱신: 목록은 스냅숏의 `reproductionEnabled`를 그대로 그리므로 저장 후 스냅숏이 바뀌면 따라 바뀐다. 실제 창에서의 확인은 하지 못했다.
 - 전체 시험: desktop 2008건 중 `node-process-runner`의 zsh 5초 시험 1건이 부하로 실패했고 단독 실행은 통과. site의 index-page 1건 실패는 노트에 기록된 기존 실패다.
+- 리뷰 수정(R1·R9·R2, 2026-11-30): 빌드한 앱의 CSP는 `style-src 'self'`라 `loading-dev`가 넣는 인라인 `<style>`(크기·회전·움직임 줄이기 규칙)이 막혀, 배포본에서는 스피너가 멈추고 크기도 보장되지 않았다. 그래서 같은 `Loop` 모양의 16px SVG를 `SentrySection.tsx`에서 직접 그리고(크기는 `width`·`height` 속성), 회전과 `prefers-reduced-motion: reduce` 때 멈춤은 `styles.css`의 `.reproduction-spinner-dash`로 옮겼다. `loading-dev` 의존성은 없앴다. 그래서 첫 항목("`loading-dev`가 의존성에 고정 버전으로 더해졌다")은 더 이상 성립하지 않는다. 16px `Loop` 모양, 강조색, 툴팁 단추, 이름 "재현 켬"은 그대로다.
+- 빌드 확인(`pnpm --filter @stardraft/desktop build`):
+  - `out/renderer/index.html`의 CSP는 `style-src 'self'`이고 `unsafe-inline`이 없다.
+  - `out/renderer/assets/index-*.css`에 `.reproduction-spinner-dash { animation: … infinite }`, `@keyframes reproduction-spinner-dash`, `@media (prefers-reduced-motion: reduce)` 안의 `animation: none`이 들어 있다.
+  - 번들 JS의 스피너 SVG는 `width: "16"`, `height: "16"`이다.
+  - 앱을 띄워 보는 확인은 사용자의 실제 데이터 폴더를 바꾸므로 하지 않았다.

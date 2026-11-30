@@ -67,7 +67,6 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
     reproductionEnabled: editing?.reproductionEnabled ?? false,
     offByRepoChange: false,
   });
-  /** 위 임시 값을 풀어 쓴 이름. */
   const { repoPath, reproductionEnabled, offByRepoChange } = draft;
   /** 저장 요청을 보내고 결과를 기다리는 중인지 여부. */
   const [saving, setSaving] = useState(false);

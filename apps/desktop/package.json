@@ -49,7 +49,6 @@
   },
   "dependencies": {
     "better-sqlite3": "13.0.3",
-    "electron-updater": "6.8.10",
-    "loading-dev": "0.3.8"
+    "electron-updater": "6.8.10"
   }
 }

@@ -185,3 +185,24 @@ describe('설정 "Sentry" 칸의 진단할 프로젝트', () => {
     expect(textOf(htmlOf(NO_TOKEN, 'darwin', PROJECTS))).not.toContain('진단할 프로젝트');
   });
 });
+
+/** 재현을 켠 프로젝트 하나가 있는 목록에서 "재현 켬" 단추의 마크업. */
+function reproductionMarkHtml(): string {
+  const [first, second] = PROJECTS.projects;
+  const html = htmlOf(CONNECTED, 'darwin', { ...PROJECTS, projects: [{ ...first!, reproductionEnabled: true }, second!] });
+  const mark = /<button[^>]*aria-label="재현 켬"[^>]*>(.*?)<\/button>/s.exec(html);
+  expect(mark).not.toBeNull();
+  return mark![1]!;
+}
+
+// 빌드한 앱의 CSP는 `style-src 'self'`라 style 속성과 인라인 <style>이 막히고 앱 스타일시트만 적용된다.
+// 도는 선의 규칙은 styles.css에 있고, test/reproduction-spinner-css.test.ts가 확인한다.
+describe('빌드한 앱의 CSP 아래 "재현 켬" 표시', () => {
+  it('style 속성 없이 16px 그림으로 그려지고, 도는 선은 앱 스타일시트의 `reproduction-spinner-dash` 규칙을 쓴다', () => {
+    const mark = reproductionMarkHtml();
+
+    expect(mark).not.toMatch(/\sstyle="/);
+    expect(mark).toMatch(/<svg[^>]*\swidth="16"[^>]*\sheight="16"|<svg[^>]*\sheight="16"[^>]*\swidth="16"/);
+    expect(mark).toMatch(/<path[^>]*class="reproduction-spinner-dash"/);
+  });
+});

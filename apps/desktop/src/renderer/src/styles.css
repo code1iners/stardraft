@@ -2368,6 +2368,23 @@ textarea.instructions-input {
   top: 28px;
 }
 
+/* "재현 켬" 스피너. 짧은 선이 고리를 따라 늘 돌고, 움직임 줄이기에서는 멈춘 그림으로 둔다. */
+.reproduction-spinner-dash {
+  animation: reproduction-spinner-dash 1600ms linear infinite;
+}
+
+@keyframes reproduction-spinner-dash {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reproduction-spinner-dash {
+    animation: none;
+  }
+}
+
 .help-tip-button:hover,
 .help-tip-button:focus-visible {
   border-color: var(--accent);

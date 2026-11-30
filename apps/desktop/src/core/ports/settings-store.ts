@@ -43,7 +43,7 @@ export interface SentryProjectRegistration {
   /** 등록한 시각(ISO 8601). 이 프로젝트의 기준 시각이다. 필터를 바꿔도 그대로이고 등록을 풀었다 다시 하면 새로 잡는다. */
   registeredAt: string;
   /**
-   * 재현 허용. 켠 프로젝트의 진단만 저장소 사본에서 재현한다. 기본은 거짓이고, 저장소가 매핑된 프로젝트에서만(macOS만) 켤 수 있다.
+   * 재현 허용. 켠 프로젝트의 진단만 재현 사본에서 재현한다. 기본은 거짓이고, 저장소가 매핑된 프로젝트에서만(macOS만) 켤 수 있다.
    * 이 값이 없던 옛 등록은 거짓으로 읽는다.
    */
   reproductionEnabled: boolean;

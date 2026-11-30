@@ -235,6 +235,7 @@ export class SentryProjects {
         /** 매핑된 저장소 폴더. */
         const path = this.mappings[registration.projectId]?.[0];
         return {
+          // 화면에는 저장값 대신 지금 실제로 재현하는지(macOS·매핑 포함)를 보인다.
           registration: { ...registration, levels: [...registration.levels], reproductionEnabled: this.reproductionAllowed(registration.projectId) },
           access: this.access.get(registration.projectId) ?? 'unchecked',
           repo: path === undefined ? null : { path, status: this.folderStatuses.get(path) ?? 'checking' },
@@ -394,6 +395,8 @@ export class SentryProjects {
     const outcome = await this.updates.run(async (): Promise<SentryRegisterOutcome> => {
       // 확인하는 사이에 같은 프로젝트가 등록됐을 수 있다.
       if (projectId in this.registered) return failedRegister('already-registered');
+      /** 저장할 매핑. */
+      const mappings = repo?.path ? { ...this.mappings, [projectId]: [repo.path] } : this.mappings;
       /** 새 등록. 기준 시각은 등록을 확인한 지금이다. */
       const registration: SentryProjectRegistration = {
         projectId: candidate.projectId,
@@ -405,11 +408,8 @@ export class SentryProjects {
         environment: filters.environment,
         levels: filters.levels,
         registeredAt: new Date(this.options.clock.now()).toISOString(),
-        reproductionEnabled: false,
+        reproductionEnabled: this.acceptReproduction(input.reproductionEnabled, mappings[projectId]),
       };
-      /** 저장할 매핑. */
-      const mappings = repo?.path ? { ...this.mappings, [projectId]: [repo.path] } : this.mappings;
-      registration.reproductionEnabled = this.acceptReproduction(input.reproductionEnabled, mappings[projectId]);
       if (!(await this.save({ ...this.registered, [projectId]: registration }, mappings))) return failedRegister('save-failed');
       this.access.set(projectId, 'ok');
       return { kind: 'registered', rejected: repo?.rejected ?? null };

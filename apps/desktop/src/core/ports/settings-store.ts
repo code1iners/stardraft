@@ -97,7 +97,7 @@ export interface Settings {
 }
 
 /** 이 앱이 아는 `settings.json` 형식 버전. */
-export const SETTINGS_SCHEMA_VERSION = 1;
+export const SETTINGS_SCHEMA_VERSION = 2;
 
 /** 처음 실행할 때의 설정. */
 export const DEFAULT_SETTINGS: Settings = {

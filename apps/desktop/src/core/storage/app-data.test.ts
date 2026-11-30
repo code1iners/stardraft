@@ -304,11 +304,11 @@ describe('마이그레이션', () => {
 
     await openReady({
       appVersion: '0.2.0',
-      settingsMigrations: [(raw) => ({ ...raw, workFolders: ['/fake/migrated'] })],
+      settingsMigrations: [...SETTINGS_MIGRATIONS, (raw) => ({ ...raw, workFolders: ['/fake/migrated'] })],
     });
 
     expect(JSON.parse(readFileSync(settingsPath(), 'utf8'))).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: SETTINGS_SCHEMA_VERSION + 1,
       appVersion: '0.2.0',
       workFolders: ['/fake/migrated'],
     });
@@ -322,7 +322,7 @@ describe('마이그레이션', () => {
     /** 마이그레이션을 하나 더 둔 0.2.0. */
     const stateMigrations = [...STATE_MIGRATIONS, 'CREATE TABLE added_later (id INTEGER);'];
     /** 0.2.0이 settings.json도 올리게 한 변환. */
-    const settingsMigrations = [(raw: Record<string, unknown>) => raw];
+    const settingsMigrations = [...SETTINGS_MIGRATIONS, (raw: Record<string, unknown>) => raw];
     await openReady({ appVersion: '0.2.0', stateMigrations, settingsMigrations });
     closeOpened();
     // state.db는 올라갔는데 settings.json 쓰기가 실패해 옛 형식으로 남은 상황을 흉내 낸다.
@@ -361,5 +361,129 @@ describe('마이그레이션', () => {
 
   it('앱이 아는 settings.json 형식 버전은 마이그레이션 수와 맞는다', () => {
     expect(SETTINGS_SCHEMA_VERSION).toBe(SETTINGS_MIGRATIONS.length + 1);
+  });
+});
+
+describe('저장소별 재현 설정을 Sentry 프로젝트로 옮기는 마이그레이션', () => {
+  /** 옛 형식(스키마 버전 1)의 Sentry 프로젝트 등록. 재현 허용 필드가 없다. */
+  function oldRegistration(projectId: string): Record<string, unknown> {
+    return {
+      projectId,
+      organizationId: 'fake-org',
+      organizationSlug: 'fake-org',
+      organizationName: '가짜 조직',
+      projectSlug: `fake-${projectId}`,
+      projectName: `가짜 ${projectId}`,
+      environment: null,
+      levels: ['error'],
+      registeredAt: '2026-01-01T00:00:00.000Z',
+    };
+  }
+
+  /** 마이그레이션 뒤 설정 파일에서 읽는 부분. */
+  interface MigratedSettings {
+    schemaVersion: number;
+    repoMappings: Record<string, string[]>;
+    sentryProjects: Record<string, { reproductionEnabled: boolean }>;
+  }
+
+  /** 옛 형식의 설정 파일을 쓰고 앱을 새 버전으로 연 뒤 다시 읽은 설정 파일. */
+  async function migrate(old: Record<string, unknown>): Promise<MigratedSettings> {
+    writeFileSync(settingsPath(), JSON.stringify({ schemaVersion: 1, appVersion: '0.1.12', ...old }));
+    await openReady({ appVersion: '0.1.13' });
+    closeOpened();
+    return JSON.parse(readFileSync(settingsPath(), 'utf8')) as MigratedSettings;
+  }
+
+  it('재현을 켠 저장소(환경 파일 없음)에 매핑된 프로젝트는 모두 켜고, 환경 파일을 지정했던 저장소의 프로젝트는 끈다', async () => {
+    /** 마이그레이션 뒤 설정. */
+    const migrated = await migrate({
+      sentryProjects: { web: oldRegistration('web'), api: oldRegistration('api'), admin: oldRegistration('admin') },
+      sentryRepoMappings: { web: ['/fake/mono'], api: ['/fake/mono'], admin: ['/fake/env-repo'] },
+      reproductionRepos: {
+        '/fake/mono': { enabled: true, envFile: null },
+        '/fake/env-repo': { enabled: true, envFile: '/fake/env-repo/.env.repro' },
+      },
+    });
+
+    expect(migrated.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
+    expect(migrated.sentryProjects.web?.reproductionEnabled).toBe(true);
+    expect(migrated.sentryProjects.api?.reproductionEnabled).toBe(true);
+    expect(migrated.sentryProjects.admin?.reproductionEnabled).toBe(false);
+  });
+
+  it('옛 설정이 없거나 꺼져 있던 저장소의 프로젝트와 저장소 매핑이 없는 프로젝트는 끈다', async () => {
+    /** 마이그레이션 뒤 설정. */
+    const migrated = await migrate({
+      sentryProjects: { none: oldRegistration('none'), off: oldRegistration('off'), unmapped: oldRegistration('unmapped') },
+      sentryRepoMappings: { none: ['/fake/no-setting'], off: ['/fake/off-repo'] },
+      reproductionRepos: { '/fake/off-repo': { enabled: false, envFile: null }, '/fake/unmapped-repo': { enabled: true, envFile: null } },
+    });
+
+    expect(migrated.sentryProjects.none?.reproductionEnabled).toBe(false);
+    expect(migrated.sentryProjects.off?.reproductionEnabled).toBe(false);
+    expect(migrated.sentryProjects.unmapped?.reproductionEnabled).toBe(false);
+  });
+
+  it('변환 뒤 저장소별 재현 설정은 남지 않는다. Flow에만 매핑된 저장소의 설정도 같다', async () => {
+    /** 마이그레이션 뒤 설정. */
+    const migrated = await migrate({
+      repoMappings: { 'flow-1': ['/fake/flow-only'] },
+      reproductionRepos: { '/fake/flow-only': { enabled: true, envFile: null } },
+    });
+
+    expect(migrated).not.toHaveProperty('reproductionRepos');
+    expect(migrated.repoMappings).toEqual({ 'flow-1': ['/fake/flow-only'] });
+  });
+
+  it('재현 도구 권한과 그 밖의 설정은 변환 전후가 같다', async () => {
+    /** 변환과 상관없는 설정. */
+    const untouched = {
+      repoMappings: { 'flow-1': ['/fake/flow-only'] },
+      sentryRepoMappings: { web: ['/fake/mono'] },
+      reproductionTools: { mode: 'manual', enabledServers: { 'claude-code': ['fake-server'] } },
+      defaultAgent: 'codex',
+      extraInstructions: '가짜 지침',
+      parallelWorkCount: 3,
+      launchAtLogin: true,
+    };
+
+    /** 마이그레이션 뒤 설정. */
+    const migrated = await migrate({
+      ...untouched,
+      sentryProjects: { web: oldRegistration('web') },
+      reproductionRepos: { '/fake/mono': { enabled: true, envFile: null } },
+    });
+
+    expect(migrated).toMatchObject(untouched);
+    expect(migrated.sentryProjects.web).toMatchObject(oldRegistration('web'));
+  });
+
+  it('이미 새 모양인 설정 파일은 다시 열어도 바뀌지 않는다', async () => {
+    await openReady({ appVersion: '0.1.13' });
+    closeOpened();
+    /** 새 모양 설정 파일. */
+    const current = {
+      ...JSON.parse(readFileSync(settingsPath(), 'utf8')),
+      sentryProjects: { web: { ...oldRegistration('web'), reproductionEnabled: true } },
+      sentryRepoMappings: { web: ['/fake/mono'] },
+    };
+    writeFileSync(settingsPath(), `${JSON.stringify(current, null, 2)}\n`);
+    /** 다시 열기 전 파일 내용. */
+    const before = readFileSync(settingsPath(), 'utf8');
+
+    await openReady({ appVersion: '0.1.13' });
+
+    expect(readFileSync(settingsPath(), 'utf8')).toBe(before);
+  });
+
+  it('변환 전 파일은 마이그레이션 백업으로 남는다', async () => {
+    /** 옛 형식 설정 파일 내용. */
+    const old = JSON.stringify({ schemaVersion: 1, appVersion: '0.1.12', reproductionRepos: { '/fake/mono': { enabled: true, envFile: null } } });
+    writeFileSync(settingsPath(), old);
+
+    await openReady({ appVersion: '0.1.13' });
+
+    expect(readFileSync(join(dataDir, 'backups', 'before-v0.1.13', 'settings.json'), 'utf8')).toBe(old);
   });
 });

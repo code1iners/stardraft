@@ -43,7 +43,7 @@ describe('설정 파일 저장소', () => {
 
     /** 저장된 파일 내용. */
     const saved = JSON.parse(readFileSync(settingsPath, 'utf8')) as Record<string, unknown>;
-    expect(saved).toMatchObject({ schemaVersion: 1, appVersion: '0.3.1' });
+    expect(saved).toMatchObject({ schemaVersion: SETTINGS_SCHEMA_VERSION, appVersion: '0.3.1' });
     expect(readdirSync(dataDir)).toEqual(['settings.json']);
   });
 
@@ -71,23 +71,22 @@ describe('설정 파일 저장소', () => {
   });
 
   it('같은 형식 버전에서 빠진 필드는 기본값으로 채운다', async () => {
-    writeFileSync(settingsPath, JSON.stringify({ schemaVersion: 1, extraInstructions: '가짜 지침' }));
+    writeFileSync(settingsPath, JSON.stringify({ schemaVersion: SETTINGS_SCHEMA_VERSION, extraInstructions: '가짜 지침' }));
 
     await expect(createStore().load()).resolves.toEqual({ ...DEFAULT_SETTINGS, extraInstructions: '가짜 지침' });
   });
 
-  it('재현 키가 없던 옛 파일은 재현 도구 권한 자동으로 읽는다. 스키마 버전은 올리지 않는다', async () => {
-    writeFileSync(settingsPath, JSON.stringify({ schemaVersion: 1, extraInstructions: '가짜 지침' }));
+  it('재현 키가 없던 옛 파일은 재현 도구 권한 자동으로 읽는다', async () => {
+    writeFileSync(settingsPath, JSON.stringify({ schemaVersion: SETTINGS_SCHEMA_VERSION, extraInstructions: '가짜 지침' }));
 
     const settings = await createStore().load();
 
     expect(DEFAULT_SETTINGS).not.toHaveProperty('reproductionRepos');
     expect(settings.reproductionTools).toEqual({ mode: 'auto', enabledServers: {} });
-    expect(SETTINGS_SCHEMA_VERSION).toBe(1);
   });
 
   it('옛 작업 폴더 키는 설정에 없고, 파일에는 그대로 남으며 형식 버전도 그대로다', async () => {
-    writeFileSync(settingsPath, JSON.stringify({ schemaVersion: 1, workFolders: ['/fake/code'], extraInstructions: '가짜 지침' }));
+    writeFileSync(settingsPath, JSON.stringify({ schemaVersion: SETTINGS_SCHEMA_VERSION, workFolders: ['/fake/code'], extraInstructions: '가짜 지침' }));
     const store = createStore();
 
     /** 읽은 설정. */
@@ -95,6 +94,6 @@ describe('설정 파일 저장소', () => {
     await store.save({ ...loaded, launchAtLogin: true });
 
     expect(DEFAULT_SETTINGS).not.toHaveProperty('workFolders');
-    expect(JSON.parse(readFileSync(settingsPath, 'utf8'))).toMatchObject({ schemaVersion: 1, workFolders: ['/fake/code'], launchAtLogin: true });
+    expect(JSON.parse(readFileSync(settingsPath, 'utf8'))).toMatchObject({ schemaVersion: SETTINGS_SCHEMA_VERSION, workFolders: ['/fake/code'], launchAtLogin: true });
   });
 });

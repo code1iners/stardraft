@@ -195,14 +195,14 @@ function reproductionMarkHtml(): string {
   return mark![1]!;
 }
 
-// 빌드한 앱의 CSP는 `style-src 'self'`라 style 속성과 인라인 <style>이 막히고 앱 스타일시트만 적용된다.
-// 도는 선의 규칙은 styles.css에 있고, test/reproduction-spinner-css.test.ts가 확인한다.
-describe('빌드한 앱의 CSP 아래 "재현 켬" 표시', () => {
-  it('style 속성 없이 16px 그림으로 그려지고, 도는 선은 앱 스타일시트의 `reproduction-spinner-dash` 규칙을 쓴다', () => {
+// 빌드한 앱의 CSP는 `style-src 'self'`라 `Loop`가 넣는 인라인 <style>이 막히고 앱 스타일시트만 적용된다.
+// 이 마크업의 클래스에 맞는 규칙은 styles.css에 있고, test/reproduction-spinner-css.test.ts가 확인한다.
+describe('"재현 켬" 표시', () => {
+  it('loading-dev `Loop`를 16px로 그리고, 크기와 도는 선은 `ld-loop`·`ld-loop-spin` 클래스로 받는다', () => {
     const mark = reproductionMarkHtml();
 
-    expect(mark).not.toMatch(/\sstyle="/);
-    expect(mark).toMatch(/<svg[^>]*\swidth="16"[^>]*\sheight="16"|<svg[^>]*\sheight="16"[^>]*\swidth="16"/);
-    expect(mark).toMatch(/<path[^>]*class="reproduction-spinner-dash"/);
+    // 크기는 svg 속성이 아니라 --ld-size 변수로 온다. 실제 창에서는 React가 이 변수를 CSSOM으로 넣으므로 CSP에 막히지 않는다.
+    expect(mark).toMatch(/<svg[^>]*\sclass="ld-loop"[^>]*\sstyle="--ld-size:16px"/);
+    expect(mark).toMatch(/<path[^>]*class="ld-loop-spin"/);
   });
 });

@@ -2368,19 +2368,30 @@ textarea.instructions-input {
   top: 28px;
 }
 
-/* "재현 켬" 스피너. 짧은 선이 고리를 따라 늘 돌고, 움직임 줄이기에서는 멈춘 그림으로 둔다. */
-.reproduction-spinner-dash {
-  animation: reproduction-spinner-dash 1600ms linear infinite;
+/*
+ * "재현 켬" 표시의 loading-dev 0.3.8 `Loop` 규칙. 패키지는 이 규칙을 인라인 <style>로 넣는데 빌드한 앱의 CSP(`style-src 'self'`)가 막으므로, 같은 값을 여기 둔다.
+ * 쓰지 않는 easing 변형(`-ease-in-out`, `-stacked`)은 옮기지 않았다. 패키지를 올리면 dist/frame.js · easing.js · loop.js와 다시 맞춘다.
+ */
+.ld-loop {
+  width: var(--ld-size, 20px);
+  height: var(--ld-size, 20px);
 }
 
-@keyframes reproduction-spinner-dash {
+.ld-loop-spin {
+  transform-origin: center;
+  animation: ld-loop-rotate var(--ld-duration, 1600ms) linear infinite;
+  animation-play-state: var(--ld-play-state, running);
+}
+
+@keyframes ld-loop-rotate {
   to {
     stroke-dashoffset: -100;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reproduction-spinner-dash {
+  .ld-loop,
+  .ld-loop * {
     animation: none;
   }
 }

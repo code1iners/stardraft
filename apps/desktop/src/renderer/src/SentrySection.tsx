@@ -9,6 +9,7 @@ import {
   type SentryProjectsSnapshot,
   type SentryTokenCheckFailure,
 } from '../../shared/ipc';
+import { Loop } from 'loading-dev';
 import { HelpTip } from './HelpTip';
 import { SentryProjectModal } from './SentryProjectModal';
 import { projectFilterSummary, projectStatus, projectStatusText } from './sentry-project-text';
@@ -325,22 +326,6 @@ interface ProjectRowProps {
   onEdit: () => void;
 }
 
-/** 무한대 모양 고리. loading-dev(MIT) `Loop`와 같은 모양이다. */
-const LOOP_PATH = 'M12 12c-2-2.7-3.6-4-5.5-4a4 4 0 0 0 0 8c1.9 0 3.5-1.3 5.5-4s3.6-4 5.5-4a4 4 0 0 1 0 8c-1.9 0-3.5-1.3-5.5-4z';
-
-/**
- * 재현 켬 표시의 16px 스피너. 옅은 고리 위로 짧은 선이 돈다.
- * 빌드한 앱의 CSP(`style-src 'self'`)는 인라인 스타일을 막으므로, 크기는 속성으로 주고 움직임은 styles.css의 `.reproduction-spinner-dash`가 맡는다.
- */
-function ReproductionSpinner() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
-      <path d={LOOP_PATH} opacity="0.2" />
-      <path className="reproduction-spinner-dash" d={LOOP_PATH} pathLength={100} strokeDasharray="30 70" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 /** 재현 켬 표시의 툴팁 문구. */
 const REPRODUCTION_ON_TIP = '재현 켬 · 이 프로젝트의 오류는 내 PC에서 직접 따라 해 봅니다.';
 
@@ -357,7 +342,7 @@ function ProjectRow({ project, tokenProblem, reproductionSupported, onEdit }: Pr
           </strong>
           {reproductionSupported && project.reproductionEnabled && (
             <HelpTip label="재현 켬" text={REPRODUCTION_ON_TIP}>
-              <ReproductionSpinner />
+              <Loop size={16} />
             </HelpTip>
           )}
         </div>

@@ -214,6 +214,7 @@ function start(): void {
       settingsStore: appData.settingsStore,
       clock: systemClock,
       logger,
+      platform: process.platform,
       onUnregistered: (projectId) => sentryDiagnoses.removeProject(projectId),
     });
     await sentryProjects.load();
@@ -297,12 +298,12 @@ function start(): void {
       const env = connection?.processEnv() ?? null;
       return cliPath !== null && env ? { cliPath, env } : null;
     };
-    /** 설정 "저장소" 칸 재현 항목과 "에이전트" 칸 `재현` 탭의 재현 허용, 재현용 환경 파일, 재현 도구 권한. 설정만 다루고 실행은 하지 않는다. */
+    /** 설정 "에이전트" 칸 `재현` 탭의 재현 도구 권한. 설정만 다루고 실행은 하지 않는다. 재현 허용은 Sentry 프로젝트 등록이 맡는다. */
     const reproduction = new ReproductionSettings({
       settingsStore: appData.settingsStore,
       logger,
       platform: process.platform,
-      // Flow 매핑과 Sentry 매핑의 저장소를 모두 재현 허용 후보로 본다.
+      // Claude Code의 로컬 범위 서버는 저장소 경로로 찾으므로 Flow 매핑과 Sentry 매핑의 저장소를 모두 넘긴다.
       mappedRepoPaths: () => [
         ...repoMappings.state().mappings.flatMap((mapping) => mapping.repos.map((repo) => repo.path)),
         ...sentryProjects.state().projects.flatMap((project) => (project.repo ? [project.repo.path] : [])),
@@ -311,7 +312,6 @@ function start(): void {
       runner: new NodeProcessRunner(),
       codexLaunch,
       cwd: dataFolderPath(),
-      isFile: async (path) => (await stat(path).catch(() => null))?.isFile() ?? false,
     });
     await reproduction.load();
     /** 감지한 멘션 묶음. 작은 창 대기열, 펼친 창 목록, 트레이 표시, 초안 준비됨·저장소 확인 필요 OS 알림이 따른다. */
@@ -441,14 +441,8 @@ function start(): void {
           ),
           clock: systemClock,
           logger,
-          // 재현 허용이 켜진 저장소(macOS)의 진단은 사본에서 재현한다. 재현하는 진단은 한 번에 하나만 돈다.
+          // 재현 허용이 켜진 Sentry 프로젝트(macOS)의 진단은 사본에서 재현한다. 재현하는 진단은 한 번에 하나만 돈다.
           reproduction: {
-            platform: process.platform,
-            setting: (projectId) => {
-              /** 프로젝트에 매핑된 저장소. */
-              const path = sentryProjects.mappedRepoPath(projectId);
-              return path === null ? null : reproduction.settingFor(path);
-            },
             copies: reproductionCopies,
             devices: simulators,
             attachments: attachmentFolders,

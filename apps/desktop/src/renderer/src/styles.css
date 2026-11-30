@@ -2456,25 +2456,26 @@ textarea.instructions-input {
   white-space: nowrap;
 }
 
-/* 재현 설정: 켜는 확인 모달, 저장소의 환경 파일 줄, 재현 도구 권한 서버 목록. */
-.modal.reproduction-modal {
-  width: 480px;
-  max-height: calc(100% - 24px);
-  overflow-y: auto;
+/* 재현 설정: 프로젝트 편집·추가 창의 재현 안내 상자, 재현 도구 권한 서버 목록. */
+.reproduction-notice {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
 }
 
-.reproduction-modal .field {
-  margin-top: 12px;
+.reproduction-notice p {
+  margin: 6px 0 0;
+}
+
+.reproduction-notice .field-label {
+  margin: 0;
 }
 
 .reproduction-list {
   margin: 4px 0 0;
   padding-left: 18px;
-}
-
-.reproduction-env {
-  margin-top: 4px;
-  padding-left: 22px;
 }
 
 .reproduction-server-info {

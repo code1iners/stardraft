@@ -24,11 +24,14 @@ const REGISTERED: SentryProjectSnapshot = {
   repo: { path: '/fake/work/web-app', status: 'found' },
   access: 'ok',
   waitingCount: 0,
+  reproductionEnabled: false,
 };
 
 /** 모달을 그린 마크업. */
 function markup(props: Partial<Parameters<typeof SentryProjectModal>[0]> = {}): string {
-  return renderToStaticMarkup(<SentryProjectModal editing={null} registeredIds={new Set()} candidates={LOADED} onClose={() => {}} {...props} />);
+  return renderToStaticMarkup(
+    <SentryProjectModal editing={null} registeredIds={new Set()} candidates={LOADED} reproductionSupported onClose={() => {}} {...props} />,
+  );
 }
 
 /** 마크업에서 태그를 지운 글자. */
@@ -103,6 +106,54 @@ describe('Sentry 프로젝트 편집 모달', () => {
     const html = markup({ editing: { ...REGISTERED, environment: 'qa' }, candidates: { status: 'idle' } });
 
     expect(html).toMatch(/<option value="qa" selected=""/);
+  });
+});
+
+describe('Sentry 프로젝트 모달: 재현 묶음', () => {
+  /** 재현 묶음의 글자. 없으면 `null`. */
+  const reproductionGroup = (html: string) => html.match(/<fieldset class="[^"]*reproduction-group[^"]*"[^>]*>(.*?)<\/fieldset>/)?.[1] ?? null;
+
+  it('편집 창은 저장소가 있으면 도움말과 "재현 허용" 체크 상자를 보이고, 꺼져 있으면 안내 상자는 없다', () => {
+    const html = markup({ editing: REGISTERED });
+    const group = reproductionGroup(html);
+
+    expect(group).not.toBeNull();
+    expect(textOf(group!)).toContain('재현');
+    expect(textOf(group!)).toContain('켜면 이 프로젝트의 오류를 내 PC에서 직접 따라 해 봅니다.');
+    expect(group).toMatch(/<input type="checkbox"\/>재현 허용/);
+    expect(textOf(group!)).not.toContain('켜면 허용되는 일');
+  });
+
+  it('이미 켠 프로젝트의 편집 창은 체크되고 안내 상자가 펼쳐진 채로 열린다. 확인 모달은 따로 뜨지 않는다', () => {
+    const html = markup({ editing: { ...REGISTERED, reproductionEnabled: true } });
+    const group = reproductionGroup(html)!;
+    const text = textOf(group);
+
+    expect(group).toMatch(/<input type="checkbox" checked=""\/>재현 허용/);
+    expect(text).toContain('켜면 허용되는 일');
+    expect(text).toContain('저장소 사본 안에서 명령을 돌리고 파일을 고칩니다. 원본은 건드리지 않습니다.');
+    expect(text).toContain('인터넷에 연결합니다.');
+    expect(text).toContain('에이전트에 등록해 둔 도구(MCP)를 씁니다.');
+    expect(group).toContain('<p class="danger-text">저장소의 .env 파일을 그대로 씁니다. 운영 키가 들어 있다면 켜지 마세요.</p>');
+    expect(group).toMatch(/<p class="muted small">\.env 파일의 값과 MCP 인증 값은 에이전트에게 노출될 수 있습니다\. 막을 방법이 없어서 켜기 전에 알려 드립니다\.<\/p>/);
+    expect(text).not.toContain('실행');
+    expect(html.match(/modal-backdrop/g)).toHaveLength(1);
+  });
+
+  it('저장소가 없는 프로젝트의 편집 창에는 재현 묶음이 없다', () => {
+    expect(reproductionGroup(markup({ editing: { ...REGISTERED, repo: null } }))).toBeNull();
+  });
+
+  it('추가 창은 저장소를 고르기 전에 재현 묶음이 없다', () => {
+    expect(reproductionGroup(markup())).toBeNull();
+    expect(textOf(markup())).not.toContain('재현 허용');
+  });
+
+  it('재현을 지원하지 않는 OS(Windows)에서는 저장소가 있어도 재현 묶음이 없다', () => {
+    const html = markup({ editing: { ...REGISTERED, reproductionEnabled: true }, reproductionSupported: false });
+
+    expect(reproductionGroup(html)).toBeNull();
+    expect(textOf(html)).not.toContain('재현');
   });
 });
 

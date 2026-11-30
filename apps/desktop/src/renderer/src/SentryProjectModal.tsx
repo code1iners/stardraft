@@ -7,6 +7,7 @@ import {
   type SentryProjectSaveResult,
   type SentryProjectSnapshot,
 } from '../../shared/ipc';
+import { ALLOWED_THINGS } from './reproduction-text';
 import { CANDIDATES_FAILURE_TEXT, SAVE_FAILURE_TEXT, environmentLabel } from './sentry-project-text';
 
 /** 모든 환경을 뜻하는 선택 상자 값. 환경 이름과 겹치지 않게 빈 문자열을 쓴다. */
@@ -20,6 +21,8 @@ interface SentryProjectModalProps {
   registeredIds: ReadonlySet<string>;
   /** 등록할 수 있는 프로젝트 목록의 상태. */
   candidates: SentryCandidatesSnapshot;
+  /** 재현을 지원하는 OS(macOS)인지 여부. 거짓이면 재현 묶음을 그리지 않는다. */
+  reproductionSupported: boolean;
   /** 모달을 닫는다. */
   onClose: () => void;
 }
@@ -32,9 +35,11 @@ function defaultEnvironment(environments: readonly string[]): string {
 /**
  * Sentry 프로젝트를 추가하거나 고치는 화면 가운데 모달. 추가할 때만 프로젝트를 고르고,
  * 환경 필터(프로젝트의 환경 목록에서 고름)와 레벨 필터, 저장소(선택)를 정한다. 고치는 모달에는 [등록 해제]가 있다.
+ * 저장소를 골랐으면(macOS만) "재현" 묶음에서 재현 허용을 정한다. 체크하면 허용되는 일과 주의가 그 자리에 펼쳐지고,
+ * 따로 확인 모달을 띄우지 않는다. 체크 상태는 [저장]·[등록]을 눌러야 반영된다.
  * 모달의 저장소는 "저장소" 칸 `Sentry` 탭의 저장소와 같은 값이다. 등록이 끝나면 main이 `sentry-project-saved`로 알려 모달을 닫는다.
  */
-export function SentryProjectModal({ editing, registeredIds, candidates, onClose }: SentryProjectModalProps) {
+export function SentryProjectModal({ editing, registeredIds, candidates, reproductionSupported, onClose }: SentryProjectModalProps) {
   /** 추가 모달에서 고른 프로젝트 ID. */
   const [projectId, setProjectId] = useState('');
   /** 고른 환경. `ALL_ENVIRONMENTS`는 모든 환경이다. */
@@ -43,6 +48,8 @@ export function SentryProjectModal({ editing, registeredIds, candidates, onClose
   const [levels, setLevels] = useState<SentryLevelId[]>(editing ? editing.levels : ['fatal', 'error']);
   /** 고른 저장소 폴더. 없으면 `null`. */
   const [repoPath, setRepoPath] = useState<string | null>(editing?.repo?.path ?? null);
+  /** 재현 허용 체크 상태. 창 안의 임시 값이다. */
+  const [reproductionEnabled, setReproductionEnabled] = useState(editing?.reproductionEnabled ?? false);
   /** 저장 요청을 보내고 결과를 기다리는 중인지 여부. */
   const [saving, setSaving] = useState(false);
   /** 마지막 저장의 실패 이유. */
@@ -101,6 +108,9 @@ export function SentryProjectModal({ editing, registeredIds, candidates, onClose
     setLevels((current) => SENTRY_LEVEL_IDS.filter((id) => (id === level ? !current.includes(id) : current.includes(id))));
   };
 
+  /** 재현 묶음을 보일지 여부. 재현할 저장소가 있어야 켤 수 있다. */
+  const showsReproduction = reproductionSupported && repoPath !== null;
+
   /** 저장할 수 있는지 여부. 레벨은 하나 이상이고, 추가할 때는 프로젝트를 골랐다. */
   const canSave = !saving && levels.length > 0 && (editing !== null || projectId !== '');
 
@@ -110,7 +120,13 @@ export function SentryProjectModal({ editing, registeredIds, candidates, onClose
     setSaving(true);
     setFailure(null);
     /** 보낼 필터. */
-    const filters = { environment: environment === ALL_ENVIRONMENTS ? null : environment, levels, repoPath };
+    const filters = {
+      environment: environment === ALL_ENVIRONMENTS ? null : environment,
+      levels,
+      repoPath,
+      // 묶음이 보이지 않으면(저장소 없음, Windows) 체크 상자를 볼 수 없으니 켜지 않는다.
+      reproductionEnabled: showsReproduction && reproductionEnabled,
+    };
     /** 보낼 명령. */
     const command = editing
       ? ({ type: 'update-sentry-project', projectId: editing.projectId, ...filters } as const)
@@ -230,6 +246,29 @@ export function SentryProjectModal({ editing, registeredIds, candidates, onClose
             )}
           </div>
         </div>
+
+        {showsReproduction && (
+          <fieldset className="field plain-fieldset reproduction-group" disabled={saving}>
+            <legend className="field-label">재현</legend>
+            <p className="field-help muted">켜면 이 프로젝트의 오류를 내 PC에서 직접 따라 해 봅니다.</p>
+            <label className="choice-row">
+              <input type="checkbox" checked={reproductionEnabled} onChange={(event) => setReproductionEnabled(event.target.checked)} />
+              재현 허용
+            </label>
+            {reproductionEnabled && (
+              <div className="reproduction-notice">
+                <p className="field-label">켜면 허용되는 일</p>
+                <ul className="reproduction-list">
+                  {ALLOWED_THINGS.map((thing) => (
+                    <li key={thing}>{thing}</li>
+                  ))}
+                </ul>
+                <p className="danger-text">저장소의 .env 파일을 그대로 씁니다. 운영 키가 들어 있다면 켜지 마세요.</p>
+                <p className="muted small">.env 파일의 값과 MCP 인증 값은 에이전트에게 노출될 수 있습니다. 막을 방법이 없어서 켜기 전에 알려 드립니다.</p>
+              </div>
+            )}
+          </fieldset>
+        )}
 
         {failure && (
           <p className="field-error" role="alert">

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { ReproductionServerSnapshot } from '../../shared/ipc';
 import { AgentSection } from './AgentSection';
 import { RepositoriesSection } from './RepositoriesSection';
-import { ReproductionConfirmModal } from './ReproductionConfirmModal';
 import { ReproductionPanel } from './ReproductionPanel';
 import { reproductionSnapshot, UNSUPPORTED_REPRODUCTION } from './reproduction-fixtures';
 
@@ -17,97 +16,45 @@ function server(overrides: Partial<ReproductionServerSnapshot> & Pick<Reproducti
   return { agent: 'claude-code', kind: 'stdio', external: false, deniedTools: [], enabled: false, ...overrides };
 }
 
-/** 저장소 칸을 그린 마크업. */
-function repositoriesHtml(reproduction = reproductionSnapshot()): string {
+/** 저장소 칸을 그린 마크업. 저장소가 매핑된 Sentry 프로젝트 하나가 재현을 켜 두었다. */
+function repositoriesHtml(): string {
   return renderToStaticMarkup(
     <RepositoriesSection
       repoMappings={{ mappings: [], waiting: [], projects: { status: 'idle' } }}
-      sentryProjects={{ projects: [], candidates: { status: 'idle' } }}
-      reproduction={reproduction}
+      sentryProjects={{
+        reproductionSupported: true,
+        candidates: { status: 'idle' },
+        projects: [
+          {
+            projectId: '11',
+            organizationName: '조직 A',
+            projectName: '웹',
+            environment: 'production',
+            levels: ['error'],
+            repo: { path: '/fake/work/web-app', status: 'found' },
+            access: 'ok',
+            waitingCount: 0,
+            reproductionEnabled: true,
+          },
+        ],
+      }}
+      focusSentryProjectId="11"
     />,
   );
 }
 
-describe('설정 "저장소" 칸: 재현 항목', () => {
-  it('매핑된 저장소마다 재현 허용 체크 상자가 있고, 꺼져 있으면 환경 파일 줄이 없다', () => {
-    const html = repositoriesHtml(
-      reproductionSnapshot({
-        repos: [
-          { path: '/fake/work/web-app', enabled: false, envFile: null, envFileMissing: false },
-          { path: '/fake/work/api', enabled: false, envFile: null, envFileMissing: false },
-        ],
-      }),
-    );
-
-    expect(html.match(/type="checkbox"/g)).toHaveLength(2);
-    expect(textOf(html)).toContain('/fake/work/web-app');
-    expect(textOf(html)).toContain('재현 허용');
-    expect(textOf(html)).not.toContain('환경 파일');
-    expect(html).not.toContain('modal-backdrop');
-  });
-
-  it('켜 두었고 환경 파일을 지정하지 않았으면 "지정 안 함 · 원본 .env 사용"이 빨간 글씨와 [파일 고르기…]로 보인다', () => {
-    const html = repositoriesHtml(reproductionSnapshot({ repos: [{ path: '/fake/work/web-app', enabled: true, envFile: null, envFileMissing: false }] }));
-
-    expect(html).toMatch(/<span class="danger-text path-text">지정 안 함 · 원본 \.env 사용<\/span>/);
-    expect(textOf(html)).toContain('파일 고르기…');
-    expect(html).toMatch(/<input type="checkbox" checked=""/);
-  });
-
-  it('환경 파일을 지정했으면 경로와 [바꾸기…]가 보이고, 파일이 없어졌으면 알린다', () => {
-    const html = repositoriesHtml(
-      reproductionSnapshot({ repos: [{ path: '/fake/work/web-app', enabled: true, envFile: '/fake/envs/dev.env', envFileMissing: true }] }),
-    );
-
-    expect(textOf(html)).toContain('/fake/envs/dev.env');
-    expect(textOf(html)).toContain('바꾸기…');
-    expect(textOf(html)).toContain('파일을 찾을 수 없음');
-    expect(textOf(html)).not.toContain('지정 안 함');
-  });
-
-  it('매핑된 저장소가 없으면 안내만 보인다', () => {
-    expect(textOf(repositoriesHtml())).toContain('매핑된 저장소가 없습니다');
-  });
-
-  it('Windows에서는 재현 항목이 보이지 않는다', () => {
-    const html = repositoriesHtml(UNSUPPORTED_REPRODUCTION);
-
-    expect(textOf(html)).not.toContain('재현');
-    expect(textOf(html)).toContain('저장소 매핑');
-  });
-});
-
-describe('재현을 켜는 확인 모달', () => {
-  /** 모달을 그린 글자. */
-  const modalText = (initialEnvFile: string | null) =>
-    renderToStaticMarkup(<ReproductionConfirmModal repoPath="/fake/work/web-app" initialEnvFile={initialEnvFile} onClose={() => {}} />);
-
-  it('허용되는 일(셸, 네트워크, MCP), 환경 파일 고르기, 원본 .env 경고, 운영 키 금지, MCP 인증 값 노출 안내가 한 화면에 있다', () => {
-    const html = modalText(null);
+describe('설정 "저장소" 칸', () => {
+  it('저장소 매핑만 있고 "재현" 항목(재현 허용 체크 상자, 환경 파일, 확인 모달)이 없다', () => {
+    const html = repositoriesHtml();
     const text = textOf(html);
 
-    expect(html).toContain('modal-backdrop');
-    expect(html).toContain('role="dialog"');
-    expect(text).toContain('셸 명령 사용');
-    expect(text).not.toContain('셸 명령 실행');
-    expect(text).toContain('네트워크 사용');
-    expect(text).toContain('MCP 도구 사용');
-    expect(text).toContain('재현용 환경 파일');
-    expect(text).toContain('파일 고르기…');
-    expect(text).toContain('지정 안 함 · 원본 .env 사용');
-    expect(text).toContain('원본 .env를 그대로 씁니다');
-    expect(text).toContain('운영 키를 넣지 마세요');
-    expect(text).toContain('MCP 인증 값도 에이전트에게 노출될 수 있습니다');
-    expect(text).toContain('취소');
-    expect(text).toContain('켜기');
-  });
-
-  it('이미 지정한 환경 파일이 있으면 그 경로를 보이고 원본 .env 경고는 없다', () => {
-    const text = textOf(modalText('/fake/envs/dev.env'));
-
-    expect(text).toContain('/fake/envs/dev.env');
-    expect(text).toContain('바꾸기…');
-    expect(text).not.toContain('원본 .env를 그대로 씁니다');
+    expect(text).toContain('저장소 매핑');
+    expect(text).toContain('/fake/work/web-app');
+    expect(text).not.toContain('재현');
+    expect(text).not.toContain('환경 파일');
+    expect(text).not.toContain('원본 .env');
+    expect(html).not.toContain('type="checkbox"');
+    expect(html).not.toContain('modal-backdrop');
   });
 });
 

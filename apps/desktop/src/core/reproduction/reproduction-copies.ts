@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProcessRunner } from '../agent/process-runner';
 import { errorFields, type Logger } from '../logging/logger';
@@ -23,8 +23,8 @@ export interface ReproductionCopiesOptions {
 }
 
 /**
- * 재현하는 진단이 도는 원본 저장소의 사본. 원본을 맨 위 항목마다 APFS 복제해 `.git`만 빼고 의존성 폴더와 커밋하지 않은 변경을 그대로 담는다.
- * 재현용 환경 파일을 지정했으면 그 파일이 사본의 `.env`가 된다. 원본은 읽기만 한다.
+ * 재현하는 진단이 도는 원본 저장소의 사본. 원본을 맨 위 항목마다 APFS 복제해 `.git`만 빼고 의존성 폴더와 커밋하지 않은 변경,
+ * 루트와 하위 폴더의 `.env` 계열 파일을 그대로 담는다. 원본은 읽기만 한다.
  * 사본 폴더는 홈 밖(OS 임시 폴더)에 둔다. Codex 권한 프로필은 홈 아래의 `.env`만 막을 수 있어, 사본의 `.env`를 열려면 사본이 홈 밖이어야 한다.
  */
 export class ReproductionCopies {
@@ -33,9 +33,8 @@ export class ReproductionCopies {
   /**
    * 사본을 만들고 그 실제 경로(링크를 푼 절대 경로)를 돌려준다. 실행마다 다른 경로다.
    * 만들지 못하면 만들다 만 사본을 지우고 던진다.
-   * @param envFile 재현용 환경 파일. `null`이면 원본 `.env`를 그대로 쓴다.
    */
-  async create(source: string, envFile: string | null): Promise<string> {
+  async create(source: string): Promise<string> {
     await mkdir(this.options.root, { recursive: true });
     /** 이번 사본. 실제 경로로 푼다(실행기의 경계 규칙이 실제 경로로 맞춘다). */
     const copy = await realpath(await mkdtemp(join(this.options.root, 'run-')));
@@ -43,11 +42,6 @@ export class ReproductionCopies {
       /** 복제할 맨 위 항목. */
       const names = (await readdir(source)).filter((name) => name !== EXCLUDED_ENTRY);
       await this.options.clone(source, copy, names);
-      if (envFile !== null) {
-        // 원본 `.env`가 링크면 그 링크를 지우고 새 파일로 둔다. 링크를 따라 쓰면 링크가 가리키는 파일이 바뀐다.
-        await rm(join(copy, '.env'), { force: true });
-        await copyFile(envFile, join(copy, '.env'));
-      }
       return copy;
     } catch (error) {
       await this.remove(copy);

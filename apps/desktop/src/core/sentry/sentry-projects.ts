@@ -93,7 +93,9 @@ export interface SentryProjectState {
 
 /** 설정 창이 보일 Sentry 프로젝트 등록과 저장소 매핑의 상태. */
 export interface SentryProjectsState {
-  /** 등록한 프로젝트. 등록한 순서다. */
+  /** 재현을 지원하는 OS인지 여부. macOS만 참이고, 아니면 편집 창의 재현 묶음이 보이지 않는다. */
+  reproductionSupported: boolean;
+  /** 등록한 프로젝트. 등록한 순서다. 재현을 지원하지 않는 OS면 재현 허용은 늘 거짓이다. */
   projects: SentryProjectState[];
   /** 등록할 수 있는 프로젝트 목록. */
   candidates: SentryCandidatesState;
@@ -107,6 +109,8 @@ export interface SentryProjectInput {
   levels: readonly SentryLevel[];
   /** 저장소 폴더. 매핑하지 않으면 `null`. */
   repoPath: string | null;
+  /** 재현 허용. 저장 뒤 저장소 매핑이 없거나 재현을 지원하지 않는 OS면 켜지 않는다. */
+  reproductionEnabled: boolean;
 }
 
 /** 프로젝트를 등록하지 못한 이유. */
@@ -163,6 +167,8 @@ export interface SentryProjectsOptions {
   clock: Clock;
   /** 진단 로그. 토큰, 프로젝트와 조직 이름, 경로는 남기지 않는다. */
   logger: Logger;
+  /** 지금 OS. `darwin`만 재현을 지원한다. */
+  platform: NodeJS.Platform;
   /** 등록을 풀고 설정에 저장한 뒤 부른다. 그 프로젝트의 체크포인트, 중복 억제 기록, 기다리던 진단을 치운다. */
   onUnregistered?: (projectId: string) => Promise<void>;
 }
@@ -177,8 +183,9 @@ export type SentryRepoResolution =
   | { kind: 'missing-folder'; path: string };
 
 /**
- * 진단할 Sentry 프로젝트의 등록과 저장소 매핑. 등록은 프로젝트 ID가 키이고, 등록한 시각이 기준 시각이다.
+ * 진단할 Sentry 프로젝트의 등록과 저장소 매핑, 프로젝트별 재현 허용. 등록은 프로젝트 ID가 키이고, 등록한 시각이 기준 시각이다.
  * 등록은 토큰이 `event:read`로 그 프로젝트의 오류 이슈를 읽을 수 있을 때만 한다. 이 모듈은 감지를 돌리지 않는다.
+ * 재현 허용은 저장소가 매핑된 프로젝트에서만(macOS만) 켜진다. 그 밖의 켜려는 요청은 꺼진 채로 저장한다.
  */
 export class SentryProjects {
   /** 등록한 프로젝트. 키는 프로젝트 ID다. */
@@ -204,6 +211,11 @@ export class SentryProjects {
 
   constructor(private readonly options: SentryProjectsOptions) {}
 
+  /** 재현을 지원하는 OS인지 여부. */
+  get reproductionSupported(): boolean {
+    return this.options.platform === 'darwin';
+  }
+
   /** 설정의 등록과 매핑을 읽는다. 폴더와 접근 확인은 `refresh`가 한다. */
   async load(): Promise<void> {
     await this.updates.run(async () => {
@@ -218,11 +230,13 @@ export class SentryProjects {
   /** 지금 상태. */
   state(): SentryProjectsState {
     return {
+      reproductionSupported: this.reproductionSupported,
       projects: Object.values(this.registered).map((registration) => {
         /** 매핑된 저장소 폴더. */
         const path = this.mappings[registration.projectId]?.[0];
         return {
-          registration: { ...registration, levels: [...registration.levels] },
+          // 화면에는 저장값 대신 지금 실제로 재현하는지(macOS·매핑 포함)를 보인다.
+          registration: { ...registration, levels: [...registration.levels], reproductionEnabled: this.reproductionAllowed(registration.projectId) },
           access: this.access.get(registration.projectId) ?? 'unchecked',
           repo: path === undefined ? null : { path, status: this.folderStatuses.get(path) ?? 'checking' },
         };
@@ -234,6 +248,14 @@ export class SentryProjects {
   /** 등록한 프로젝트에 매핑된 저장소 경로. 폴더가 있는지는 보지 않는다. 등록이나 매핑이 없으면 `null`. */
   mappedRepoPath(projectId: string): string | null {
     return this.registered[projectId] ? (this.mappings[projectId]?.[0] ?? null) : null;
+  }
+
+  /**
+   * 이 프로젝트의 진단이 재현할 수 있는지 여부. 등록한 프로젝트이고 재현 허용이 켜져 있으며 저장소가 매핑돼 있고 macOS여야 한다.
+   * 진단을 시작할 때와 진단 화면이 부르므로 바로 답한다. 매핑된 폴더가 있는지는 보지 않는다.
+   */
+  reproductionAllowed(projectId: string): boolean {
+    return this.reproductionSupported && this.registered[projectId]?.reproductionEnabled === true && this.mappedRepoPath(projectId) !== null;
   }
 
   /** 등록한 프로젝트. 등록한 순서다. 감지가 이 순서로 하나씩 조회한다. */
@@ -373,6 +395,8 @@ export class SentryProjects {
     const outcome = await this.updates.run(async (): Promise<SentryRegisterOutcome> => {
       // 확인하는 사이에 같은 프로젝트가 등록됐을 수 있다.
       if (projectId in this.registered) return failedRegister('already-registered');
+      /** 저장할 매핑. */
+      const mappings = repo?.path ? { ...this.mappings, [projectId]: [repo.path] } : this.mappings;
       /** 새 등록. 기준 시각은 등록을 확인한 지금이다. */
       const registration: SentryProjectRegistration = {
         projectId: candidate.projectId,
@@ -384,9 +408,8 @@ export class SentryProjects {
         environment: filters.environment,
         levels: filters.levels,
         registeredAt: new Date(this.options.clock.now()).toISOString(),
+        reproductionEnabled: this.acceptReproduction(input.reproductionEnabled, mappings[projectId]),
       };
-      /** 저장할 매핑. */
-      const mappings = repo?.path ? { ...this.mappings, [projectId]: [repo.path] } : this.mappings;
       if (!(await this.save({ ...this.registered, [projectId]: registration }, mappings))) return failedRegister('save-failed');
       this.access.set(projectId, 'ok');
       return { kind: 'registered', rejected: repo?.rejected ?? null };
@@ -400,8 +423,8 @@ export class SentryProjects {
   }
 
   /**
-   * 등록한 프로젝트의 필터와 저장소를 바꾼다. 기준 시각은 그대로다. `repoPath`가 `null`이면 저장소 매핑을 지운다.
-   * 환경은 등록할 때와 달리 목록과 견주지 않는다. 그 사이 환경이 목록에서 빠져도 고른 값은 남겨야 하기 때문이다.
+   * 등록한 프로젝트의 필터와 저장소, 재현 허용을 바꾼다. 기준 시각은 그대로다. `repoPath`가 `null`이면 저장소 매핑을 지운다.
+   * 재현 허용은 바꾼 뒤의 저장소 매핑으로 판단한다. 환경은 등록할 때와 달리 목록과 견주지 않는다. 그 사이 환경이 목록에서 빠져도 고른 값은 남겨야 하기 때문이다.
    */
   async update(projectId: string, input: SentryProjectInput): Promise<SentryUpdateOutcome> {
     /** 정리한 필터. */
@@ -418,7 +441,9 @@ export class SentryProjects {
       let mappings = this.mappings;
       if (input.repoPath === null) mappings = withoutKey(this.mappings, projectId);
       else if (repo?.path) mappings = { ...this.mappings, [projectId]: [repo.path] };
-      if (!(await this.save({ ...this.registered, [projectId]: { ...current, ...filters } }, mappings))) return { kind: 'failed', reason: 'save-failed' };
+      /** 바꾼 등록. */
+      const next = { ...current, ...filters, reproductionEnabled: this.acceptReproduction(input.reproductionEnabled, mappings[projectId]) };
+      if (!(await this.save({ ...this.registered, [projectId]: next }, mappings))) return { kind: 'failed', reason: 'save-failed' };
       return { kind: 'updated', rejected: repo?.rejected ?? null };
     });
     if (outcome.kind === 'updated') {
@@ -487,6 +512,11 @@ export class SentryProjects {
         this.options.connection.reportApiFailure(token, result.failure);
       }
     }
+  }
+
+  /** 저장할 재현 허용. 켜려는 요청은 macOS이고 저장 뒤의 매핑(`mapping`)이 있을 때만 받는다. */
+  private acceptReproduction(requested: boolean, mapping: readonly string[] | undefined): boolean {
+    return requested && this.reproductionSupported && mapping !== undefined && mapping.length > 0;
   }
 
   /** 쓸 수 있는 토큰. 토큰이 없거나 "토큰 확인 필요"면 `null`. */
@@ -656,6 +686,7 @@ function readRegistrations(stored: unknown): Record<string, SentryProjectRegistr
       environment: item.environment as string | null,
       levels,
       registeredAt: item.registeredAt,
+      reproductionEnabled: item.reproductionEnabled === true,
     };
   }
   return registrations;

@@ -42,14 +42,11 @@ export interface SentryProjectRegistration {
   levels: SentryLevel[];
   /** 등록한 시각(ISO 8601). 이 프로젝트의 기준 시각이다. 필터를 바꿔도 그대로이고 등록을 풀었다 다시 하면 새로 잡는다. */
   registeredAt: string;
-}
-
-/** 저장소 하나의 재현 설정. 설정의 키는 저장소 절대 경로다. */
-export interface ReproductionRepoSetting {
-  /** 재현 허용. 켠 저장소의 진단만 사본에서 셸로 재현한다. */
-  enabled: boolean;
-  /** 재현용 환경 파일 절대 경로. `null`이면 지정하지 않은 것이라 원본 `.env`를 쓴다. */
-  envFile: string | null;
+  /**
+   * 재현 허용. 켠 프로젝트의 진단만 재현 사본에서 재현한다. 기본은 거짓이고, 저장소가 매핑된 프로젝트에서만(macOS만) 켤 수 있다.
+   * 이 값이 없던 옛 등록은 거짓으로 읽는다.
+   */
+  reproductionEnabled: boolean;
 }
 
 /** 재현 도구 권한의 방식. `auto`는 범위의 MCP 서버를 모두 싣고, `manual`은 사용자가 켠 서버만 싣는다. */
@@ -73,8 +70,6 @@ export interface Settings {
   sentryProjects: Record<string, SentryProjectRegistration>;
   /** Sentry 저장소 매핑. Sentry 프로젝트 ID → 저장소 절대 경로 목록(지금은 하나). Flow 매핑과 다른 필드라 키가 겹치지 않는다. */
   sentryRepoMappings: Record<string, string[]>;
-  /** 저장소별 재현 허용과 재현용 환경 파일. 저장소 절대 경로 → 설정. 이 값이 없던 옛 파일은 빈 객체로 읽는다. */
-  reproductionRepos: Record<string, ReproductionRepoSetting>;
   /** 재현 도구 권한. 이 값이 없던 옛 파일은 `자동`으로 읽는다. */
   reproductionTools: ReproductionToolsSetting;
   /** 기본 에이전트. */
@@ -111,7 +106,6 @@ export const DEFAULT_SETTINGS: Settings = {
   sentryOrganizations: [],
   sentryProjects: {},
   sentryRepoMappings: {},
-  reproductionRepos: {},
   reproductionTools: { mode: 'auto', enabledServers: {} },
   defaultAgent: 'claude-code',
   agentCliPaths: {},

@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { SentryCandidatesSnapshot, SentryProjectSnapshot } from '../../shared/ipc';
-import { SentryProjectModal } from './SentryProjectModal';
-import { folderName, projectFilterSummary, projectStatus } from './sentry-project-text';
+import { ReproductionGroup, SentryProjectModal } from './SentryProjectModal';
+import { folderName, projectFilterSummary, projectStatus, reproductionAfterRepoChange, reproductionOffByRepoChange } from './sentry-project-text';
 
 /** 등록할 수 있는 프로젝트 목록. `웹`은 `production`이 있고 `배치`는 없다. */
 const LOADED: SentryCandidatesSnapshot = {
@@ -154,6 +154,62 @@ describe('Sentry 프로젝트 모달: 재현 묶음', () => {
 
     expect(reproductionGroup(html)).toBeNull();
     expect(textOf(html)).not.toContain('재현');
+  });
+});
+
+describe('Sentry 프로젝트 모달: 저장소를 바꾸면 재현 허용 체크가 풀린다', () => {
+  /** 재현 묶음의 글자. */
+  const groupText = (props: Partial<Parameters<typeof ReproductionGroup>[0]> = {}) =>
+    textOf(renderToStaticMarkup(<ReproductionGroup enabled={false} offByRepoChange={false} disabled={false} onChange={() => {}} {...props} />));
+
+  /** 재현을 켜 둔 프로젝트의 편집 창이 열렸을 때의 값. */
+  const ON = { repoPath: '/fake/work/web-app', reproductionEnabled: true };
+  /** 재현이 꺼져 있던 프로젝트의 편집 창이 열렸을 때의 값. */
+  const OFF = { repoPath: '/fake/work/web-app', reproductionEnabled: false };
+
+  it('체크가 풀린 체크 상자 아래에 이유가 한 줄 보이고, 다시 체크하면 이유가 사라지고 안내 상자가 펼쳐진다', () => {
+    const off = groupText({ enabled: false, offByRepoChange: true });
+    expect(off).toContain('저장소를 바꿔서 재현 허용을 껐습니다. 새 저장소에서도 재현하려면 다시 켜 주세요.');
+    expect(off).not.toContain('켜면 허용되는 일');
+
+    const again = groupText({ enabled: true, offByRepoChange: false });
+    expect(again).not.toContain('저장소를 바꿔서');
+    expect(again).toContain('켜면 허용되는 일');
+  });
+
+  it('이유가 없으면 문구를 보이지 않는다', () => {
+    expect(groupText({ enabled: false })).not.toContain('저장소를 바꿔서');
+  });
+
+  it('켜 둔 프로젝트의 저장소를 다른 폴더로 바꾸면 체크가 풀리고, 지우는 것도 같다', () => {
+    expect(reproductionAfterRepoChange(ON, true, '/fake/work/web-app', '/fake/work/other')).toBe(false);
+    expect(reproductionAfterRepoChange(ON, true, '/fake/work/web-app', null)).toBe(false);
+  });
+
+  it('같은 폴더를 다시 고르면 체크가 그대로다. 바꾼 뒤 다시 체크했으면 그 폴더를 또 골라도 유지된다', () => {
+    expect(reproductionAfterRepoChange(ON, true, '/fake/work/web-app', '/fake/work/web-app')).toBe(true);
+    expect(reproductionAfterRepoChange(ON, true, '/fake/work/other', '/fake/work/other')).toBe(true);
+  });
+
+  it('원래 저장소로 되돌리면 처음 체크 상태로 돌아간다', () => {
+    expect(reproductionAfterRepoChange(ON, false, '/fake/work/other', '/fake/work/web-app')).toBe(true);
+    expect(reproductionAfterRepoChange(OFF, false, '/fake/work/other', '/fake/work/web-app')).toBe(false);
+  });
+
+  it('꺼져 있던 프로젝트는 저장소를 바꿔도 체크가 꺼진 채이고 이유도 보이지 않는다', () => {
+    expect(reproductionAfterRepoChange(OFF, false, '/fake/work/web-app', '/fake/work/other')).toBe(false);
+    expect(reproductionOffByRepoChange(OFF, '/fake/work/other', false)).toBe(false);
+  });
+
+  it('추가 창은 저장소를 바꿔도 체크를 건드리지 않는다', () => {
+    expect(reproductionAfterRepoChange(null, true, '/fake/work/a', '/fake/work/b')).toBe(true);
+    expect(reproductionOffByRepoChange(null, '/fake/work/b', false)).toBe(false);
+  });
+
+  it('이유는 켜 두었던 프로젝트의 저장소가 바뀌어 체크가 풀려 있을 때만 보인다', () => {
+    expect(reproductionOffByRepoChange(ON, '/fake/work/other', false)).toBe(true);
+    expect(reproductionOffByRepoChange(ON, '/fake/work/other', true)).toBe(false);
+    expect(reproductionOffByRepoChange(ON, '/fake/work/web-app', false)).toBe(false);
   });
 });
 

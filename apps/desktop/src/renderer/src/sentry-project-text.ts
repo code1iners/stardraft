@@ -65,3 +65,26 @@ export function projectStatusText(project: SentryProjectSnapshot, status: Sentry
       return '감지 중';
   }
 }
+
+/** 편집 창을 열었을 때의 저장소와 재현 허용. 추가 창은 `null`이다. */
+export interface ReproductionBaseline {
+  /** 열었을 때 매핑된 저장소. 없으면 `null`. */
+  repoPath: string | null;
+  /** 열었을 때 저장된 재현 허용. */
+  reproductionEnabled: boolean;
+}
+
+/**
+ * 편집 창에서 저장소를 `next`로 바꿀 때 재현 허용 체크가 가져야 할 값.
+ * 허용한 것은 이전 저장소의 코드와 `.env`이므로 다른 폴더로 바꾸거나 지우면 체크가 풀린다.
+ * 같은 폴더를 다시 고르면 그대로 두고, 열었을 때의 저장소로 되돌리면 열었을 때의 체크로 돌아간다. 추가 창은 건드리지 않는다.
+ */
+export function reproductionAfterRepoChange(baseline: ReproductionBaseline | null, checked: boolean, current: string | null, next: string | null): boolean {
+  if (baseline === null || next === current) return checked;
+  return next === baseline.repoPath ? baseline.reproductionEnabled : false;
+}
+
+/** 체크 상자 아래에 "저장소를 바꿔서 재현 허용을 껐습니다" 이유를 보일지 여부. 켜 두었던 프로젝트의 저장소가 바뀌어 체크가 풀려 있을 때다. */
+export function reproductionOffByRepoChange(baseline: ReproductionBaseline | null, repoPath: string | null, checked: boolean): boolean {
+  return baseline !== null && baseline.reproductionEnabled && repoPath !== baseline.repoPath && !checked;
+}

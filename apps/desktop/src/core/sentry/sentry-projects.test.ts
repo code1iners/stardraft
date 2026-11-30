@@ -473,6 +473,120 @@ describe('Sentry 프로젝트 등록: 재현 허용', () => {
     expect(projects.reproductionAllowed('11')).toBe(false);
   });
 
+  it('편집 창에서 저장소를 다른 폴더로 바꿔 저장할 때 재현 허용을 함께 켜지 않으면 꺼진다', async () => {
+    const { projects, settingsStore } = await setupLoaded();
+    /** 처음 저장소와 바꿀 저장소. */
+    const [before, after] = [await makeFolder(), await makeFolder()];
+    await projects.register('11', { ...DEFAULT_INPUT, repoPath: before, reproductionEnabled: true });
+
+    await projects.update('11', { ...DEFAULT_INPUT, repoPath: after, reproductionEnabled: false });
+
+    expect(projects.reproductionAllowed('11')).toBe(false);
+    expect(settingsStore.settings.sentryProjects['11']?.reproductionEnabled).toBe(false);
+    expect(projects.state().projects[0]?.repo?.path).toBe(after);
+  });
+
+  it('편집 창에서 저장소를 지워 저장하면 재현 허용이 꺼지고, 같은 프로젝트에 저장소를 다시 정해도 켜지지 않는다', async () => {
+    const { projects, settingsStore } = await setupLoaded();
+    /** 저장소 폴더. */
+    const repo = await makeFolder();
+    await projects.register('11', { ...DEFAULT_INPUT, repoPath: repo, reproductionEnabled: true });
+
+    await projects.update('11', DEFAULT_INPUT);
+    expect(settingsStore.settings.sentryProjects['11']?.reproductionEnabled).toBe(false);
+
+    await projects.update('11', { ...DEFAULT_INPUT, repoPath: repo });
+    expect(projects.reproductionAllowed('11')).toBe(false);
+  });
+
+  it('같은 경로를 그대로 저장하면 재현 허용이 바뀌지 않는다', async () => {
+    const { projects } = await setupLoaded();
+    /** 저장소 폴더. */
+    const repo = await makeFolder();
+    await projects.register('11', { ...DEFAULT_INPUT, repoPath: repo, reproductionEnabled: true });
+
+    await projects.update('11', { ...DEFAULT_INPUT, levels: ['fatal'], repoPath: repo, reproductionEnabled: true });
+
+    expect(projects.reproductionAllowed('11')).toBe(true);
+  });
+
+  it('한 번의 저장에서 저장소 변경과 재현 허용 켬을 함께 보내면 새 저장소에서 켜진다', async () => {
+    const { projects, settingsStore } = await setupLoaded();
+    /** 처음 저장소와 바꿀 저장소. */
+    const [before, after] = [await makeFolder(), await makeFolder()];
+    await projects.register('11', { ...DEFAULT_INPUT, repoPath: before, reproductionEnabled: true });
+
+    await projects.update('11', { ...DEFAULT_INPUT, repoPath: after, reproductionEnabled: true });
+
+    expect(projects.reproductionAllowed('11')).toBe(true);
+    expect(projects.mappedRepoPath('11')).toBe(after);
+    expect(settingsStore.settings.sentryProjects['11']?.reproductionEnabled).toBe(true);
+  });
+
+  it('받지 않는 폴더로 바꾸려다 저장소가 그대로면 재현 허용도 그대로다', async () => {
+    const { projects } = await setupLoaded();
+    /** 저장소 폴더. */
+    const repo = await makeFolder();
+    await projects.register('11', { ...DEFAULT_INPUT, repoPath: repo, reproductionEnabled: true });
+
+    await projects.update('11', { ...DEFAULT_INPUT, repoPath: '\\\\wsl.localhost\\Ubuntu\\repo', reproductionEnabled: true });
+
+    expect(projects.mappedRepoPath('11')).toBe(repo);
+    expect(projects.reproductionAllowed('11')).toBe(true);
+  });
+
+  it('저장소 칸의 [바꾸기…]로 다른 폴더를 고르면 재현 허용이 꺼진다', async () => {
+    const { projects, settingsStore } = await setupLoaded();
+    /** 처음 저장소와 바꿀 저장소. */
+    const [before, after] = [await makeFolder(), await makeFolder()];
+    await projects.register('11', { ...DEFAULT_INPUT, repoPath: before, reproductionEnabled: true });
+
+    expect(await projects.setRepo('11', after)).toBeNull();
+
+    expect(projects.mappedRepoPath('11')).toBe(after);
+    expect(projects.reproductionAllowed('11')).toBe(false);
+    expect(settingsStore.settings.sentryProjects['11']?.reproductionEnabled).toBe(false);
+  });
+
+  it('저장소 칸에서 같은 폴더를 다시 고르면 재현 허용이 바뀌지 않는다', async () => {
+    const { projects } = await setupLoaded();
+    /** 저장소 폴더. */
+    const repo = await makeFolder();
+    await projects.register('11', { ...DEFAULT_INPUT, repoPath: repo, reproductionEnabled: true });
+
+    await projects.setRepo('11', repo);
+
+    expect(projects.reproductionAllowed('11')).toBe(true);
+  });
+
+  it('매핑이 없어 기다리던 프로젝트에 [폴더 고르기…]로 저장소를 정해도 재현은 꺼진 채다', async () => {
+    const { projects, settingsStore } = await setupLoaded();
+    // 저장된 값이 켜져 있어도(매핑이 없어 실제로는 꺼진 상태) 새 저장소에서는 켜지 않는다.
+    await projects.register('11', DEFAULT_INPUT);
+    settingsStore.settings.sentryProjects['11'] = { ...settingsStore.settings.sentryProjects['11']!, reproductionEnabled: true };
+    await projects.load();
+    /** 저장소 폴더. */
+    const repo = await makeFolder();
+
+    await projects.setRepo('11', repo);
+
+    expect(projects.reproductionAllowed('11')).toBe(false);
+    expect(settingsStore.settings.sentryProjects['11']?.reproductionEnabled).toBe(false);
+  });
+
+  it('저장소를 바꿔 꺼진 프로젝트도 다른 프로젝트의 재현 허용은 건드리지 않는다', async () => {
+    const { projects } = await setupLoaded();
+    /** 처음 저장소와 바꿀 저장소. */
+    const [before, after] = [await makeFolder(), await makeFolder()];
+    await projects.register('11', { ...DEFAULT_INPUT, repoPath: before, reproductionEnabled: true });
+    await projects.register('12', { ...DEFAULT_INPUT, environment: 'staging', repoPath: before, reproductionEnabled: true });
+
+    await projects.setRepo('11', after);
+
+    expect(projects.reproductionAllowed('11')).toBe(false);
+    expect(projects.reproductionAllowed('12')).toBe(true);
+  });
+
   it('등록하지 않은 프로젝트는 재현을 허용하지 않는다', async () => {
     const { projects } = await setupLoaded();
 

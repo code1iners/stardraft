@@ -76,12 +76,12 @@ describe('설정 파일 저장소', () => {
     await expect(createStore().load()).resolves.toEqual({ ...DEFAULT_SETTINGS, extraInstructions: '가짜 지침' });
   });
 
-  it('재현 키가 없던 옛 파일은 재현 허용 없음과 재현 도구 권한 자동으로 읽는다. 스키마 버전은 올리지 않는다', async () => {
+  it('재현 키가 없던 옛 파일은 재현 도구 권한 자동으로 읽는다. 스키마 버전은 올리지 않는다', async () => {
     writeFileSync(settingsPath, JSON.stringify({ schemaVersion: 1, extraInstructions: '가짜 지침' }));
 
     const settings = await createStore().load();
 
-    expect(settings.reproductionRepos).toEqual({});
+    expect(DEFAULT_SETTINGS).not.toHaveProperty('reproductionRepos');
     expect(settings.reproductionTools).toEqual({ mode: 'auto', enabledServers: {} });
     expect(SETTINGS_SCHEMA_VERSION).toBe(1);
   });

@@ -44,7 +44,6 @@ export type { SentryTokenStore } from './sentry-token-store';
 export { DEFAULT_SETTINGS, SETTINGS_SCHEMA_VERSION } from './settings-store';
 export type {
   EditorChoice,
-  ReproductionRepoSetting,
   ReproductionToolMode,
   ReproductionToolsSetting,
   SentryLevel,

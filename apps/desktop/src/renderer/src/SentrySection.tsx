@@ -295,11 +295,18 @@ function ProjectList({ projects, tokenProblem }: ProjectListProps) {
           editing={null}
           registeredIds={new Set(projects.projects.map((project) => project.projectId))}
           candidates={projects.candidates}
+          reproductionSupported={projects.reproductionSupported}
           onClose={closeModal}
         />
       )}
       {editing && (
-        <SentryProjectModal editing={editing} registeredIds={new Set()} candidates={projects.candidates} onClose={closeModal} />
+        <SentryProjectModal
+          editing={editing}
+          registeredIds={new Set()}
+          candidates={projects.candidates}
+          reproductionSupported={projects.reproductionSupported}
+          onClose={closeModal}
+        />
       )}
     </div>
   );

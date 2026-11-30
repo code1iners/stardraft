@@ -212,7 +212,7 @@ export interface DiagnosisRunInfo {
   agent: AgentId;
   /** 실행에서 본 에이전트 CLI 버전. 모르면 `null`. */
   cliVersion: string | null;
-  /** 진단을 시작할 때 저장소의 재현 허용 여부. 재현을 끈 다시 진단처럼 이번에 재현하지 않았어도 저장소가 허용했으면 참이다. Windows는 늘 거짓이다. */
+  /** 진단을 시작할 때 Sentry 프로젝트의 재현 허용 여부. 재현을 끈 다시 진단처럼 이번에 재현하지 않았어도 프로젝트가 허용했으면 참이다. Windows는 늘 거짓이다. */
   reproductionAllowed: boolean;
   /** 걸린 시간(밀리초). 첫 실행을 시작한 때부터 마지막 실행이 끝난 때까지다. */
   durationMs: number;

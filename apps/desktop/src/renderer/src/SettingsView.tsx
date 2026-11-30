@@ -105,7 +105,6 @@ export function SettingsView({ initialSection, initialProjectId = null, initialS
                 key={sectionRequests}
                 repoMappings={snapshot.repoMappings}
                 sentryProjects={snapshot.sentryProjects}
-                reproduction={snapshot.reproduction}
                 focusProjectId={focusProjectId}
                 focusSentryProjectId={focusSentryProjectId}
               />

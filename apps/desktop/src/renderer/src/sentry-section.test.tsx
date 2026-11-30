@@ -14,7 +14,7 @@ const CONNECTED: SentryConnectionSnapshot = {
 };
 
 /** 등록한 프로젝트가 없는 상태. */
-const NO_PROJECTS: SentryProjectsSnapshot = { projects: [], candidates: { status: 'idle' } };
+const NO_PROJECTS: SentryProjectsSnapshot = { reproductionSupported: true, projects: [], candidates: { status: 'idle' } };
 
 /** 기본 보고서 폴더. */
 const REPORT_FOLDER: ReportFolderSnapshot = { path: '/가짜/문서/Stardraft/Reports/Sentry', isDefault: true };
@@ -109,6 +109,7 @@ describe('설정 "Sentry" 칸', () => {
 
 /** 등록한 프로젝트 둘. 하나는 저장소가 있고 하나는 없다. */
 const PROJECTS: SentryProjectsSnapshot = {
+  reproductionSupported: true,
   candidates: { status: 'idle' },
   projects: [
     {
@@ -120,8 +121,9 @@ const PROJECTS: SentryProjectsSnapshot = {
       repo: { path: '/fake/work/web-app', status: 'found' },
       access: 'ok',
       waitingCount: 0,
+      reproductionEnabled: false,
     },
-    { projectId: '12', organizationName: '조직 A', projectName: '배치', environment: null, levels: ['error'], repo: null, access: 'unchecked', waitingCount: 2 },
+    { projectId: '12', organizationName: '조직 A', projectName: '배치', environment: null, levels: ['error'], repo: null, access: 'unchecked', waitingCount: 2, reproductionEnabled: false },
   ],
 };
 

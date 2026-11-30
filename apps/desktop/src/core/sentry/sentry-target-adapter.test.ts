@@ -41,18 +41,19 @@ const EXTRA_INSTRUCTIONS = '초안에만 붙는 사용자 지침';
 /** 가짜 HEAD 해시. */
 const HEAD = 'a'.repeat(40);
 
-/** 등록한 프로젝트. */
-function registration(): SentryProjectRegistration {
+/** 등록한 프로젝트. 기본은 `11`이고 재현 허용은 꺼져 있다. */
+function registration(projectId = '11', reproductionEnabled = false): SentryProjectRegistration {
   return {
-    projectId: '11',
+    projectId,
     organizationId: ORG.id,
     organizationSlug: ORG.slug,
     organizationName: ORG.name,
-    projectSlug: 'p-11',
-    projectName: '프로젝트 11',
+    projectSlug: `p-${projectId}`,
+    projectName: `프로젝트 ${projectId}`,
     environment: 'production',
     levels: ['fatal', 'error'],
     registeredAt: new Date(NOW - 60 * MINUTE).toISOString(),
+    reproductionEnabled,
   };
 }
 
@@ -192,22 +193,21 @@ function reportOutput(repository: string, evidencePath = 'src/fake.ts') {
   };
 }
 
-/**
- * 토큰을 연결하고 프로젝트를 등록한 Sentry 어댑터와 생성 대기열을 만든다. Sentry API와 실행기만 가짜이고,
- * Sentry 연결·프로젝트 등록·진단 목록·진단 저장소(SQLite)는 실제 모듈이다. 저장소에는 `src/fake.ts`와 `.env`가 있다.
- */
 /** 재현 허용을 흉내 내는 설정. */
 interface ReproductionFixture {
-  /** 저장소의 재현 허용. */
+  /** 프로젝트 `11`의 재현 허용. 같은 저장소에 매핑된 프로젝트 `12`는 늘 꺼져 있다. */
   enabled: boolean;
-  /** 재현용 환경 파일 내용. 없으면 지정하지 않은 것이다. */
-  envFile?: string | null;
   /** OS. 기본은 macOS다. */
   platform?: NodeJS.Platform;
   /** 사본 만들기가 실패하는지 여부. */
   failClone?: boolean;
 }
 
+/**
+ * 토큰을 연결하고 프로젝트를 등록한 Sentry 어댑터와 생성 대기열을 만든다. Sentry API와 실행기만 가짜이고,
+ * Sentry 연결·프로젝트 등록·진단 목록·진단 저장소(SQLite)는 실제 모듈이다. 저장소에는 `src/fake.ts`와 `.env`가 있다.
+ * 프로젝트 `11`과 `12`가 같은 저장소에 매핑되고, 재현 허용은 `11`만 `reproduction`을 따른다.
+ */
 async function setup({ mapped = true, reproduction = null, steering = false }: { mapped?: boolean; reproduction?: ReproductionFixture | null; steering?: boolean } = {}) {
   const clock = new FakeClock(NOW);
   /** 로그 줄. */
@@ -223,8 +223,8 @@ async function setup({ mapped = true, reproduction = null, steering = false }: {
   writeFileSync(join(repo, '.env'), 'FAKE=1\n');
   const settingsStore = new MemorySettingsStore({
     sentryOrganizations: [ORG],
-    sentryProjects: { '11': registration() },
-    sentryRepoMappings: mapped ? { '11': [repo] } : {},
+    sentryProjects: { '11': registration('11', reproduction?.enabled ?? false), '12': registration('12') },
+    sentryRepoMappings: mapped ? { '11': [repo], '12': [repo] } : {},
     extraInstructions: EXTRA_INSTRUCTIONS,
   });
   const tokenStore = new MemorySentryTokenStore();
@@ -245,6 +245,7 @@ async function setup({ mapped = true, reproduction = null, steering = false }: {
     settingsStore,
     clock,
     logger,
+    platform: reproduction?.platform ?? 'darwin',
     onUnregistered: (projectId) => diagnoses!.removeProject(projectId),
   });
   await projects.load();
@@ -267,11 +268,6 @@ async function setup({ mapped = true, reproduction = null, steering = false }: {
   const existingExports = new Set<string>();
   /** 재현 사본을 두는 폴더. */
   const copiesRoot = join(makeDir(), 'copies');
-  /** 재현용 환경 파일. */
-  const envFile = reproduction?.envFile == null ? null : join(makeDir(), 'reproduction.env');
-  if (envFile !== null) writeFileSync(envFile, reproduction!.envFile!);
-  /** 재현 허용. 테스트가 바꿀 수 있다. */
-  const reproductionState = { enabled: reproduction?.enabled ?? false };
   /** 재현에 실을 MCP. 테스트가 바꿀 수 있다. `fail`이면 정의를 읽지 못한다. */
   const mcpState: { mcp: ReproductionMcp; fail: boolean } = { mcp: { servers: [], env: {}, skipped: [] }, fail: false };
   /** MCP를 읽은 에이전트와 원본 저장소. */
@@ -297,8 +293,6 @@ async function setup({ mapped = true, reproduction = null, steering = false }: {
     clock,
     logger,
     reproduction: {
-      platform: reproduction?.platform ?? 'darwin',
-      setting: () => ({ enabled: reproductionState.enabled, envFile }),
       copies,
       devices: {
         snapshot: async () => {
@@ -333,15 +327,21 @@ async function setup({ mapped = true, reproduction = null, steering = false }: {
     clock,
     logger,
   });
-  /** 오류 이슈를 신규로 감지해 진단을 만든다. */
-  const detect = async (...ids: string[]) => {
-    for (const id of ids) api.addIssue({ id, projectId: '11', firstSeen: NOW - 5 * MINUTE });
+  /** 프로젝트 `projectId`의 오류 이슈를 신규로 감지해 진단을 만든다. */
+  const detectIn = async (projectId: string, ...ids: string[]) => {
+    for (const id of ids) api.addIssue({ id, projectId, firstSeen: NOW - 5 * MINUTE });
     await diagnoses.record({
-      registration: registration(),
+      registration: (await settingsStore.load()).sentryProjects[projectId]!,
       checkpoint: NOW,
       detectedAt: NOW,
       detected: ids.map((id) => ({ origin: 'new' as const, issue: listed(id), eventId: null })),
     });
+  };
+  /** 프로젝트 `11`의 오류 이슈를 신규로 감지해 진단을 만든다. */
+  const detect = (...ids: string[]) => detectIn('11', ...ids);
+  /** 프로젝트 `11`의 편집 창에서 재현 허용을 바꿔 저장한다. */
+  const setReproduction = async (enabled: boolean) => {
+    await projects.update('11', { environment: 'production', levels: ['fatal', 'error'], repoPath: repo, reproductionEnabled: enabled });
   };
   /** 진단 하나를 오류 이슈 ID로 찾는다. */
   const byIssue = (issueId: string) => diagnoses.list().find((item) => item.issueId === issueId);
@@ -359,6 +359,8 @@ async function setup({ mapped = true, reproduction = null, steering = false }: {
     flow,
     repo,
     detect,
+    detectIn,
+    setReproduction,
     byIssue,
     settingsStore,
     existingExports,
@@ -366,7 +368,6 @@ async function setup({ mapped = true, reproduction = null, steering = false }: {
     copiesRoot,
     devices,
     parallel,
-    reproductionState,
     mcpState,
     mcpLoads,
   };
@@ -989,19 +990,21 @@ async function copiesLeft(root: string): Promise<string[]> {
 }
 
 describe('Sentry 어댑터: 재현하는 진단', () => {
-  it('재현 허용이 켜진 저장소의 진단은 원본의 사본에서 재현 경계로 돈다. 사본에는 .git이 없고 재현용 환경 파일이 .env가 된다', async () => {
-    const env = await setup({ reproduction: { enabled: true, envFile: 'FAKE=staging\n' } });
+  it('재현 허용이 켜진 Sentry 프로젝트의 진단은 원본의 사본에서 재현 경계로 돈다. 사본에는 .git이 없고 루트와 하위 폴더의 .env가 원본 그대로 들어 있다', async () => {
+    const env = await setup({ reproduction: { enabled: true } });
     mkdirSync(join(env.repo, '.git'));
     writeFileSync(join(env.repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    mkdirSync(join(env.repo, 'apps', 'web'), { recursive: true });
+    writeFileSync(join(env.repo, 'apps', 'web', '.env'), 'FAKE_WEB=1\n');
     await env.detect('101');
     /** 실행 중에 본 사본의 내용. */
-    let seen: { entries: string[]; env: string } | null = null;
+    let seen: { entries: string[]; env: string; webEnv: string } | null = null;
     env.executor.script({
       outcome: { type: 'completed', output: reproducingOutput(env.repo) },
       during: (request) => {
         /** 사본. */
         const copy = request.reproduction!.copyRoot;
-        seen = { entries: readdirSync(copy).sort(), env: readFileSync(join(copy, '.env'), 'utf8') };
+        seen = { entries: readdirSync(copy).sort(), env: readFileSync(join(copy, '.env'), 'utf8'), webEnv: readFileSync(join(copy, 'apps', 'web', '.env'), 'utf8') };
       },
     });
 
@@ -1016,7 +1019,7 @@ describe('Sentry 어댑터: 재현하는 진단', () => {
     expect(request.instructions).not.toContain(EXTRA_INSTRUCTIONS);
     expect(Object.keys((request.outputSchema as { properties: object }).properties)).toContain('reproduction');
     expect(request.input).toContain(`# 재현 사본\n- ${request.reproduction!.copyRoot}`);
-    expect(seen).toEqual({ entries: ['.env', 'src'], env: 'FAKE=staging\n' });
+    expect(seen).toEqual({ entries: ['.env', 'apps', 'src'], env: 'FAKE=1\n', webEnv: 'FAKE_WEB=1\n' });
     // 원본은 바뀌지 않는다.
     expect(readFileSync(join(env.repo, '.env'), 'utf8')).toBe('FAKE=1\n');
     expect(env.byIssue('101')!.report).toMatchObject({
@@ -1143,7 +1146,29 @@ describe('Sentry 어댑터: 재현하는 진단', () => {
     expect(env.byIssue('102')!.status).toBe('ready');
   });
 
-  it('재현 허용이 꺼진 저장소와 Windows의 진단은 읽기 전용 그대로이고 사본을 만들지 않는다. 실행 정보의 재현 허용은 저장소 설정을 따른다', async () => {
+  it('같은 저장소에 매핑된 두 Sentry 프로젝트 중 재현을 켠 쪽의 진단만 재현 경계로 돌고, 다른 쪽은 읽기 전용으로 돈다', async () => {
+    const env = await setup({ reproduction: { enabled: true } });
+    await env.detectIn('12', '201');
+    await env.detect('101');
+    // 병렬 작업 수가 1이라 먼저 감지한 프로젝트 12의 진단이 먼저 돈다.
+    env.executor.script({ outcome: { type: 'completed', output: reportOutput(env.repo) } });
+    env.executor.script({ outcome: { type: 'completed', output: reproducingOutput(env.repo) } });
+
+    await env.queue.start();
+    await settleUntil(() => env.byIssue('101')?.report != null && env.byIssue('201')?.report != null);
+
+    /** 프로젝트 12(재현 꺼짐)의 요청. */
+    const readOnly = env.executor.requests.find((request) => request.input.includes('시험 오류 201'))!;
+    /** 프로젝트 11(재현 켬)의 요청. */
+    const reproducing = env.executor.requests.find((request) => request.input.includes('시험 오류 101'))!;
+    expect(readOnly.reproduction ?? null).toBeNull();
+    expect(readOnly.readRoots).toEqual([env.repo]);
+    expect(reproducing.reproduction).toBeDefined();
+    expect(env.byIssue('201')!.report).toMatchObject({ reproduction: { result: 'impossible', impossibleReason: 'not-allowed' }, run: { repository: env.repo, reproductionAllowed: false } });
+    expect(env.byIssue('101')!.report).toMatchObject({ reproduction: { result: 'success' }, run: { repository: env.repo, reproductionAllowed: true } });
+  });
+
+  it('재현 허용이 꺼진 Sentry 프로젝트와 Windows의 진단은 읽기 전용 그대로이고 사본을 만들지 않는다. 실행 정보의 재현 허용은 프로젝트 설정을 따른다', async () => {
     for (const fixture of [{ enabled: false }, { enabled: true, platform: 'win32' as const }]) {
       const env = await setup({ reproduction: fixture });
       await env.detect('101');
@@ -1213,10 +1238,10 @@ describe('Sentry 어댑터: 재현도 다시 하기', () => {
     expect(await env.folders.list(id)).toEqual(['first.png']);
   });
 
-  it('그사이 저장소의 재현 허용을 껐으면 재현을 끈 다시 진단이어도 앞선 재현을 옮기지 않고 불가(허용 안 됨)로 채운다', async () => {
+  it('그사이 Sentry 프로젝트의 재현 허용을 껐으면 재현을 끈 다시 진단이어도 앞선 재현을 옮기지 않고 불가(허용 안 됨)로 채운다', async () => {
     const env = await setup({ reproduction: { enabled: true } });
     const id = await readyWithReproduction(env);
-    env.reproductionState.enabled = false;
+    await env.setReproduction(false);
     env.executor.script({ outcome: { type: 'completed', output: reportOutput(env.repo) } });
 
     await env.queue.changeByUser({ kind: SENTRY_TARGET_KIND, targetId: id }, async () => void (await env.diagnoses.rediagnose(id, '원인을 더 자세히', { reproduce: false })));
@@ -1317,7 +1342,7 @@ describe('Sentry 어댑터: 시간 연장과 재현 없이 다시 시도', () =>
   const target = (env: Awaited<ReturnType<typeof setup>>) => ({ kind: SENTRY_TARGET_KIND, targetId: env.byIssue('101')!.id });
 
   it('재현하는 진단은 상한 5분 전에 한 번 묻는다. OS 알림은 프로젝트 이름만 담고 누르면 그 진단을 열며, 트레이의 검토 수와 실패 표시는 그대로다', async () => {
-    const env = await setup({ reproduction: { enabled: true, envFile: 'FAKE=1\n' }, steering: true });
+    const env = await setup({ reproduction: { enabled: true }, steering: true });
     await env.detect('101');
     env.executor.script({ outcome: 'wait-for-abort' });
     await env.queue.start();
@@ -1344,7 +1369,7 @@ describe('Sentry 어댑터: 시간 연장과 재현 없이 다시 시도', () =>
   });
 
   it('[계속 진행]이면 "10분이 더 있다"가 가고 새 상한 5분 전에 다시 묻는다. 알림은 묻는 때마다 한 번이다', async () => {
-    const env = await setup({ reproduction: { enabled: true, envFile: 'FAKE=1\n' }, steering: true });
+    const env = await setup({ reproduction: { enabled: true }, steering: true });
     await env.detect('101');
     env.executor.script({ outcome: 'wait-for-abort' });
     await env.queue.start();
@@ -1362,7 +1387,7 @@ describe('Sentry 어댑터: 시간 연장과 재현 없이 다시 시도', () =>
   });
 
   it('[멈추기]로 마무리한 결과가 5분 안에 나오면 보통의 검토 대기 보고서가 되고 재현 결과는 에이전트가 적은 그대로다', async () => {
-    const env = await setup({ reproduction: { enabled: true, envFile: 'FAKE=1\n' }, steering: true });
+    const env = await setup({ reproduction: { enabled: true }, steering: true });
     await env.detect('101');
     /** 마무리 메시지를 받으면 낼 결과. */
     let finish!: (outcome: ExecutorOutcome) => void;
@@ -1384,7 +1409,7 @@ describe('Sentry 어댑터: 시간 연장과 재현 없이 다시 시도', () =>
   });
 
   it('전달이 안 되는 에이전트에서 [멈추기]를 누르면 바로 끊고 진단 실패(시간 초과)가 되며, 재현하던 진단이라고 기록된다', async () => {
-    const env = await setup({ reproduction: { enabled: true, envFile: 'FAKE=1\n' }, steering: false });
+    const env = await setup({ reproduction: { enabled: true }, steering: false });
     await env.detect('101');
     env.executor.script({ outcome: 'wait-for-abort' });
     await env.queue.start();
@@ -1429,7 +1454,7 @@ describe('Sentry 어댑터: 시간 연장과 재현 없이 다시 시도', () =>
   });
 
   it('[재현 없이 다시 시도]는 시간 초과로 실패한 재현하던 진단만 대기로 돌려 읽기 전용으로 돌리고, 그 보고서의 재현 칸은 불가(시간 초과)다. 다음 [다시 시도]는 다시 재현한다', async () => {
-    const env = await setup({ reproduction: { enabled: true, envFile: 'FAKE=1\n' }, steering: false });
+    const env = await setup({ reproduction: { enabled: true }, steering: false });
     await env.detect('101');
     env.executor.script({ outcome: 'wait-for-abort' });
     await env.queue.start();
@@ -1455,7 +1480,7 @@ describe('Sentry 어댑터: 시간 연장과 재현 없이 다시 시도', () =>
   });
 
   it('[재현 없이 다시 시도]한 진단이 또 실패해도 그 실패는 재현하던 진단이 아니고 표시는 지워지며, [다시 시도]는 다시 재현한다', async () => {
-    const env = await setup({ reproduction: { enabled: true, envFile: 'FAKE=1\n' }, steering: false });
+    const env = await setup({ reproduction: { enabled: true }, steering: false });
     await env.detect('101');
     env.executor.script({ outcome: { type: 'timed-out' } });
     await env.queue.start();
@@ -1476,7 +1501,7 @@ describe('Sentry 어댑터: 시간 연장과 재현 없이 다시 시도', () =>
   });
 
   it('다시 진단도 같은 규칙이다. 재현하는 다시 진단은 상한 5분 전에 묻는다', async () => {
-    const env = await setup({ reproduction: { enabled: true, envFile: 'FAKE=1\n' }, steering: true });
+    const env = await setup({ reproduction: { enabled: true }, steering: true });
     await env.detect('101');
     env.executor.script({ outcome: { type: 'completed', output: reproducingOutput(env.repo) } });
     await env.queue.start();

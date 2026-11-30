@@ -9,6 +9,8 @@ import {
   type SentryProjectsSnapshot,
   type SentryTokenCheckFailure,
 } from '../../shared/ipc';
+import { Loop } from 'loading-dev';
+import { HelpTip } from './HelpTip';
 import { SentryProjectModal } from './SentryProjectModal';
 import { projectFilterSummary, projectStatus, projectStatusText } from './sentry-project-text';
 
@@ -275,7 +277,7 @@ function ProjectList({ projects, tokenProblem }: ProjectListProps) {
       ) : (
         <ul className="sentry-project-list">
           {projects.projects.map((project) => (
-            <ProjectRow key={project.projectId} project={project} tokenProblem={tokenProblem} onEdit={() => setModal({ editing: project.projectId })} />
+            <ProjectRow key={project.projectId} project={project} tokenProblem={tokenProblem} reproductionSupported={projects.reproductionSupported} onEdit={() => setModal({ editing: project.projectId })} />
           ))}
         </ul>
       )}
@@ -318,12 +320,17 @@ interface ProjectRowProps {
   project: SentryProjectSnapshot;
   /** "토큰 확인 필요"인지 여부. */
   tokenProblem: boolean;
+  /** 재현을 지원하는 OS인지 여부. 아니면 표시를 보이지 않는다. */
+  reproductionSupported: boolean;
   /** [편집]을 눌렀을 때. */
   onEdit: () => void;
 }
 
+/** 재현 켬 표시의 툴팁 문구. */
+const REPRODUCTION_ON_TIP = '재현 켬 · 이 프로젝트의 오류는 내 PC에서 직접 따라 해 봅니다.';
+
 /** 프로젝트 줄. 상태는 감지 중, 저장소 매핑 없음 · n건 대기, 접근 불가, 토큰 확인 필요 중 하나다. */
-function ProjectRow({ project, tokenProblem, onEdit }: ProjectRowProps) {
+function ProjectRow({ project, tokenProblem, reproductionSupported, onEdit }: ProjectRowProps) {
   /** 줄의 상태. */
   const status = projectStatus(project, tokenProblem);
   return (
@@ -333,6 +340,11 @@ function ProjectRow({ project, tokenProblem, onEdit }: ProjectRowProps) {
           <strong>
             {project.organizationName} / {project.projectName}
           </strong>
+          {reproductionSupported && project.reproductionEnabled && (
+            <HelpTip label="재현 켬" text={REPRODUCTION_ON_TIP}>
+              <Loop size={16} />
+            </HelpTip>
+          )}
         </div>
         <div className="muted small">{projectFilterSummary(project)}</div>
       </div>

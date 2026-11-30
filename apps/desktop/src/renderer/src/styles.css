@@ -2352,6 +2352,22 @@ textarea.instructions-input {
   cursor: help;
 }
 
+.help-tip-button.help-tip-button-custom {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: default;
+}
+
+.help-tip:has(.help-tip-button-custom) .help-tip-body {
+  top: 28px;
+}
+
 .help-tip-button:hover,
 .help-tip-button:focus-visible {
   border-color: var(--accent);

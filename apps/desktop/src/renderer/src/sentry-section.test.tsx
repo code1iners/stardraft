@@ -144,6 +144,22 @@ describe('설정 "Sentry" 칸의 진단할 프로젝트', () => {
     expect(text).toContain('조직 A / 배치 모든 환경 · error · 저장소 없음 저장소 매핑 없음 · 2건 대기 편집');
   });
 
+  it('재현을 켠 프로젝트에만 "재현 켬" 이름의 툴팁 단추가 있고, 끈 프로젝트에는 없다', () => {
+    const [first, second] = PROJECTS.projects;
+    const html = htmlOf(CONNECTED, 'darwin', { ...PROJECTS, projects: [{ ...first!, reproductionEnabled: true }, second!] });
+
+    expect(html.match(/<button[^>]*aria-label="재현 켬"/g)).toHaveLength(1);
+    expect(html).toContain('재현 켬 · 이 프로젝트의 오류는 내 PC에서 직접 따라 해 봅니다.');
+    expect(htmlOf(CONNECTED, 'darwin', PROJECTS)).not.toContain('aria-label="재현 켬"');
+  });
+
+  it('재현을 지원하지 않는 OS에서는 켜진 값이 남아 있어도 표시가 없다', () => {
+    const [first, second] = PROJECTS.projects;
+    const html = htmlOf(CONNECTED, 'win32', { ...PROJECTS, reproductionSupported: false, projects: [{ ...first!, reproductionEnabled: true }, second!] });
+
+    expect(html).not.toContain('재현 켬');
+  });
+
   it('프로젝트 하나가 접근 불가이면 그 줄만 "접근 불가"이고 다른 줄은 그대로다', () => {
     const [first, second] = PROJECTS.projects;
     const text = textOf(htmlOf(CONNECTED, 'darwin', { ...PROJECTS, projects: [{ ...first!, access: 'inaccessible' }, second!] }));

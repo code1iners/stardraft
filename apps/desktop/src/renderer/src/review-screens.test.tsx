@@ -2122,7 +2122,7 @@ describe('펼친 창: 진단', () => {
     const titles = [...markup.matchAll(/<h3 class="section-title">([^<]+)/g)].map((match) => match[1]);
     expect(titles).toEqual(['요약', '재현', '원인', '개선 방향', '남은 의문']);
     expect(text).toContain('요약 빈 주문 목록에서 첫 항목을 읽어 오류가 납니다.');
-    expect(text).toContain('재현 · 불가(허용 안 됨) 이 저장소는 재현을 허용하지 않아 코드만 읽고 진단했습니다');
+    expect(text).toContain('재현 · 불가(허용 안 됨) 이 프로젝트는 재현을 허용하지 않아 코드만 읽고 진단했습니다');
     expect(text).toContain('원인 · 확신도 중간 빈 배열을 확인하지 않습니다.');
     expect(text).toContain('개선 방향 빈 목록을 먼저 확인합니다.');
     expect(text).toContain('남은 의문 빈 목록이 언제 오는지 모릅니다.');
@@ -2148,24 +2148,24 @@ describe('펼친 창: 진단', () => {
     expect(markup).toContain('<span class="cite none" title="이 번호의 근거가 없습니다">⑨</span>');
   });
 
-  it('재현 불가(허용 안 됨)의 재현 칸에 안내와 [저장소 설정 열기]가 있고, 누르면 저장소 설정을 연다', () => {
+  it('재현 불가(허용 안 됨)의 재현 칸에 안내와 [프로젝트 설정 열기]가 있고, 누르면 Sentry 설정을 연다', () => {
     /** main으로 보낸 명령. */
     const send = vi.fn();
     vi.stubGlobal('window', { stardraft: { send } });
     try {
-      expect(renderToStaticMarkup(<DiagnosisTabPanel diagnosis={readyDiagnosis()} report={REPORT} tab="report" />)).toMatch(/<button[^>]*>저장소 설정 열기<\/button>/);
+      expect(renderToStaticMarkup(<DiagnosisTabPanel diagnosis={readyDiagnosis()} report={REPORT} tab="report" />)).toMatch(/<button[^>]*>프로젝트 설정 열기<\/button>/);
 
-      /** 보고서 탭의 버튼. 근거 번호는 이 탭에서 누를 수 없으므로 [저장소 설정 열기] 하나다. */
+      /** 보고서 탭의 버튼. 근거 번호는 이 탭에서 누를 수 없으므로 [프로젝트 설정 열기] 하나다. */
       const buttons = pressables(DiagnosisTabPanel({ diagnosis: readyDiagnosis(), report: REPORT, tab: 'report' }));
       expect(buttons).toHaveLength(1);
       (buttons[0]!.onClick as () => void)();
-      expect(send).toHaveBeenCalledWith({ type: 'open-settings', section: 'repositories' });
+      expect(send).toHaveBeenCalledWith({ type: 'open-settings', section: 'sentry' });
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it('재현에 성공하거나 실패한 보고서에는 [저장소 설정 열기]가 없고 방법과 순서를 보인다', () => {
+  it('재현에 성공하거나 실패한 보고서에는 [프로젝트 설정 열기]가 없고 방법과 순서를 보인다', () => {
     /** 재현을 시도한 보고서. */
     const attempted = (result: 'success' | 'failure') => ({
       ...REPORT,
@@ -2177,7 +2177,7 @@ describe('펼친 창: 진단', () => {
 
       expect(text).toContain(`재현 · ${result === 'success' ? '성공' : '실패'} 주문 목록을 비우고 결제 화면을 열었습니다`);
       expect(text).toContain('목록 비우기 결제 열기');
-      expect(text).not.toContain('저장소 설정 열기');
+      expect(text).not.toContain('프로젝트 설정 열기');
       // 시도만 한 경우에만 "시도한 것"이라 이름 붙인다.
       expect(text.includes('시도한 것')).toBe(result === 'failure');
     }

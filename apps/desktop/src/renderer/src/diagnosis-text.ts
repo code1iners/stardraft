@@ -176,7 +176,7 @@ const IMPOSSIBLE_REASON_TEXT: Record<NonNullable<DiagnosisReportSnapshot['reprod
 };
 
 /** 재현을 허용하지 않아 읽기 전용으로 진단한 보고서의 재현 칸 안내. */
-export const REPRODUCTION_NOT_ALLOWED_NOTE = '이 저장소는 재현을 허용하지 않아 코드만 읽고 진단했습니다';
+export const REPRODUCTION_NOT_ALLOWED_NOTE = '이 프로젝트는 재현을 허용하지 않아 코드만 읽고 진단했습니다';
 
 /** 확신도의 이름. */
 export const CONFIDENCE_TEXT: Record<DiagnosisReportSnapshot['cause']['confidence'], string> = {

@@ -477,13 +477,13 @@ function ReproductionSection({ report }: ReportSectionProps) {
 }
 
 /**
- * 재현 칸의 내용. 재현 불가(허용 안 됨)면 안내와 [저장소 설정 열기]를 보이고, 아니면 방법과 순서를 보인다.
+ * 재현 칸의 내용. 재현 불가(허용 안 됨)면 안내와 [프로젝트 설정 열기]를 보이고, 아니면 방법과 순서를 보인다.
  * 재현이 성공이 아니면 순서는 시도한 것이라 그렇게 이름 붙인다.
  */
 function ReproductionBody({ report }: ReportSectionProps) {
-  /** 설정 "저장소" 칸을 연다. 재현 허용은 거기 있다. */
-  const handleOpenRepositories = () => {
-    void window.stardraft.send({ type: 'open-settings', section: 'repositories' });
+  /** 설정 "Sentry" 칸을 연다. 재현 허용은 프로젝트 편집 창에 있다. */
+  const handleOpenSentry = () => {
+    void window.stardraft.send({ type: 'open-settings', section: 'sentry' });
   };
 
   if (report.reproduction.impossibleReason === 'not-allowed') {
@@ -491,8 +491,8 @@ function ReproductionBody({ report }: ReportSectionProps) {
       <>
         <p className="small muted">{REPRODUCTION_NOT_ALLOWED_NOTE}</p>
         <p>
-          <button type="button" className="btn sm" onClick={handleOpenRepositories}>
-            저장소 설정 열기
+          <button type="button" className="btn sm" onClick={handleOpenSentry}>
+            프로젝트 설정 열기
           </button>
         </p>
       </>

@@ -7,7 +7,7 @@ import { errorFields, type LogFields, type Logger } from '../logging/logger';
 import type { Clock } from '../ports/clock';
 import type { AgentId, ReproductionMcp } from '../ports/executor';
 import type { ConnectSentry, SentryApiFailure } from '../ports/sentry-api';
-import type { ReproductionRepoSetting, SettingsStore } from '../ports/settings-store';
+import type { SettingsStore } from '../ports/settings-store';
 import type { ReproductionCopies } from '../reproduction/reproduction-copies';
 import type { DeviceSnapshot, Simulators } from '../reproduction/simulators';
 import type { RepoGitState } from '../repos/repo-git-state';
@@ -65,12 +65,8 @@ export type PendingDiagnosisReport = Omit<DiagnosisReport, 'run'> & {
   attachmentChange: ReportAttachments;
 };
 
-/** 재현하는 진단에 필요한 것. 없으면 모든 진단이 읽기 전용으로 돈다. */
+/** 재현하는 진단에 필요한 것. 없으면 모든 진단이 읽기 전용으로 돈다. 재현 허용(macOS만)은 Sentry 프로젝트 등록에서 읽는다. */
 export interface SentryReproductionOptions {
-  /** 지금 OS. macOS(`darwin`)에서만 재현한다. */
-  platform: NodeJS.Platform;
-  /** 프로젝트에 매핑된 저장소의 재현 설정. 매핑이 없거나 설정이 없으면 `null`. 대기열이 꺼낼 때마다 부르므로 바로 답한다. */
-  setting: (projectId: string) => ReproductionRepoSetting | null;
   /** 재현 사본. */
   copies: Pick<ReproductionCopies, 'create' | 'remove'>;
   /** 실행이 새로 켠 시뮬레이터·에뮬레이터 정리. */
@@ -100,8 +96,8 @@ export interface SentryTargetTypes {
 export interface SentryTargetAdapterOptions {
   /** 진단을 찾고 결과를 맡길 진단 목록. */
   diagnoses: SentryDiagnoses;
-  /** 진단할 Sentry 프로젝트의 저장소와 조직을 정한다. */
-  projects: Pick<SentryProjects, 'resolveRepo' | 'organizationFor'>;
+  /** 진단할 Sentry 프로젝트의 저장소와 조직, 재현 허용을 정한다. 재현 허용은 대기열이 꺼낼 때마다 묻는다. */
+  projects: Pick<SentryProjects, 'resolveRepo' | 'organizationFor' | 'reproductionAllowed'>;
   /** Sentry 토큰과 "토큰 확인 필요". 토큰 문제는 Sentry 어댑터만 멈춘다. */
   connection: Pick<SentryConnection, 'token' | 'state' | 'reportApiFailure' | 'onChange'>;
   /** 토큰 하나로 Sentry API를 부르는 클라이언트를 만든다. */
@@ -124,7 +120,7 @@ export interface SentryTargetAdapterOptions {
  * Sentry 어댑터. 생성 대기열에서 Sentry 진단을 맡는다. 감지된 진단은 `auto` 칸에, [다시 시도]한 진단은 `user` 칸에 선다.
  * 준비는 저장소 확인 → 시작 직전 오류 이슈 상태 확인 → 최신 이벤트 받기 → 저장소 git 상태 읽기 순서다.
  * 해결·보관·삭제·병합된 오류 이슈는 조용히 빼고, Sentry에 닿지 못하거나 토큰이 거부되면 진단을 실패로 두지 않고 Sentry 어댑터만 멈춘다.
- * 재현 허용이 켜진 저장소(macOS)의 진단은 원본의 사본에서 재현 경계로 돌고(재현하는 진단), 그 밖은 읽기 전용 진단이다.
+ * 재현 허용이 켜진 Sentry 프로젝트(macOS)의 진단은 원본의 사본에서 재현 경계로 돌고(재현하는 진단), 그 밖은 읽기 전용 진단이다.
  * 재현하는 진단은 한 번에 하나만 돌고, 사본과 실행이 새로 켠 시뮬레이터는 성공·실패·취소와 상관없이 생성이 끝날 때 치운다.
  * 지시를 덧붙인 다시 진단에서 "재현도 다시 하기"를 껐으면 읽기 전용으로 돌고 앞선 재현 칸과 첨부를 그대로 옮긴다.
  * 다시 진단(대기인데 앞선 보고서를 보관한 진단)도 이 어댑터가 돌린다. 지시를 덧붙였으면 앞선 보고서와 쌓인 지시 전부를, 지시가 없으면 아무것도 넘기지 않는다.
@@ -249,8 +245,8 @@ export class SentryTargetAdapter implements TargetAdapter<SentryTargetTypes> {
     // 지시를 덧붙인 다시 진단만 앞선 보고서와 쌓인 지시를 넘긴다. 지시 없는 다시 진단은 쌓인 지시가 비어 있어 처음부터 한다.
     /** 넘길 직전 결과. */
     const rediagnosis = rediagnosing && diagnosis.report && diagnosis.directives.length > 0 ? { previous: diagnosis.report, directives: diagnosis.directives } : null;
-    /** 저장소의 재현 설정. 재현하지 않는 OS면 `null`. */
-    const setting = this.reproductionSetting(diagnosis.projectId);
+    /** 지금 이 진단의 Sentry 프로젝트가 재현을 허용하는지 여부. */
+    const allowed = this.reproductionAllowed(diagnosis.projectId);
     /** 입력 문서. 재현하는 진단은 사본 경로를 함께 적는다. */
     const document = (workspace: string | null) =>
       diagnosisInputDocument({ repository: repo.path, workspace, issue: diagnosis.issue, origin: diagnosis.origin, event: event.value, facts, prior: prior.report, rediagnosis });
@@ -262,18 +258,16 @@ export class SentryTargetAdapter implements TargetAdapter<SentryTargetTypes> {
       base: {
         event: facts,
         priorDiagnosis: prior.info,
-        run: { repository: repo.path, headCommit: git.headCommit, uncommittedChanges: git.uncommittedChanges, reproductionAllowed: setting?.enabled === true, mcpServers: null },
+        run: { repository: repo.path, headCommit: git.headCommit, uncommittedChanges: git.uncommittedChanges, reproductionAllowed: allowed, mcpServers: null },
       },
     };
-    /** 지금 저장소가 재현을 허용하는지 여부. */
-    const allowed = setting?.enabled === true;
     // 재현을 끈 다시 진단은 앞선 보고서의 재현 칸과 첨부를 그대로 옮긴다. 그사이 재현 허용을 껐으면 옮기지 않고 불가(허용 안 됨)다.
     /** 옮길 앞선 재현. */
     const carried = allowed && rediagnosing && diagnosis.keepReproduction && diagnosis.report ? diagnosis.report : null;
     /** 이어서 돌릴 실행. 재현은 시작할 때 재현 자원을 쥔 진단만 한다. */
     const run =
       allowed && startedReproducing && carried === null && this.options.reproduction
-        ? this.reproducingRun(diagnosis, input, setting.envFile, this.options.reproduction)
+        ? this.reproducingRun(diagnosis, input, this.options.reproduction)
         : this.readOnlyRun(diagnosis, input, carried);
     return { kind: 'ready', next: { kind: 'run', run } };
   }
@@ -311,16 +305,14 @@ export class SentryTargetAdapter implements TargetAdapter<SentryTargetTypes> {
     await this.options.diagnoses.addRuns(id, runs);
   }
 
-  /** 프로젝트 저장소의 재현 설정. 재현하지 않는 OS이거나 재현 준비가 없으면 `null`. */
-  private reproductionSetting(projectId: string): ReproductionRepoSetting | null {
-    /** 재현에 필요한 것. */
-    const reproduction = this.options.reproduction;
-    return reproduction && reproduction.platform === 'darwin' ? reproduction.setting(projectId) : null;
+  /** Sentry 프로젝트의 재현 허용. 재현 준비가 없으면 거짓이다. */
+  private reproductionAllowed(projectId: string): boolean {
+    return this.options.reproduction !== undefined && this.options.projects.reproductionAllowed(projectId);
   }
 
-  /** 이 진단이 재현하는 진단으로 도는지 본다. 재현 허용이 켜진 저장소이고, 재현을 끈 다시 진단이 아니다. */
+  /** 이 진단이 재현하는 진단으로 도는지 본다. 재현 허용이 켜진 Sentry 프로젝트이고, 재현을 끈 다시 진단이 아니다. */
   private reproduces(diagnosis: SentryDiagnosis): boolean {
-    return this.reproductionSetting(diagnosis.projectId)?.enabled === true && !(isRediagnosing(diagnosis) && diagnosis.keepReproduction) && !diagnosis.withoutReproduction;
+    return this.reproductionAllowed(diagnosis.projectId) && !(isRediagnosing(diagnosis) && diagnosis.keepReproduction) && !diagnosis.withoutReproduction;
   }
 
   /** 쓸 수 있는 토큰. 토큰이 없거나 "토큰 확인 필요"면 `null`. */
@@ -406,7 +398,6 @@ export class SentryTargetAdapter implements TargetAdapter<SentryTargetTypes> {
   private reproducingRun(
     diagnosis: SentryDiagnosis,
     input: DiagnosisRunInput,
-    envFile: string | null,
     reproduction: SentryReproductionOptions,
   ): TargetRun<SentryTargetTypes, DiagnosisOutput | ReproducingDiagnosisOutput> {
     /** 이번 생성의 재현 상태. */
@@ -439,7 +430,7 @@ export class SentryTargetAdapter implements TargetAdapter<SentryTargetTypes> {
         // 다시 실행은 앞 실행이 고친 사본을 쓰지 않고 새 사본에서 돈다.
         dropCopy();
         try {
-          session.copy = await reproduction.copies.create(input.repository, envFile);
+          session.copy = await reproduction.copies.create(input.repository);
           session.copyFailed = false;
         } catch (error) {
           session.copyFailed = true;

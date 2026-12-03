@@ -12,7 +12,48 @@ export type SettingsMigration = (raw: Record<string, unknown>) => Record<string,
  * 이 앱이 아는 `settings.json` 마이그레이션. 형식을 바꿀 때 여기에 변환을 더하고 `SETTINGS_SCHEMA_VERSION`을 올린다.
  * 형식 버전이 1부터 시작해 마지막 버전은 변환 수 + 1이다. 두 값이 어긋나지 않는지는 테스트가 확인한다.
  */
-export const SETTINGS_MIGRATIONS: readonly SettingsMigration[] = [];
+export const SETTINGS_MIGRATIONS: readonly SettingsMigration[] = [migrateReproductionToSentryProjects];
+
+/** 객체로 본 값. 객체가 아니면 `null`. */
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/**
+ * 버전 1 → 2. 저장소 경로를 키로 하던 재현 설정(`reproductionRepos`)을 Sentry 프로젝트 등록의 `reproductionEnabled`로 옮기고 지운다.
+ *
+ * - 프로젝트에 매핑된 저장소가 재현 허용 켬이고 재현용 환경 파일이 없었으면 켠다. 같은 저장소의 프로젝트는 모두 켜진다.
+ * - 환경 파일을 지정했던 저장소의 프로젝트는 끈다. 이제 원본 `.env`를 쓰므로 사용자가 모르는 사이에 그 값이 쓰이지 않게 하기 위해서다.
+ * - 그 밖(설정이 없거나 꺼짐, 저장소 매핑 없음)은 끈다.
+ * - Flow에만 매핑된 저장소의 설정도 `reproductionRepos`와 함께 사라진다.
+ */
+function migrateReproductionToSentryProjects(raw: Record<string, unknown>): Record<string, unknown> {
+  const { reproductionRepos, ...rest } = raw;
+  /** 옛 저장소별 재현 설정. 저장소 절대 경로 → 설정. */
+  const repos = asRecord(reproductionRepos) ?? {};
+  /** Sentry 프로젝트 ID → 매핑된 저장소 경로. */
+  const mappings = asRecord(raw.sentryRepoMappings) ?? {};
+  /** 등록한 Sentry 프로젝트. */
+  const projects = asRecord(raw.sentryProjects);
+  if (!projects) return rest;
+
+  /** 재현 허용을 채운 등록. */
+  const migratedProjects: Record<string, unknown> = {};
+  for (const [projectId, registration] of Object.entries(projects)) {
+    /** 이 프로젝트에 매핑된 저장소. */
+    const paths = Array.isArray(mappings[projectId]) ? (mappings[projectId] as unknown[]) : [];
+    /** 매핑된 저장소가 모두 환경 파일 없이 재현 허용을 켠 저장소인지 여부. */
+    const enabled =
+      paths.length > 0 &&
+      paths.every((path) => {
+        /** 그 저장소의 옛 설정. */
+        const setting = typeof path === 'string' ? asRecord(repos[path]) : null;
+        return setting?.enabled === true && (setting.envFile === null || setting.envFile === undefined);
+      });
+    migratedProjects[projectId] = { ...(asRecord(registration) ?? {}), reproductionEnabled: enabled };
+  }
+  return { ...rest, sentryProjects: migratedProjects };
+}
 
 /** 디스크에서 읽은 `settings.json`. */
 export type SettingsFile =

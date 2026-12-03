@@ -14,7 +14,7 @@ const CONNECTED: SentryConnectionSnapshot = {
 };
 
 /** 등록한 프로젝트가 없는 상태. */
-const NO_PROJECTS: SentryProjectsSnapshot = { projects: [], candidates: { status: 'idle' } };
+const NO_PROJECTS: SentryProjectsSnapshot = { reproductionSupported: true, projects: [], candidates: { status: 'idle' } };
 
 /** 기본 보고서 폴더. */
 const REPORT_FOLDER: ReportFolderSnapshot = { path: '/가짜/문서/Stardraft/Reports/Sentry', isDefault: true };
@@ -109,6 +109,7 @@ describe('설정 "Sentry" 칸', () => {
 
 /** 등록한 프로젝트 둘. 하나는 저장소가 있고 하나는 없다. */
 const PROJECTS: SentryProjectsSnapshot = {
+  reproductionSupported: true,
   candidates: { status: 'idle' },
   projects: [
     {
@@ -120,8 +121,9 @@ const PROJECTS: SentryProjectsSnapshot = {
       repo: { path: '/fake/work/web-app', status: 'found' },
       access: 'ok',
       waitingCount: 0,
+      reproductionEnabled: false,
     },
-    { projectId: '12', organizationName: '조직 A', projectName: '배치', environment: null, levels: ['error'], repo: null, access: 'unchecked', waitingCount: 2 },
+    { projectId: '12', organizationName: '조직 A', projectName: '배치', environment: null, levels: ['error'], repo: null, access: 'unchecked', waitingCount: 2, reproductionEnabled: false },
   ],
 };
 
@@ -140,6 +142,22 @@ describe('설정 "Sentry" 칸의 진단할 프로젝트', () => {
 
     expect(text).toContain('조직 A / 웹 production · fatal, error · web-app 감지 중 편집');
     expect(text).toContain('조직 A / 배치 모든 환경 · error · 저장소 없음 저장소 매핑 없음 · 2건 대기 편집');
+  });
+
+  it('재현을 켠 프로젝트에만 "재현 켬" 이름의 툴팁 단추가 있고, 끈 프로젝트에는 없다', () => {
+    const [first, second] = PROJECTS.projects;
+    const html = htmlOf(CONNECTED, 'darwin', { ...PROJECTS, projects: [{ ...first!, reproductionEnabled: true }, second!] });
+
+    expect(html.match(/<button[^>]*aria-label="재현 켬"/g)).toHaveLength(1);
+    expect(html).toContain('재현 켬 · 이 프로젝트의 오류는 내 PC에서 직접 따라 해 봅니다.');
+    expect(htmlOf(CONNECTED, 'darwin', PROJECTS)).not.toContain('aria-label="재현 켬"');
+  });
+
+  it('재현을 지원하지 않는 OS에서는 켜진 값이 남아 있어도 표시가 없다', () => {
+    const [first, second] = PROJECTS.projects;
+    const html = htmlOf(CONNECTED, 'win32', { ...PROJECTS, reproductionSupported: false, projects: [{ ...first!, reproductionEnabled: true }, second!] });
+
+    expect(html).not.toContain('재현 켬');
   });
 
   it('프로젝트 하나가 접근 불가이면 그 줄만 "접근 불가"이고 다른 줄은 그대로다', () => {
@@ -165,5 +183,26 @@ describe('설정 "Sentry" 칸의 진단할 프로젝트', () => {
 
   it('토큰이 없으면 프로젝트 목록은 보이지 않는다', () => {
     expect(textOf(htmlOf(NO_TOKEN, 'darwin', PROJECTS))).not.toContain('진단할 프로젝트');
+  });
+});
+
+/** 재현을 켠 프로젝트 하나가 있는 목록에서 "재현 켬" 단추의 마크업. */
+function reproductionMarkHtml(): string {
+  const [first, second] = PROJECTS.projects;
+  const html = htmlOf(CONNECTED, 'darwin', { ...PROJECTS, projects: [{ ...first!, reproductionEnabled: true }, second!] });
+  const mark = /<button[^>]*aria-label="재현 켬"[^>]*>(.*?)<\/button>/s.exec(html);
+  expect(mark).not.toBeNull();
+  return mark![1]!;
+}
+
+// 빌드한 앱의 CSP는 `style-src 'self'`라 `Loop`가 넣는 인라인 <style>이 막히고 앱 스타일시트만 적용된다.
+// 이 마크업의 클래스에 맞는 규칙은 styles.css에 있고, test/reproduction-spinner-css.test.ts가 확인한다.
+describe('"재현 켬" 표시', () => {
+  it('loading-dev `Loop`를 16px로 그리고, 크기와 도는 선은 `ld-loop`·`ld-loop-spin` 클래스로 받는다', () => {
+    const mark = reproductionMarkHtml();
+
+    // 크기는 svg 속성이 아니라 --ld-size 변수로 온다. 실제 창에서는 React가 이 변수를 CSSOM으로 넣으므로 CSP에 막히지 않는다.
+    expect(mark).toMatch(/<svg[^>]*\sclass="ld-loop"[^>]*\sstyle="--ld-size:16px"/);
+    expect(mark).toMatch(/<path[^>]*class="ld-loop-spin"/);
   });
 });

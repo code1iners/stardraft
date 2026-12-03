@@ -42,6 +42,7 @@ function registration(projectId = '11'): SentryProjectRegistration {
     environment: 'production',
     levels: ['fatal', 'error'],
     registeredAt: new Date(NOW - 60 * MINUTE).toISOString(),
+    reproductionEnabled: false,
   };
 }
 

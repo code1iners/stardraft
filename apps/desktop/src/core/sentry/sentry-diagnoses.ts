@@ -284,7 +284,7 @@ export class SentryDiagnoses {
    * 지시를 주면 앞뒤 공백을 떼어 쌓인 지시 끝에 더하고, 앞선 보고서와 쌓인 지시 전부를 넘긴다. 비어 있는 지시는 다시 진단하지 않는다.
    * 검토 대기 보고서가 아니면 아무것도 하지 않고 거짓이다. 지난 다시 진단의 실패 기록은 지운다.
    * `reproduce`는 지시를 덧붙일 때 고른 "재현도 다시 하기"다. 끄면 그 다시 진단은 읽기 전용으로 돌고 앞선 재현 칸과 첨부를 옮긴다.
-   * 지시 없는 다시 진단은 늘 재현한다(재현 허용이 켜진 저장소에서).
+   * 지시 없는 다시 진단은 늘 재현한다(재현 허용이 켜진 Sentry 프로젝트에서).
    */
   async rediagnose(id: number, directive: string | null, { reproduce = true }: { reproduce?: boolean } = {}): Promise<boolean> {
     /** 덧붙일 지시. 지시 없이 다시 진단하면 `null`. */

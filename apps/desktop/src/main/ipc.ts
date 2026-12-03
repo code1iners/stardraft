@@ -47,7 +47,6 @@ import {
   type EditorSnapshot,
   type FlowAccountProfile,
   type FlowAccountSnapshot,
-  type ReproductionSaveResult,
   type ReproductionSnapshot,
   type SentryConnectionSnapshot,
   type SentryProjectSaveResult,
@@ -75,7 +74,7 @@ export interface IpcServices {
   flowAccount: FlowAccount;
   /** "Sentry" 칸의 토큰 확인과 조직. */
   sentryConnection: SentryConnection;
-  /** "저장소" 칸 재현 항목과 "에이전트" 칸 `재현` 탭의 재현 허용, 환경 파일, 재현 도구 권한. */
+  /** "에이전트" 칸 `재현` 탭의 재현 도구 권한. */
   reproduction: ReproductionSettings;
   /** "Sentry" 칸의 프로젝트 등록과 "저장소" 칸 `Sentry` 탭의 저장소 매핑. */
   sentryProjects: SentryProjects;
@@ -148,12 +147,9 @@ export function registerIpc(services: IpcServices): void {
     services.windows.broadcast({ type: 'sentry-projects-changed', sentryProjects: currentSentryProjectsSnapshot(services) });
   services.sentryProjects.onChange(broadcastSentryProjects);
   services.sentryDiagnoses.onChange(broadcastSentryProjects);
-  /** 재현 설정을 열린 창에 알린다. 저장소 줄은 매핑에서 오므로 어느 매핑이 바뀌어도 다시 보낸다. */
-  const broadcastReproduction = () =>
-    services.windows.broadcast({ type: 'reproduction-changed', reproduction: reproductionSnapshot(services.reproduction.state()) });
-  services.reproduction.onChange(broadcastReproduction);
-  services.repoMappings.onChange(broadcastReproduction);
-  services.sentryProjects.onChange(broadcastReproduction);
+  services.reproduction.onChange(() =>
+    services.windows.broadcast({ type: 'reproduction-changed', reproduction: reproductionSnapshot(services.reproduction.state()) }),
+  );
   services.globalProblems.onChange((current) =>
     services.windows.broadcast({ type: 'global-problem-changed', globalProblem: activeProblemSnapshot(current) }),
   );
@@ -208,8 +204,7 @@ export function registerIpc(services: IpcServices): void {
   services.globalProblems.onChange(broadcastManualCheck);
   services.repoMappings.onChange(broadcastReview);
   services.repoPicker.onChange(broadcastReview);
-  // 진단 상세의 "재현도 다시 하기" 체크는 저장소의 재현 허용과 Sentry 매핑을 따른다.
-  services.reproduction.onChange(broadcastReview);
+  // 진단 상세의 "재현도 다시 하기" 체크는 Sentry 프로젝트의 재현 허용을 따른다.
   services.sentryProjects.onChange(broadcastReview);
   services.draftSettings.onChange(() =>
     services.windows.broadcast({ type: 'draft-settings-changed', draftSettings: draftSettingsSnapshot(services.draftSettings.state()) }),
@@ -235,7 +230,7 @@ export function registerIpc(services: IpcServices): void {
 }
 
 /** 지금 묶음 상태의 스냅숏. 생성 중 묶음의 진행은 초안 대기열에서, 게시 카운트다운은 게시에서 읽는다. */
-function currentReviewSnapshot({ bundles, sentryDiagnoses, drafts, posting, reviewSections, repoMappings, repoPicker, sentryProjects, reproduction }: IpcServices) {
+function currentReviewSnapshot({ bundles, sentryDiagnoses, drafts, posting, reviewSections, repoMappings, repoPicker, sentryProjects }: IpcServices) {
   return reviewSnapshot(
     bundles.state(),
     sentryDiagnoses.list(),
@@ -246,11 +241,7 @@ function currentReviewSnapshot({ bundles, sentryDiagnoses, drafts, posting, revi
     repoPicker.state(),
     (bundleId) => posting.countdownEndsAt(bundleId),
     (diagnosisId) => diagnosisProgress(drafts, diagnosisId),
-    (projectId) => {
-      /** 프로젝트에 매핑된 저장소. */
-      const path = sentryProjects.mappedRepoPath(projectId);
-      return path !== null && reproduction.settingFor(path)?.enabled === true;
-    },
+    (projectId) => sentryProjects.reproductionAllowed(projectId),
   );
 }
 
@@ -422,34 +413,9 @@ async function runCommand(services: IpcServices, command: AppCommand): Promise<v
       await showRejectedFolders(rejected ? [rejected] : []);
       return;
     }
-    case 'refresh-reproduction-repos':
-      await reproduction.refreshRepos();
-      return;
     case 'refresh-reproduction-servers':
       await reproduction.refreshServers();
       return;
-    case 'set-reproduction-enabled': {
-      /** 저장한 결과. */
-      const outcome = await reproduction.setRepoEnabled(command.repoPath, command.enabled, command.envFile);
-      // 켜는 요청만 확인 모달이 결과를 기다린다. 끄는 요청은 상태 변경으로 화면이 따라간다.
-      if (command.enabled) windows.broadcast({ type: 'reproduction-saved', result: reproductionSaveResult(outcome.kind) });
-      return;
-    }
-    case 'pick-reproduction-env-file': {
-      /** 고른 환경 파일. 고르지 않고 닫으면 `null`. */
-      const path = await pickEnvFile(windows);
-      if (path === null) return;
-      /** 지정한 결과. 거부돼도(없는 파일 등) 화면은 그대로이고 로그에 남긴다. */
-      const outcome = await reproduction.setEnvFile(command.repoPath, path);
-      if (outcome.kind !== 'saved') logger.warn('reproduction.env-file-rejected', { reason: outcome.kind });
-      return;
-    }
-    case 'pick-reproduction-env-file-draft': {
-      /** 고른 환경 파일. 고르지 않고 닫으면 `null`. */
-      const path = await pickEnvFile(windows);
-      if (path !== null) windows.broadcast({ type: 'reproduction-env-file-picked', path });
-      return;
-    }
     case 'set-reproduction-tool-mode':
       await reproduction.setToolMode(command.mode);
       return;
@@ -971,31 +937,10 @@ function saveResultOf(outcome: SentryRegisterOutcome | SentryUpdateOutcome): Sen
   return outcome.reason;
 }
 
-/** 재현 설정의 결과를 렌더러에 알릴 값으로 바꾼다. */
-function reproductionSaveResult(kind: 'saved' | 'unsupported' | 'not-mapped' | 'invalid-env-file'): ReproductionSaveResult {
-  return kind;
-}
-
-/** 파일 선택 창으로 재현용 환경 파일을 하나 받는다. 점으로 시작하는 파일(`.env`)도 보이게 한다. 고르지 않고 닫으면 `null`. */
-async function pickEnvFile(windows: AppWindows): Promise<string | null> {
-  /** 파일 선택 창 설정. */
-  const options: OpenDialogOptions = {
-    title: '재현용 환경 파일 고르기',
-    buttonLabel: '선택',
-    properties: ['openFile', 'showHiddenFiles'],
-  };
-  /** 설정 창. 있으면 그 위에 띄운다. */
-  const parent = windows.settingsWindow();
-  /** 고른 결과. */
-  const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
-  return result.canceled ? null : (result.filePaths[0] ?? null);
-}
-
 /** core의 재현 설정 상태를 렌더러에 넘길 모양으로 바꾼다. 서버 정의의 값은 core가 이미 버렸고, 여기서도 이름·종류·출처·도구만 옮긴다. */
 function reproductionSnapshot(state: ReproductionState): ReproductionSnapshot {
   return {
     supported: state.supported,
-    repos: state.repos.map(({ path, enabled, envFile, envFileMissing }) => ({ path, enabled, envFile, envFileMissing })),
     tools: {
       mode: state.tools.mode,
       status: state.tools.status,
@@ -1034,6 +979,7 @@ function currentSentryProjectsSnapshot({ sentryProjects, sentryDiagnoses }: IpcS
  */
 function sentryProjectsSnapshot(state: SentryProjectsState, waitingCountOf: (projectId: string) => number): SentryProjectsSnapshot {
   return {
+    reproductionSupported: state.reproductionSupported,
     projects: state.projects.map(({ registration, access, repo }) => ({
       projectId: registration.projectId,
       organizationName: registration.organizationName,
@@ -1043,6 +989,7 @@ function sentryProjectsSnapshot(state: SentryProjectsState, waitingCountOf: (pro
       repo: repo && { ...repo },
       access,
       waitingCount: waitingCountOf(registration.projectId),
+      reproductionEnabled: registration.reproductionEnabled,
     })),
     candidates:
       state.candidates.status === 'loaded'

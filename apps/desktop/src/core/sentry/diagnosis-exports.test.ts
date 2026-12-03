@@ -47,6 +47,7 @@ const REGISTRATION: SentryProjectRegistration = {
   environment: null,
   levels: ['error'],
   registeredAt: new Date(NOW - 3_600_000).toISOString(),
+  reproductionEnabled: false,
 };
 
 /** 목록에서 읽은 오류 이슈. */

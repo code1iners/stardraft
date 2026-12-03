@@ -2352,6 +2352,50 @@ textarea.instructions-input {
   cursor: help;
 }
 
+.help-tip-button.help-tip-button-custom {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: default;
+}
+
+.help-tip:has(.help-tip-button-custom) .help-tip-body {
+  top: 28px;
+}
+
+/*
+ * "재현 켬" 표시의 loading-dev 0.3.8 `Loop` 규칙. 패키지는 이 규칙을 인라인 <style>로 넣는데 빌드한 앱의 CSP(`style-src 'self'`)가 막으므로, 같은 값을 여기 둔다.
+ * 쓰지 않는 easing 변형(`-ease-in-out`, `-stacked`)은 옮기지 않았다. 패키지를 올리면 dist/frame.js · easing.js · loop.js와 다시 맞춘다.
+ */
+.ld-loop {
+  width: var(--ld-size, 20px);
+  height: var(--ld-size, 20px);
+}
+
+.ld-loop-spin {
+  transform-origin: center;
+  animation: ld-loop-rotate var(--ld-duration, 1600ms) linear infinite;
+  animation-play-state: var(--ld-play-state, running);
+}
+
+@keyframes ld-loop-rotate {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-loop,
+  .ld-loop * {
+    animation: none;
+  }
+}
+
 .help-tip-button:hover,
 .help-tip-button:focus-visible {
   border-color: var(--accent);
@@ -2456,25 +2500,26 @@ textarea.instructions-input {
   white-space: nowrap;
 }
 
-/* 재현 설정: 켜는 확인 모달, 저장소의 환경 파일 줄, 재현 도구 권한 서버 목록. */
-.modal.reproduction-modal {
-  width: 480px;
-  max-height: calc(100% - 24px);
-  overflow-y: auto;
+/* 재현 설정: 프로젝트 편집·추가 창의 재현 안내 상자, 재현 도구 권한 서버 목록. */
+.reproduction-notice {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
 }
 
-.reproduction-modal .field {
-  margin-top: 12px;
+.reproduction-notice p {
+  margin: 6px 0 0;
+}
+
+.reproduction-notice .field-label {
+  margin: 0;
 }
 
 .reproduction-list {
   margin: 4px 0 0;
   padding-left: 18px;
-}
-
-.reproduction-env {
-  margin-top: 4px;
-  padding-left: 22px;
 }
 
 .reproduction-server-info {

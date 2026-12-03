@@ -69,9 +69,9 @@ describe('렌더러가 보낸 명령 검사', () => {
     expect(parseAppCommand({ type: 'disconnect-sentry' })).toEqual({ type: 'disconnect-sentry' });
   });
 
-  it('Sentry 프로젝트 등록·편집 명령은 환경(없으면 null)과 하나 이상의 아는 레벨과 저장소(없으면 null)를 받는다', () => {
+  it('Sentry 프로젝트 등록·편집 명령은 환경(없으면 null)과 하나 이상의 아는 레벨과 저장소(없으면 null), 재현 허용(참·거짓)을 받는다', () => {
     /** 맞는 명령의 나머지 값. */
-    const ok = { projectId: '11', environment: 'production', levels: ['fatal', 'error'], repoPath: '/fake/work/web' };
+    const ok = { projectId: '11', environment: 'production', levels: ['fatal', 'error'], repoPath: '/fake/work/web', reproductionEnabled: true };
 
     expect(parseAppCommand({ type: 'register-sentry-project', ...ok })).toEqual({ type: 'register-sentry-project', ...ok });
     expect(parseAppCommand({ type: 'update-sentry-project', ...ok, environment: null, repoPath: null })).toEqual({
@@ -88,6 +88,8 @@ describe('렌더러가 보낸 명령 검사', () => {
     expect(parseAppCommand({ type: 'register-sentry-project', ...ok, levels: ['error', 'critical'] })).toBeNull();
     expect(parseAppCommand({ type: 'register-sentry-project', ...ok, repoPath: '' })).toBeNull();
     expect(parseAppCommand({ type: 'register-sentry-project', ...ok, repoPath: undefined })).toBeNull();
+    expect(parseAppCommand({ type: 'register-sentry-project', ...ok, reproductionEnabled: undefined })).toBeNull();
+    expect(parseAppCommand({ type: 'update-sentry-project', ...ok, reproductionEnabled: 'yes' })).toBeNull();
   });
 
   it('Sentry 프로젝트 등록 해제와 저장소 고르기 명령은 프로젝트 ID를 받고, 목록·폴더 고르기 명령은 값 없이 받는다', () => {
@@ -448,34 +450,11 @@ describe('렌더러가 보낸 명령 검사', () => {
     expect(parseAppCommand({ type: 'dismiss-update-banner' })).toBeNull();
   });
 
-  it('재현 명령은 절대 경로 문자열, 아는 방식, 아는 에이전트와 비지 않은 서버 이름만 받는다', () => {
-    expect(parseAppCommand({ type: 'refresh-reproduction-repos', x: 1 })).toEqual({ type: 'refresh-reproduction-repos' });
+  it('재현 명령은 아는 방식, 아는 에이전트와 비지 않은 서버 이름만 받는다. 저장소별 재현 허용과 환경 파일 명령은 없다', () => {
     expect(parseAppCommand({ type: 'refresh-reproduction-servers' })).toEqual({ type: 'refresh-reproduction-servers' });
-    expect(parseAppCommand({ type: 'pick-reproduction-env-file-draft' })).toEqual({ type: 'pick-reproduction-env-file-draft' });
-
-    expect(parseAppCommand({ type: 'set-reproduction-enabled', repoPath: '/fake/web', enabled: true, envFile: '/fake/dev.env', extra: 1 })).toEqual({
-      type: 'set-reproduction-enabled',
-      repoPath: '/fake/web',
-      enabled: true,
-      envFile: '/fake/dev.env',
-    });
-    expect(parseAppCommand({ type: 'set-reproduction-enabled', repoPath: '/fake/web', enabled: true, envFile: null })).toEqual({
-      type: 'set-reproduction-enabled',
-      repoPath: '/fake/web',
-      enabled: true,
-      envFile: null,
-    });
-    expect(parseAppCommand({ type: 'set-reproduction-enabled', repoPath: '/fake/web', enabled: false })).toEqual({
-      type: 'set-reproduction-enabled',
-      repoPath: '/fake/web',
-      enabled: false,
-    });
-    expect(parseAppCommand({ type: 'set-reproduction-enabled', repoPath: '/fake/web', enabled: 'yes' })).toBeNull();
-    expect(parseAppCommand({ type: 'set-reproduction-enabled', repoPath: '', enabled: true })).toBeNull();
-    expect(parseAppCommand({ type: 'set-reproduction-enabled', repoPath: '/fake/web', enabled: true, envFile: 7 })).toBeNull();
-
-    expect(parseAppCommand({ type: 'pick-reproduction-env-file', repoPath: '/fake/web' })).toEqual({ type: 'pick-reproduction-env-file', repoPath: '/fake/web' });
-    expect(parseAppCommand({ type: 'pick-reproduction-env-file' })).toBeNull();
+    for (const type of ['refresh-reproduction-repos', 'set-reproduction-enabled', 'pick-reproduction-env-file', 'pick-reproduction-env-file-draft']) {
+      expect(parseAppCommand({ type, repoPath: '/fake/web', enabled: true, envFile: '/fake/dev.env' })).toBeNull();
+    }
 
     expect(parseAppCommand({ type: 'set-reproduction-tool-mode', mode: 'manual' })).toEqual({ type: 'set-reproduction-tool-mode', mode: 'manual' });
     expect(parseAppCommand({ type: 'set-reproduction-tool-mode', mode: 'everything' })).toBeNull();

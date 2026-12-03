@@ -23,15 +23,13 @@ const CODEX_LIST = JSON.stringify([
 ]);
 
 /** 재현 설정을 만들고 저장된 설정을 읽어 둔다. */
-async function setup(options: { settings?: Partial<Settings>; platform?: NodeJS.Platform; codex?: boolean; files?: string[]; mapped?: string[]; claudeError?: boolean } = {}) {
+async function setup(options: { settings?: Partial<Settings>; platform?: NodeJS.Platform; codex?: boolean; mapped?: string[]; claudeError?: boolean } = {}) {
   const settingsStore = new MemorySettingsStore(options.settings);
   const runner = new FakeProcessRunner();
   runner.respond('/fake/bin/codex', ['mcp', 'list', '--json', '-c', 'features.plugins=false'], exited(0, CODEX_LIST));
   /** 로그에 쓰인 줄. */
   const logLines: string[] = [];
   const sink: LogSink = { write: (line) => logLines.push(line) };
-  /** 있는 파일. 테스트가 바꾼다. */
-  const files = new Set(options.files ?? ['/fake/envs/dev.env']);
   const settings = new ReproductionSettings({
     settingsStore,
     logger: createLogger([sink], new FakeClock()),
@@ -44,124 +42,22 @@ async function setup(options: { settings?: Partial<Settings>; platform?: NodeJS.
     runner,
     codexLaunch: () => (options.codex === false ? null : { cliPath: '/fake/bin/codex', env: { PATH: '/fake/bin' } }),
     cwd: '/fake/app-data',
-    isFile: async (path) => files.has(path),
   });
   await settings.load();
   /** 상태가 바뀐 횟수. */
   const changes = { count: 0 };
   settings.onChange(() => (changes.count += 1));
-  return { settings, settingsStore, runner, logLines, files, changes };
+  return { settings, settingsStore, runner, logLines, changes };
 }
 
-describe('저장소별 재현 허용', () => {
-  it('매핑된 저장소마다 한 줄이고(중복은 합침) 처음에는 꺼져 있으며 환경 파일은 지정 안 함이다', async () => {
-    const { settings } = await setup();
-
-    expect(settings.state().repos).toEqual([
-      { path: '/fake/work/web-app', enabled: false, envFile: null, envFileMissing: false },
-      { path: '/fake/work/api', enabled: false, envFile: null, envFileMissing: false },
-    ]);
-  });
-
-  it('재현 허용을 환경 파일과 함께 켜면 저장되고, 설정 파일에는 경로만 있다', async () => {
-    const { settings, settingsStore, changes } = await setup();
-
-    const outcome = await settings.setRepoEnabled('/fake/work/web-app', true, '/fake/envs/dev.env');
-
-    expect(outcome).toEqual({ kind: 'saved' });
-    expect(settingsStore.settings.reproductionRepos).toEqual({ '/fake/work/web-app': { enabled: true, envFile: '/fake/envs/dev.env' } });
-    expect(settings.state().repos[0]).toMatchObject({ enabled: true, envFile: '/fake/envs/dev.env' });
-    expect(changes.count).toBeGreaterThan(0);
-  });
-
-  it('진단을 시작할 때 저장소의 재현 허용과 환경 파일을 바로 읽는다. 설정한 적 없거나 재현을 지원하지 않는 OS면 없다', async () => {
-    const { settings } = await setup();
-    expect(settings.settingFor('/fake/work/web-app')).toBeNull();
-
-    await settings.setRepoEnabled('/fake/work/web-app', true, '/fake/envs/dev.env');
-
-    expect(settings.settingFor('/fake/work/web-app')).toEqual({ enabled: true, envFile: '/fake/envs/dev.env' });
-    const windows = await setup({ platform: 'win32', settings: { reproductionRepos: { '/fake/work/web-app': { enabled: true, envFile: null } } } });
-    expect(windows.settings.settingFor('/fake/work/web-app')).toBeNull();
-  });
-
-  it('환경 파일 없이 켜면 지정 안 함으로 저장된다', async () => {
-    const { settings, settingsStore } = await setup();
-
-    await settings.setRepoEnabled('/fake/work/web-app', true);
-
-    expect(settingsStore.settings.reproductionRepos['/fake/work/web-app']).toEqual({ enabled: true, envFile: null });
-  });
-
-  it('끄면 환경 파일 지정은 남아 다시 켤 때 이어 쓴다', async () => {
-    const { settings, settingsStore } = await setup();
-    await settings.setRepoEnabled('/fake/work/web-app', true, '/fake/envs/dev.env');
-
-    await settings.setRepoEnabled('/fake/work/web-app', false);
-    expect(settingsStore.settings.reproductionRepos['/fake/work/web-app']).toEqual({ enabled: false, envFile: '/fake/envs/dev.env' });
-
-    await settings.setRepoEnabled('/fake/work/web-app', true);
-    expect(settingsStore.settings.reproductionRepos['/fake/work/web-app']).toEqual({ enabled: true, envFile: '/fake/envs/dev.env' });
-  });
-
-  it('없는 파일이나 절대 경로가 아닌 값은 환경 파일로 받지 않고 아무것도 바꾸지 않는다', async () => {
-    const { settings, settingsStore } = await setup();
-
-    expect(await settings.setRepoEnabled('/fake/work/web-app', true, '/fake/envs/missing.env')).toEqual({ kind: 'invalid-env-file' });
-    expect(await settings.setRepoEnabled('/fake/work/web-app', true, 'relative.env')).toEqual({ kind: 'invalid-env-file' });
-    expect(await settings.setEnvFile('/fake/work/web-app', '/fake/envs/missing.env')).toEqual({ kind: 'invalid-env-file' });
-    expect(settingsStore.settings.reproductionRepos).toEqual({});
-  });
-
-  it('환경 파일을 바꾸거나 지정 해제할 수 있다', async () => {
-    const { settings, settingsStore, files } = await setup();
-    files.add('/fake/envs/other.env');
-    await settings.setRepoEnabled('/fake/work/web-app', true, '/fake/envs/dev.env');
-
-    await settings.setEnvFile('/fake/work/web-app', '/fake/envs/other.env');
-    expect(settingsStore.settings.reproductionRepos['/fake/work/web-app']?.envFile).toBe('/fake/envs/other.env');
-
-    await settings.setEnvFile('/fake/work/web-app', null);
-    expect(settings.state().repos[0]).toMatchObject({ enabled: true, envFile: null });
-  });
-
-  it('매핑되지 않은 저장소는 켜지 못한다', async () => {
-    const { settings, settingsStore } = await setup();
-
-    expect(await settings.setRepoEnabled('/fake/work/unmapped', true)).toEqual({ kind: 'not-mapped' });
-    expect(settingsStore.settings.reproductionRepos).toEqual({});
-  });
-
-  it('칸을 열 때 지정한 환경 파일이 없어졌으면 알린다', async () => {
-    const { settings, files } = await setup();
-    await settings.setRepoEnabled('/fake/work/web-app', true, '/fake/envs/dev.env');
-    files.delete('/fake/envs/dev.env');
-
-    await settings.refreshRepos();
-
-    expect(settings.state().repos[0]?.envFileMissing).toBe(true);
-  });
-
-  it('다른 설정의 저장을 덮어쓰지 않는다', async () => {
-    const { settings, settingsStore } = await setup();
-    settingsStore.settings = { ...settingsStore.settings, parallelWorkCount: 4 };
-
-    await settings.setRepoEnabled('/fake/work/web-app', true);
-
-    expect(settingsStore.settings.parallelWorkCount).toBe(4);
-  });
-});
-
 describe('Windows', () => {
-  it('재현을 지원하지 않아 저장소 줄도 서버 목록도 없고 어떤 설정도 저장되지 않는다', async () => {
+  it('재현을 지원하지 않아 서버 목록이 없고 어떤 설정도 저장되지 않는다', async () => {
     const { settings, settingsStore, runner } = await setup({ platform: 'win32' });
 
     await settings.refreshServers();
-    expect(await settings.setRepoEnabled('/fake/work/web-app', true)).toEqual({ kind: 'unsupported' });
     await settings.setToolMode('manual');
 
-    expect(settings.state()).toMatchObject({ supported: false, repos: [], tools: { servers: [], status: 'idle' } });
-    expect(settingsStore.settings.reproductionRepos).toEqual({});
+    expect(settings.state()).toMatchObject({ supported: false, tools: { servers: [], status: 'idle' } });
     expect(settingsStore.settings.reproductionTools.mode).toBe('auto');
     expect(runner.requests).toEqual([]);
   });

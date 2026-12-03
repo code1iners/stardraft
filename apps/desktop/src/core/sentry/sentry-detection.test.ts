@@ -41,6 +41,7 @@ function registration(projectId: string, overrides: Partial<SentryProjectRegistr
     environment: 'production',
     levels: ['fatal', 'error'],
     registeredAt: new Date(REGISTERED_AT).toISOString(),
+    reproductionEnabled: false,
     ...overrides,
   };
 }
@@ -112,6 +113,7 @@ async function setup({ projectIds = ['11'], repos = {} as Record<string, RepoSet
     settingsStore,
     clock,
     logger,
+    platform: 'darwin',
     onUnregistered: (projectId) => diagnoses!.removeProject(projectId),
   });
   await projects.load();
@@ -455,7 +457,7 @@ describe('Sentry 진단: 저장소 대기와 등록 해제', () => {
     expect(summary(diagnoses)).toEqual(['101:new:queued', '102:new:queued', '103:new:queued']);
     expect(diagnoses.reviewCount()).toBe(0);
 
-    await projects.update('11', { environment: 'production', levels: ['error'], repoPath: null });
+    await projects.update('11', { environment: 'production', levels: ['error'], repoPath: null, reproductionEnabled: false });
     api.addIssue({ id: '104', projectId: '11', firstSeen: NOW + 6 * MINUTE });
     clock.advance(SENTRY_POLL_INTERVAL_MS);
     await settle();

@@ -190,6 +190,8 @@ export interface SentryProjectSnapshot {
   access: SentryProjectAccessSnapshot;
   /** 저장소 매핑이 없어 기다리는 진단 수. "저장소 매핑 없음 · n건 대기"의 n이다. */
   waitingCount: number;
+  /** 재현 허용. 저장소가 매핑돼 있고 재현을 지원하는 OS일 때만 참이다. */
+  reproductionEnabled: boolean;
 }
 
 /** 등록할 수 있는 Sentry 프로젝트 하나. */
@@ -216,6 +218,8 @@ export type SentryCandidatesSnapshot =
 
 /** 설정 "Sentry" 칸의 프로젝트 목록과 "저장소" 칸 `Sentry` 탭이 그릴 상태. */
 export interface SentryProjectsSnapshot {
+  /** 재현을 지원하는 OS인지 여부. 거짓이면 편집·추가 창에 재현 묶음을 그리지 않는다. */
+  reproductionSupported: boolean;
   /** 등록한 프로젝트. 등록한 순서다. */
   projects: SentryProjectSnapshot[];
   /** 등록할 수 있는 프로젝트 목록. */
@@ -240,18 +244,6 @@ export type SentryProjectSaveResult =
   | 'unexpected'
   | 'save-failed';
 
-/** 재현 설정 화면의 저장소 한 줄. */
-export interface ReproductionRepoSnapshot {
-  /** 저장소 절대 경로. 명령에 실어 보낸다. */
-  path: string;
-  /** 재현 허용 여부. */
-  enabled: boolean;
-  /** 재현용 환경 파일 절대 경로. `null`이면 지정 안 함(원본 `.env` 사용)이다. */
-  envFile: string | null;
-  /** 지정한 환경 파일이 없어졌는지 여부. */
-  envFileMissing: boolean;
-}
-
 /** MCP 서버의 연결 종류. */
 export type ReproductionServerKind = 'stdio' | 'http' | 'sse' | 'ws' | 'unknown';
 
@@ -271,12 +263,10 @@ export interface ReproductionServerSnapshot {
   enabled: boolean;
 }
 
-/** 설정 "저장소" 칸의 재현 항목과 "에이전트" 칸 `재현` 탭이 그릴 상태. */
+/** 설정 "에이전트" 칸 `재현` 탭이 그릴 재현 도구 권한 상태. */
 export interface ReproductionSnapshot {
-  /** 재현을 지원하는 OS인지 여부. 거짓이면 재현 항목과 `재현` 탭을 그리지 않는다. */
+  /** 재현을 지원하는 OS인지 여부. 거짓이면 `재현` 탭을 그리지 않는다. */
   supported: boolean;
-  /** 재현 허용을 정할 수 있는 저장소. 매핑된 저장소마다 한 줄이다. */
-  repos: ReproductionRepoSnapshot[];
   /** 재현 도구 권한. */
   tools: {
     /** 방식. */
@@ -289,9 +279,6 @@ export interface ReproductionSnapshot {
     codexListFailed: boolean;
   };
 }
-
-/** 재현을 켜거나 환경 파일을 정한 결과. 확인 모달이 닫히거나 이유를 보인다. */
-export type ReproductionSaveResult = 'saved' | 'invalid-env-file' | 'not-mapped' | 'unsupported';
 
 /** 감지를 멈추게 하는 전역 문제. 작은 창 띠, 트레이 메뉴, OS 알림에 하나만 보인다. */
 export type GlobalProblemSnapshot =
@@ -1287,7 +1274,7 @@ export interface AppSnapshot {
   sentry: SentryConnectionSnapshot;
   /** 등록한 Sentry 프로젝트와 등록할 수 있는 프로젝트 목록. */
   sentryProjects: SentryProjectsSnapshot;
-  /** 저장소별 재현 허용과 재현 도구 권한. */
+  /** 재현 도구 권한. */
   reproduction: ReproductionSnapshot;
   /** 지금 보일 전역 문제. 없으면 `null`. */
   globalProblem: GlobalProblemSnapshot | null;
@@ -1338,12 +1325,8 @@ export type AppEvent =
   | { type: 'sentry-project-saved'; result: SentryProjectSaveResult }
   /** 프로젝트 모달의 [폴더 고르기…]로 폴더를 골랐다. 모달이 이 경로를 보이고 [등록]·[저장]에 싣는다. */
   | { type: 'sentry-draft-folder-picked'; path: string }
-  /** 재현 허용, 환경 파일, 재현 도구 권한, MCP 서버 목록이 바뀌었다. */
+  /** 재현 도구 권한이나 MCP 서버 목록이 바뀌었다. */
   | { type: 'reproduction-changed'; reproduction: ReproductionSnapshot }
-  /** 재현을 켜는 확인 모달의 저장이 끝났다. 모달이 닫히거나 이유를 보인다. */
-  | { type: 'reproduction-saved'; result: ReproductionSaveResult }
-  /** 재현을 켜는 확인 모달의 [파일 고르기…]로 환경 파일을 골랐다. 모달이 이 경로를 보이고 [켜기]에 싣는다. */
-  | { type: 'reproduction-env-file-picked'; path: string }
   /** 보일 전역 문제가 바뀌었다. */
   | { type: 'global-problem-changed'; globalProblem: GlobalProblemSnapshot | null }
   /** 에이전트 연결 확인 상태가 바뀌었다. */
@@ -1460,29 +1443,21 @@ export type AppCommand =
   | { type: 'refresh-sentry-projects' }
   /** 등록할 수 있는 Sentry 프로젝트 목록을 조직마다 받는다. 프로젝트 모달을 열 때 보낸다. */
   | { type: 'load-sentry-candidates' }
-  /** 목록에서 고른 Sentry 프로젝트를 등록한다. `event:read`를 확인한 뒤 저장하고 `sentry-project-saved`로 알린다. */
-  | { type: 'register-sentry-project'; projectId: string; environment: string | null; levels: SentryLevelId[]; repoPath: string | null }
-  /** 등록한 Sentry 프로젝트의 필터와 저장소를 바꾼다. `repoPath`가 `null`이면 저장소 매핑을 지운다. */
-  | { type: 'update-sentry-project'; projectId: string; environment: string | null; levels: SentryLevelId[]; repoPath: string | null }
+  /**
+   * 목록에서 고른 Sentry 프로젝트를 등록한다. `event:read`를 확인한 뒤 저장하고 `sentry-project-saved`로 알린다.
+   * `reproductionEnabled`는 재현 허용이고, 저장소가 없거나 재현을 지원하지 않는 OS면 main이 켜지 않는다.
+   */
+  | { type: 'register-sentry-project'; projectId: string; environment: string | null; levels: SentryLevelId[]; repoPath: string | null; reproductionEnabled: boolean }
+  /** 등록한 Sentry 프로젝트의 필터와 저장소, 재현 허용을 바꾼다. `repoPath`가 `null`이면 저장소 매핑을 지운다. */
+  | { type: 'update-sentry-project'; projectId: string; environment: string | null; levels: SentryLevelId[]; repoPath: string | null; reproductionEnabled: boolean }
   /** Sentry 프로젝트 등록을 푼다. 그 프로젝트의 저장소 매핑도 지워진다. */
   | { type: 'unregister-sentry-project'; projectId: string }
   /** 프로젝트 모달의 저장소로 쓸 폴더를 폴더 선택 창으로 고른다. 고르면 `sentry-draft-folder-picked`로 알린다. */
   | { type: 'pick-sentry-draft-folder' }
   /** 폴더 선택 창으로 고른 폴더를 등록한 Sentry 프로젝트의 저장소로 정한다. "저장소" 칸의 [바꾸기…]·[폴더 고르기…]가 보낸다. */
   | { type: 'pick-sentry-project-repo'; projectId: string }
-  /** 저장소 칸의 재현 항목을 열 때 지정한 환경 파일이 아직 있는지 다시 확인한다. */
-  | { type: 'refresh-reproduction-repos' }
   /** 에이전트 칸 `재현` 탭을 열 때 MCP 서버 목록을 다시 읽는다. */
   | { type: 'refresh-reproduction-servers' }
-  /**
-   * 저장소의 재현 허용을 켜거나 끈다. 켤 때 `envFile`(확인 모달에서 고른 값, `null`은 지정 안 함)을 함께 보내고,
-   * 끌 때는 보내지 않아 저장해 둔 환경 파일을 그대로 둔다. 켜는 요청의 결과는 `reproduction-saved`로 알린다.
-   */
-  | { type: 'set-reproduction-enabled'; repoPath: string; enabled: boolean; envFile?: string | null }
-  /** 재현을 켠 저장소의 재현용 환경 파일을 파일 선택 창으로 고른다. */
-  | { type: 'pick-reproduction-env-file'; repoPath: string }
-  /** 재현을 켜는 확인 모달의 환경 파일을 파일 선택 창으로 고른다. 고르면 `reproduction-env-file-picked`로 알린다. */
-  | { type: 'pick-reproduction-env-file-draft' }
   /** 재현 도구 권한의 방식을 바꾼다. */
   | { type: 'set-reproduction-tool-mode'; mode: ReproductionToolModeId }
   /** `직접 선택`에서 MCP 서버 하나를 켜거나 끈다. 에이전트별로 서버 이름만 저장한다. */
@@ -1785,13 +1760,15 @@ export function parseAppCommand(value: unknown): AppCommand | null {
       return isSentryProjectIdInput(candidate.projectId) &&
         isSentryEnvironmentInput(candidate.environment) &&
         isSentryLevelsInput(candidate.levels) &&
-        isOptionalFolderPathInput(candidate.repoPath)
+        isOptionalFolderPathInput(candidate.repoPath) &&
+        typeof candidate.reproductionEnabled === 'boolean'
         ? {
             type: candidate.type,
             projectId: candidate.projectId,
             environment: candidate.environment,
             levels: [...candidate.levels],
             repoPath: candidate.repoPath,
+            reproductionEnabled: candidate.reproductionEnabled,
           }
         : null;
     case 'unregister-sentry-project':
@@ -1807,14 +1784,6 @@ export function parseAppCommand(value: unknown): AppCommand | null {
         : null;
     case 'set-launch-at-login':
       return typeof candidate.enabled === 'boolean' ? { type: 'set-launch-at-login', enabled: candidate.enabled } : null;
-    case 'set-reproduction-enabled':
-      if (!isFolderPathInput(candidate.repoPath) || typeof candidate.enabled !== 'boolean') return null;
-      if (candidate.envFile === undefined) return { type: 'set-reproduction-enabled', repoPath: candidate.repoPath, enabled: candidate.enabled };
-      return isOptionalFolderPathInput(candidate.envFile)
-        ? { type: 'set-reproduction-enabled', repoPath: candidate.repoPath, enabled: candidate.enabled, envFile: candidate.envFile }
-        : null;
-    case 'pick-reproduction-env-file':
-      return isFolderPathInput(candidate.repoPath) ? { type: 'pick-reproduction-env-file', repoPath: candidate.repoPath } : null;
     case 'set-reproduction-tool-mode':
       return (REPRODUCTION_TOOL_MODES as readonly unknown[]).includes(candidate.mode)
         ? { type: 'set-reproduction-tool-mode', mode: candidate.mode as ReproductionToolModeId }
@@ -1946,9 +1915,7 @@ export function parseAppCommand(value: unknown): AppCommand | null {
     // 인자 없는 명령이 한 갈래에 너무 많으면 TypeScript가 합집합 대입을 검사하지 못해 갈래를 나눈다.
     case 'pick-report-folder':
     case 'open-report-folder':
-    case 'refresh-reproduction-repos':
     case 'refresh-reproduction-servers':
-    case 'pick-reproduction-env-file-draft':
       return { type: candidate.type };
     default:
       return null;

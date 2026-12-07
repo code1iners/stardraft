@@ -6,13 +6,14 @@ import type {
   RepoMappingsSnapshot,
   SentryProjectsSnapshot,
 } from '../../shared/ipc';
+import { InlineConfirm } from './InlineConfirm';
 import { tabId, tabPanelId, UnderlineTabs, type UnderlineTab } from './UnderlineTabs';
 
 /** 참여 Flow 프로젝트 목록을 받지 못한 이유 문구. */
 const PROJECTS_FAILURE_TEXT: Record<ParticipantProjectsFailure, string> = {
   'no-key': 'Flow 계정을 먼저 연결해야 Flow 프로젝트를 고를 수 있습니다.',
-  unauthorized: 'Flow가 키를 거부해 Flow 프로젝트 목록을 불러오지 못했습니다.',
-  network: 'Flow에 연결할 수 없어 Flow 프로젝트 목록을 불러오지 못했습니다.',
+  unauthorized: 'Flow가 키를 거부해 Flow 프로젝트 목록을 불러오지 못했습니다. 설정 "Flow 계정"에서 키를 확인하세요.',
+  network: 'Flow에 연결할 수 없어 Flow 프로젝트 목록을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 불러오세요.',
   'rate-limited': '요청이 많아 Flow 프로젝트 목록을 불러오지 못했습니다. 잠시 뒤 다시 불러와 주세요.',
   unexpected: 'Flow 프로젝트 목록을 불러오지 못했습니다.',
 };
@@ -94,6 +95,8 @@ function RepoMappingsField({ repoMappings, focusProjectId }: RepoMappingsFieldPr
 
   /** 새 매핑으로 고른 Flow 프로젝트 ID. 고르지 않았으면 빈 문자열. */
   const [selected, setSelected] = useState('');
+  /** [매핑 지우기]를 눌러 한 번 더 묻는 Flow 프로젝트 ID. 묻지 않으면 `null`. */
+  const [confirmingRemoval, setConfirmingRemoval] = useState<string | null>(null);
   /** 참여 Flow 프로젝트 목록의 상태. */
   const { projects } = repoMappings;
   /** 이미 매핑이 있거나 매핑을 기다리는 Flow 프로젝트 ID. 새 매핑 선택 상자에서는 뺀다. */
@@ -149,12 +152,25 @@ function RepoMappingsField({ repoMappings, focusProjectId }: RepoMappingsFieldPr
                 </button>
                 <button
                   type="button"
-                  className="btn sm"
-                  onClick={() => void window.stardraft.send({ type: 'remove-repo-mapping', projectId: mapping.projectId })}
+                  className="btn sm danger"
+                  aria-expanded={confirmingRemoval === mapping.projectId}
+                  onClick={() => setConfirmingRemoval(mapping.projectId)}
                 >
                   매핑 지우기
                 </button>
               </div>
+              {confirmingRemoval === mapping.projectId && (
+                <InlineConfirm
+                  message={`연결한 저장소 ${mapping.repos.length}개를 모두 뺍니다. 이 프로젝트의 새 멘션은 저장소를 다시 연결할 때까지 기다립니다.`}
+                  confirmLabel="매핑 지우기"
+                  cancelLabel="지우지 않음"
+                  onConfirm={() => {
+                    setConfirmingRemoval(null);
+                    void window.stardraft.send({ type: 'remove-repo-mapping', projectId: mapping.projectId });
+                  }}
+                  onCancel={() => setConfirmingRemoval(null)}
+                />
+              )}
               <ul className="mapping-repos">
                 {mapping.repos.map(({ path, status }) => (
                   <li key={path} className="folder-row">
@@ -164,7 +180,7 @@ function RepoMappingsField({ repoMappings, focusProjectId }: RepoMappingsFieldPr
                     <MappedRepoStatusText status={status} />
                     <button
                       type="button"
-                      className="btn sm"
+                      className="btn sm danger"
                       onClick={() => void window.stardraft.send({ type: 'remove-mapping-repo', projectId: mapping.projectId, path })}
                     >
                       빼기

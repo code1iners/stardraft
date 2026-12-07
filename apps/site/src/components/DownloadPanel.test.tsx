@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { ReleaseSummary } from '../lib/releases';
+import { SITE_URL, type ReleaseSummary } from '../lib/releases';
 import type { Visitor } from '../lib/visitor';
 import { DownloadPanel } from './DownloadPanel';
 
@@ -98,11 +98,12 @@ describe('첫 화면의 다운로드 버튼', () => {
     expect(text).toContain('x64 에뮬레이션으로 실행됩니다');
   });
 
-  it('휴대폰: 받기 대신 PC에서 열 링크 복사', () => {
+  it('휴대폰: 받기 대신 PC에서 열 링크 복사. 복사가 막혀도 고를 수 있게 주소를 글로도 보인다', () => {
     const { links, text } = render('mobile');
 
     expect(links).toEqual([]);
     expect(text).toContain('PC에서 열 링크 복사');
+    expect(text).toContain(SITE_URL);
     expect(text).not.toContain('SHA256 복사');
   });
 

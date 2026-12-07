@@ -73,7 +73,7 @@ describe('다시 진단과 앞선 진단의 글', () => {
     expect(rediagnosisFailureNotice({ reason: 'cancelled', detail: null, lastStep: null })).toBe(
       '다시 진단하지 못했습니다: 취소함: 진단을 취소했습니다. 앞선 보고서를 그대로 둡니다.',
     );
-    expect(diagnosisFailureText({ reason: 'repository-unavailable', detail: null, lastStep: null })).toBe('연결한 저장소를 찾을 수 없습니다.');
+    expect(diagnosisFailureText({ reason: 'repository-unavailable', detail: null, lastStep: null })).toBe('연결한 저장소를 찾을 수 없습니다. 설정 "저장소"에서 저장소 매핑을 고쳐 주세요.');
   });
 
   it('앞선 진단이 없으면 줄이 없고, 검토 대기 중이면 그 사실만 적는다', () => {

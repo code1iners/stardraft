@@ -131,6 +131,10 @@ function DownloadChoice({ visitor, latest }: Props) {
           <p className="dl-msg">
             <b>휴대폰에서는 설치할 수 없습니다.</b> Mac이나 Windows PC에서 이 주소를 여세요.
           </p>
+          {/* 복사가 막힌 브라우저에서도 주소를 직접 고를 수 있게 글로도 보인다. */}
+          <p className="dl-url">
+            <code>{SITE_URL}</code>
+          </p>
           <div className="dl-row">
             <CopyButton text={SITE_URL} label="PC에서 열 링크 복사" look="primary" />
           </div>

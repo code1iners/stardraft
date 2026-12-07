@@ -49,7 +49,7 @@ describe('설정 "에이전트" 칸: 병렬 작업 탭', () => {
     expect(html).toMatch(/초안 · 진단.*최대 2개/s);
     expect(html).toMatch(/재현하는 진단.*그중 1개/s);
     expect(html).toContain('연결한 모든 서비스의 초안과 진단을 합친 수입니다.');
-    expect(html).toContain('재현을 허용한 저장소의 진단입니다. 시뮬레이터와 포트를 함께 써서 한 번에 하나만 진행합니다.');
+    expect(html).toContain('재현을 허용한 Sentry 프로젝트의 진단입니다. 시뮬레이터와 포트를 함께 써서 한 번에 하나만 진행합니다.');
   });
 
   it('진행 중인 작업이 고른 값보다 많을 때만 노란 띠를 보인다', () => {

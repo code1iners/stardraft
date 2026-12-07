@@ -84,7 +84,7 @@ const DIAGNOSIS_FAILURE_TEXT: Partial<Record<DiagnosisFailureSnapshot['reason'],
 const SENTRY_UNAVAILABLE_TEXT = 'Sentry에서 오류 데이터를 가져오지 못했습니다. 볼 권한이 없거나 이벤트가 남아 있지 않을 수 있습니다.';
 
 /** 다시 진단하려는데 저장소 매핑이나 폴더가 사라진 실패의 문장. */
-const REPOSITORY_UNAVAILABLE_TEXT = '연결한 저장소를 찾을 수 없습니다.';
+const REPOSITORY_UNAVAILABLE_TEXT = '연결한 저장소를 찾을 수 없습니다. 설정 "저장소"에서 저장소 매핑을 고쳐 주세요.';
 
 /** 진단 실패의 오류 문장. Flow 초안의 실패 사유 문장을 쓰고, 초안을 가리키는 문장만 진단에 맞게 바꾼다. */
 export function diagnosisFailureText(failure: DiagnosisFailureSnapshot): string {

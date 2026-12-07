@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from 'react';
 import { EXTRA_INSTRUCTIONS_MAX_LENGTH, SECRET_PATTERN_MAX_LENGTH, type AppSnapshot, type DraftSettingsSnapshot } from '../../shared/ipc';
+import { InlineConfirm } from './InlineConfirm';
 import { ManualCheckButton, ManualCheckModal } from './ManualCheck';
 
 /** "초안" 칸에 넘기는 값. */
@@ -74,7 +75,7 @@ export function ExtraInstructionsField({ draftSettings }: DraftSettingsFieldProp
         onBlur={handleBlur}
       />
       <p className="field-note muted">
-        칸을 벗어나면 저장하고 다음 실행부터 씁니다. 이미 만든 초안은 다시 만들지 않습니다.
+        칸을 벗어나면 저장하고 다음 초안부터 씁니다. 이미 만든 초안은 다시 만들지 않습니다.
         {savedShown && ' 저장됨'}
       </p>
     </div>
@@ -89,12 +90,19 @@ export function SecretPatternsField({ draftSettings }: DraftSettingsFieldProps) 
   const problem = secretPatternProblem(input, draftSettings);
   /** [추가]를 누를 수 있는지 여부. */
   const canAdd = input.trim() !== '' && problem === null;
+  /** [추가]를 눌러 한 번 더 묻는 중인지 여부. 칸의 글을 고치면 다시 묻는다. */
+  const [confirming, setConfirming] = useState(false);
 
-  /** 칸의 패턴을 추가하고 칸을 비운다. */
+  /** 추가한 패턴은 지울 수 없으므로 바로 추가하지 않고 한 번 더 묻는다. */
   const handleAdd = () => {
     if (!canAdd) return;
+    setConfirming(true);
+  };
+  /** 확인을 받고 패턴을 추가한다. 지울 수 없으므로 이 버튼을 거쳐야만 추가된다. */
+  const handleConfirm = () => {
     void window.stardraft.send({ type: 'add-secret-pattern', pattern: input });
     setInput('');
+    setConfirming(false);
   };
   /** Enter를 치면 추가한다. */
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -128,14 +136,26 @@ export function SecretPatternsField({ draftSettings }: DraftSettingsFieldProps) 
           placeholder="예: *.vault.yml"
           maxLength={SECRET_PATTERN_MAX_LENGTH}
           value={input}
-          onChange={(event) => setInput(event.target.value)}
+          onChange={(event) => {
+            setInput(event.target.value);
+            setConfirming(false);
+          }}
           onKeyDown={handleKeyDown}
         />
-        <button type="button" className="btn" disabled={!canAdd} onClick={handleAdd}>
+        <button type="button" className="btn" disabled={!canAdd} aria-expanded={confirming} onClick={handleAdd}>
           추가
         </button>
       </div>
       {problem && <p className="field-error">{problem}</p>}
+      {confirming && (
+        <InlineConfirm
+          message={`"${input.trim()}" 패턴은 추가하면 지울 수 없습니다. 게시하지 않은 초안 중 이 패턴에 걸린 초안은 버립니다.`}
+          confirmLabel="패턴 추가"
+          cancelLabel="추가 안 함"
+          onConfirm={handleConfirm}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
       <p className="field-note muted">
         추가한 패턴은 지울 수 없습니다. 추가하면 만들고 있는 초안은 새 패턴으로 처음부터 다시 만들고, 게시하지 않은 초안의 근거를 다시 검사해 걸린 초안은 버립니다.
       </p>

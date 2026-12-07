@@ -53,6 +53,8 @@ export function FlowAccountSection({ flowAccount, keyNeedsCheck }: FlowAccountSe
         setFailure(null);
       } else {
         setFailure(event.result);
+        // 확인하는 동안 [확인] 버튼이 꺼지며 초점이 떨어지므로, 키를 고칠 수 있게 입력 칸으로 돌려준다.
+        inputRef.current?.focus();
       }
     });
   }, []);
@@ -117,7 +119,8 @@ export function FlowAccountSection({ flowAccount, keyNeedsCheck }: FlowAccountSe
               autoComplete="off"
               spellCheck={false}
               autoFocus
-              disabled={busy}
+              // 확인 중에도 초점을 잃지 않게 꺼 두지 않고 읽기 전용으로 막는다.
+              readOnly={busy}
             />
             {account && (
               <button type="button" className="btn" onClick={handleCancel}>

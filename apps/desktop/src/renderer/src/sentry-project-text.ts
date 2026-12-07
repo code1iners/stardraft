@@ -10,7 +10,7 @@ export const SAVE_FAILURE_TEXT: Record<Exclude<SentryProjectSaveResult, 'registe
   'invalid-filter': '환경이나 레벨 선택이 맞지 않습니다. 레벨은 하나 이상 골라 주세요.',
   unauthorized: '토큰이 거부되었습니다. 토큰을 다시 입력해 주세요.',
   'scope-missing': '토큰에 event:read 권한이 없습니다. org:read와 event:read 권한을 고른 새 토큰으로 바꿔 주세요.',
-  'project-unavailable': '이 프로젝트를 찾을 수 없거나 이 토큰으로 볼 수 없습니다.',
+  'project-unavailable': '이 프로젝트를 찾을 수 없거나 이 토큰으로 볼 수 없습니다. Sentry에서 토큰을 만든 계정이 이 프로젝트에 속해 있는지 확인하세요.',
   network: '연결할 수 없어 등록하지 못했습니다. 인터넷 연결을 확인해 주세요.',
   'rate-limited': '요청이 많아 등록하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
   unexpected: '요청을 처리하지 못해 등록하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
@@ -20,9 +20,9 @@ export const SAVE_FAILURE_TEXT: Record<Exclude<SentryProjectSaveResult, 'registe
 /** 등록할 프로젝트 목록을 받지 못했을 때 모달에 보일 문구. */
 export const CANDIDATES_FAILURE_TEXT: Record<SentryCandidatesFailure, string> = {
   'no-token': '토큰을 다시 확인해야 프로젝트 목록을 불러올 수 있습니다.',
-  unauthorized: '토큰이 거부되어 프로젝트 목록을 불러오지 못했습니다.',
-  'scope-missing': '토큰에 org:read 권한이 없어 프로젝트 목록을 불러오지 못했습니다.',
-  network: '연결할 수 없어 프로젝트 목록을 불러오지 못했습니다.',
+  unauthorized: '토큰이 거부되어 프로젝트 목록을 불러오지 못했습니다. 설정 "Sentry"에서 토큰을 다시 입력하세요.',
+  'scope-missing': '토큰에 org:read 권한이 없어 프로젝트 목록을 불러오지 못했습니다. org:read와 event:read 권한을 고른 새 토큰으로 바꿔 주세요.',
+  network: '연결할 수 없어 프로젝트 목록을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.',
   'rate-limited': '요청이 많아 프로젝트 목록을 불러오지 못했습니다. 잠시 뒤 다시 불러와 주세요.',
   unexpected: '프로젝트 목록을 불러오지 못했습니다.',
 };

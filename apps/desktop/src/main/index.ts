@@ -1,5 +1,5 @@
 import { AssignmentDetection } from '../core/detection/assignment-detection';
-import { app, dialog, Menu, net, powerMonitor, safeStorage } from 'electron';
+import { app, dialog, Menu, net, powerMonitor, safeStorage, type WebContents } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { readFile, stat } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
@@ -888,7 +888,7 @@ async function openDataOrQuit(): Promise<AppData | null> {
   } catch (error) {
     await showStartupProblem(
       '데이터를 열 수 없어 Stardraft를 시작하지 못했습니다.',
-      `데이터 폴더: ${dataFolderPath()}\n로그 폴더: ${logsFolderPath()}\n\n${errorFields(error).errorMessage ?? ''}`,
+      `앱을 다시 열어 보세요. 계속되면 아래 로그 폴더의 파일을 보내 주세요.\n\n데이터 폴더: ${dataFolderPath()}\n로그 폴더: ${logsFolderPath()}\n\n${errorFields(error).errorMessage ?? ''}`,
     );
   }
   app.quit();
@@ -910,12 +910,52 @@ async function showStartupProblem(message: string, detail?: string): Promise<voi
 
 /**
  * 앱 메뉴를 정한다. 기본 메뉴의 새로고침·개발자 도구 단축키를 없앤다.
- * macOS는 입력 칸의 복사·붙여넣기 단축키가 메뉴를 거치므로 편집 메뉴를 남긴다.
+ * macOS는 입력 칸의 복사·붙여넣기 단축키가 메뉴를 거치므로 편집 메뉴를 남기고, 글자를 키울 수 있게 확대 항목만 둔 보기 메뉴를 더한다.
+ * Windows는 메뉴가 없으므로 확대 단축키를 창마다 직접 받는다.
  */
 function applyApplicationMenu(): void {
   if (process.platform !== 'darwin') {
     Menu.setApplicationMenu(null);
+    app.on('web-contents-created', (_event, contents) => handleZoomKeys(contents));
     return;
   }
-  Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      { role: 'editMenu' },
+      {
+        label: '보기',
+        submenu: [
+          { role: 'resetZoom', label: '실제 크기' },
+          { role: 'zoomIn', label: '확대' },
+          // 미국식 자판은 +를 치려면 Shift가 필요해 Cmd+=로도 확대한다. 메뉴에는 보이지 않는다.
+          { role: 'zoomIn', accelerator: 'CommandOrControl+=', visible: false },
+          { role: 'zoomOut', label: '축소' },
+        ],
+      },
+      { role: 'windowMenu' },
+    ]),
+  );
+}
+
+/** 브라우저 확대 단계 하나. Chromium의 Ctrl+= 한 번과 같다. */
+const ZOOM_STEP = 0.5;
+/** 확대 단계의 범위. 5단계는 약 250%다. */
+const ZOOM_LEVEL_RANGE = { min: -3, max: 5 } as const;
+
+/** Ctrl+= · Ctrl++ · Ctrl+- · Ctrl+0으로 창의 글자를 키우고 줄이고 되돌린다. 메뉴가 없는 Windows에서 쓴다. */
+function handleZoomKeys(contents: WebContents): void {
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return;
+    if (input.key === '0') {
+      contents.setZoomLevel(0);
+      event.preventDefault();
+      return;
+    }
+    /** 이번 키로 바꿀 확대 단계. 확대 키가 아니면 `null`. */
+    const step = input.key === '=' || input.key === '+' ? ZOOM_STEP : input.key === '-' ? -ZOOM_STEP : null;
+    if (step === null) return;
+    contents.setZoomLevel(Math.min(Math.max(contents.getZoomLevel() + step, ZOOM_LEVEL_RANGE.min), ZOOM_LEVEL_RANGE.max));
+    event.preventDefault();
+  });
 }

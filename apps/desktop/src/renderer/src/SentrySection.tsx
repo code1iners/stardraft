@@ -10,6 +10,7 @@ import {
   type SentryTokenCheckFailure,
 } from '../../shared/ipc';
 import { Loop } from 'loading-dev';
+import { InlineConfirm } from './InlineConfirm';
 import { HelpTip } from './HelpTip';
 import { SentryProjectModal } from './SentryProjectModal';
 import { projectFilterSummary, projectStatus, projectStatusText } from './sentry-project-text';
@@ -65,6 +66,8 @@ export function SentrySection({ sentry, projects, reportFolder, platform }: Sent
         setFailure(null);
       } else {
         setFailure(event.result);
+        // 확인하는 동안 [확인] 버튼이 꺼지며 초점이 떨어지므로, 토큰을 고칠 수 있게 입력 칸으로 돌려준다.
+        inputRef.current?.focus();
       }
     });
   }, []);
@@ -137,7 +140,8 @@ export function SentrySection({ sentry, projects, reportFolder, platform }: Sent
               autoComplete="off"
               spellCheck={false}
               autoFocus={editing}
-              disabled={busy}
+              // 확인 중에도 초점을 잃지 않게 꺼 두지 않고 읽기 전용으로 막는다.
+              readOnly={busy}
             />
             {connected && (
               <button type="button" className="btn" onClick={handleCancel}>
@@ -212,6 +216,8 @@ interface TokenCardProps {
 function TokenCard({ sentry, problemMessage, onEdit, onDisconnect }: TokenCardProps) {
   /** 토큰으로 보이는 조직 이름들. */
   const names = sentry.organizations.map((organization) => organization.name);
+  /** [연결 끊기]를 눌러 한 번 더 묻는 중인지 여부. */
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   return (
     <div className="field">
       <span className="field-label">연결된 토큰</span>
@@ -229,10 +235,19 @@ function TokenCard({ sentry, problemMessage, onEdit, onDisconnect }: TokenCardPr
         <button type="button" className="btn sm" onClick={onEdit}>
           {problemMessage ? '토큰 다시 입력' : '토큰 바꾸기'}
         </button>
-        <button type="button" className="btn sm" onClick={onDisconnect}>
+        <button type="button" className="btn sm danger" aria-expanded={confirmingDisconnect} onClick={() => setConfirmingDisconnect(true)}>
           연결 끊기
         </button>
       </div>
+      {confirmingDisconnect && (
+        <InlineConfirm
+          message="토큰을 지우면 Sentry 오류 감지가 멈춥니다. 다시 연결하려면 토큰을 새로 붙여 넣어야 합니다."
+          confirmLabel="토큰 지우기"
+          cancelLabel="끊지 않음"
+          onConfirm={onDisconnect}
+          onCancel={() => setConfirmingDisconnect(false)}
+        />
+      )}
       {problemMessage && (
         <p className="field-error" role="alert">
           {problemMessage}

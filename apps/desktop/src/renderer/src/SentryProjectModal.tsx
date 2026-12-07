@@ -8,6 +8,7 @@ import {
   type SentryProjectSnapshot,
 } from '../../shared/ipc';
 import { ALLOWED_THINGS } from './reproduction-text';
+import { ModalDialog } from './ModalDialog';
 import {
   CANDIDATES_FAILURE_TEXT,
   SAVE_FAILURE_TEXT,
@@ -96,9 +97,6 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
     void window.stardraft.send({ type: 'load-sentry-candidates' });
   }, []);
 
-  useEffect(function focusCancelOnOpen() {
-    cancelRef.current?.focus();
-  }, []);
 
   useEffect(
     function followSaveResults() {
@@ -169,149 +167,147 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
   };
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal sentry-project-modal" role="dialog" aria-modal="true" aria-labelledby="sentry-project-title" onKeyDown={handleKeyDown}>
-        <h3 id="sentry-project-title">{editing ? '진단할 프로젝트 편집' : '진단할 프로젝트 추가'}</h3>
+    <ModalDialog className="sentry-project-modal" labelledBy="sentry-project-title" onKeyDown={handleKeyDown} initialFocusRef={cancelRef}>
+      <h3 id="sentry-project-title">{editing ? '진단할 프로젝트 편집' : '진단할 프로젝트 추가'}</h3>
 
-        <div className="field">
-          <span className="field-label">프로젝트</span>
-          {editing ? (
-            <div>
-              {editing.organizationName} / {editing.projectName}
-            </div>
+      <div className="field">
+        <span className="field-label">프로젝트</span>
+        {editing ? (
+          <div>
+            {editing.organizationName} / {editing.projectName}
+          </div>
+        ) : (
+          <>
+            <select
+              aria-label="프로젝트"
+              className="text-input model-select"
+              value={projectId}
+              disabled={choices.length === 0 || saving}
+              onChange={(event) => handleSelectProject(event.target.value)}
+            >
+              <option value="">{projectPlaceholder(candidates, choices.length)}</option>
+              {choices.map((project) => (
+                <option key={project.projectId} value={project.projectId}>
+                  {project.organizationName} / {project.projectName}
+                </option>
+              ))}
+            </select>
+            {candidates.status === 'failed' && (
+              <p className="field-error" role="alert">
+                {CANDIDATES_FAILURE_TEXT[candidates.reason]}{' '}
+                {candidates.reason !== 'no-token' && (
+                  <button type="button" className="btn link" onClick={() => void window.stardraft.send({ type: 'load-sentry-candidates' })}>
+                    다시 불러오기
+                  </button>
+                )}
+              </p>
+            )}
+            {candidates.status === 'loaded' && candidates.incomplete && (
+              <p className="field-note muted">일부 조직의 프로젝트 목록은 불러오지 못했습니다.</p>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="field">
+        <label className="field-label" htmlFor="sentry-environment">
+          환경
+        </label>
+        <select
+          id="sentry-environment"
+          className="text-input model-select"
+          value={environment}
+          disabled={saving}
+          onChange={(event) => setEnvironment(event.target.value)}
+        >
+          <option value={ALL_ENVIRONMENTS}>{environmentLabel(null)}</option>
+          {environments.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <fieldset className="field plain-fieldset" disabled={saving}>
+        <legend className="field-label">레벨</legend>
+        <div className="level-options">
+          {SENTRY_LEVEL_IDS.map((level) => (
+            <label key={level} className="choice-row">
+              <input type="checkbox" checked={levels.includes(level)} onChange={() => toggleLevel(level)} />
+              {level}
+            </label>
+          ))}
+        </div>
+        {levels.length === 0 && <p className="field-error">레벨은 하나 이상 골라 주세요.</p>}
+      </fieldset>
+
+      <div className="field">
+        <span className="field-label">저장소 · 선택</span>
+        <div className="folder-row sentry-repo-row">
+          {repoPath === null ? (
+            <span className="muted">지정 안 함</span>
           ) : (
-            <>
-              <select
-                aria-label="프로젝트"
-                className="text-input model-select"
-                value={projectId}
-                disabled={choices.length === 0 || saving}
-                onChange={(event) => handleSelectProject(event.target.value)}
-              >
-                <option value="">{projectPlaceholder(candidates, choices.length)}</option>
-                {choices.map((project) => (
-                  <option key={project.projectId} value={project.projectId}>
-                    {project.organizationName} / {project.projectName}
-                  </option>
-                ))}
-              </select>
-              {candidates.status === 'failed' && (
-                <p className="field-error" role="alert">
-                  {CANDIDATES_FAILURE_TEXT[candidates.reason]}{' '}
-                  {candidates.reason !== 'no-token' && (
-                    <button type="button" className="btn link" onClick={() => void window.stardraft.send({ type: 'load-sentry-candidates' })}>
-                      다시 불러오기
-                    </button>
-                  )}
-                </p>
-              )}
-              {candidates.status === 'loaded' && candidates.incomplete && (
-                <p className="field-note muted">일부 조직의 프로젝트 목록은 불러오지 못했습니다.</p>
-              )}
-            </>
+            <span className="folder-path" title={repoPath}>
+              {repoPath}
+            </span>
+          )}
+          <button type="button" className="btn sm" disabled={saving} onClick={() => void window.stardraft.send({ type: 'pick-sentry-draft-folder' })}>
+            {repoPath === null ? '폴더 고르기…' : '바꾸기…'}
+          </button>
+          {repoPath !== null && (
+            <button type="button" className="btn sm" disabled={saving} onClick={() => setDraft((current) => withRepoPath(current, baseline, null))}>
+              지우기
+            </button>
           )}
         </div>
+      </div>
 
-        <div className="field">
-          <label className="field-label" htmlFor="sentry-environment">
-            환경
-          </label>
-          <select
-            id="sentry-environment"
-            className="text-input model-select"
-            value={environment}
-            disabled={saving}
-            onChange={(event) => setEnvironment(event.target.value)}
-          >
-            <option value={ALL_ENVIRONMENTS}>{environmentLabel(null)}</option>
-            {environments.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </div>
+      {showsReproduction && (
+        <ReproductionGroup
+          enabled={reproductionEnabled}
+          offByRepoChange={offByRepoChange}
+          disabled={saving}
+          onChange={(enabled) => setDraft((current) => ({ ...current, reproductionEnabled: enabled, offByRepoChange: false }))}
+        />
+      )}
 
-        <fieldset className="field plain-fieldset" disabled={saving}>
-          <legend className="field-label">레벨</legend>
-          <div className="level-options">
-            {SENTRY_LEVEL_IDS.map((level) => (
-              <label key={level} className="choice-row">
-                <input type="checkbox" checked={levels.includes(level)} onChange={() => toggleLevel(level)} />
-                {level}
-              </label>
-            ))}
-          </div>
-          {levels.length === 0 && <p className="field-error">레벨은 하나 이상 골라 주세요.</p>}
-        </fieldset>
+      {failure && (
+        <p className="field-error" role="alert">
+          {SAVE_FAILURE_TEXT[failure]}
+        </p>
+      )}
 
-        <div className="field">
-          <span className="field-label">저장소 · 선택</span>
-          <div className="folder-row sentry-repo-row">
-            {repoPath === null ? (
-              <span className="muted">지정 안 함</span>
-            ) : (
-              <span className="folder-path" title={repoPath}>
-                {repoPath}
-              </span>
-            )}
-            <button type="button" className="btn sm" disabled={saving} onClick={() => void window.stardraft.send({ type: 'pick-sentry-draft-folder' })}>
-              {repoPath === null ? '폴더 고르기…' : '바꾸기…'}
-            </button>
-            {repoPath !== null && (
-              <button type="button" className="btn sm" disabled={saving} onClick={() => setDraft((current) => withRepoPath(current, baseline, null))}>
-                지우기
-              </button>
-            )}
-          </div>
-        </div>
+      {confirmingUnregister && (
+        <p className="field-error" role="alert">
+          등록을 풀면 이 프로젝트의 저장소 매핑도 지워집니다. 다시 등록하면 그때부터의 오류 이슈만 봅니다.
+        </p>
+      )}
 
-        {showsReproduction && (
-          <ReproductionGroup
-            enabled={reproductionEnabled}
-            offByRepoChange={offByRepoChange}
-            disabled={saving}
-            onChange={(enabled) => setDraft((current) => ({ ...current, reproductionEnabled: enabled, offByRepoChange: false }))}
-          />
-        )}
-
-        {failure && (
-          <p className="field-error" role="alert">
-            {SAVE_FAILURE_TEXT[failure]}
-          </p>
-        )}
-
-        {confirmingUnregister && (
-          <p className="field-error" role="alert">
-            등록을 풀면 이 프로젝트의 저장소 매핑도 지워집니다. 다시 등록하면 그때부터의 오류 이슈만 봅니다.
-          </p>
-        )}
-
-        <div className="modal-actions">
-          {editing &&
-            (confirmingUnregister ? (
-              <>
-                <button type="button" className="btn danger" onClick={handleUnregister}>
-                  등록 해제
-                </button>
-                <button type="button" className="btn" onClick={() => setConfirmingUnregister(false)}>
-                  해제 안 함
-                </button>
-              </>
-            ) : (
-              <button type="button" className="btn danger sentry-unregister" disabled={saving} onClick={() => setConfirmingUnregister(true)}>
+      <div className="modal-actions">
+        {editing &&
+          (confirmingUnregister ? (
+            <>
+              <button type="button" className="btn danger" onClick={handleUnregister}>
                 등록 해제
               </button>
-            ))}
-          <button ref={cancelRef} type="button" className="btn" onClick={onClose}>
-            취소
-          </button>
-          <button type="button" className="btn primary" disabled={!canSave} onClick={handleSave}>
-            {saving ? '확인 중…' : editing ? '저장' : '등록'}
-          </button>
-        </div>
+              <button type="button" className="btn" onClick={() => setConfirmingUnregister(false)}>
+                해제 안 함
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn danger sentry-unregister" disabled={saving} onClick={() => setConfirmingUnregister(true)}>
+              등록 해제
+            </button>
+          ))}
+        <button ref={cancelRef} type="button" className="btn" onClick={onClose}>
+          취소
+        </button>
+        <button type="button" className="btn primary" disabled={!canSave} onClick={handleSave}>
+          {saving ? '확인 중…' : editing ? '저장' : '등록'}
+        </button>
       </div>
-    </div>
+    </ModalDialog>
   );
 }
 

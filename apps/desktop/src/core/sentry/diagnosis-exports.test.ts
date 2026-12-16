@@ -195,8 +195,7 @@ describe('내보낸 파일 보여 주기', () => {
   it('내보내지 못하면 파일 관리자를 열지 않는다', async () => {
     const { exports, ready, reportDir, revealed } = await setup();
     const id = await ready();
-    const { mkdirSync } = await import('node:fs');
-    mkdirSync(join(reportDir, '..'), { recursive: true });
+    // 보고서 폴더가 있어야 할 자리에 파일을 둔다.
     writeFileSync(reportDir, '폴더가 아닙니다');
 
     await expect(exports.export(id)).rejects.toThrow();

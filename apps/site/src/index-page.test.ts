@@ -83,7 +83,10 @@ describe('다운로드 사이트 페이지', () => {
       const title = titleOf(step);
 
       expect(textOf(step), title).toMatch(/이 문구가 보이면: \S/);
-      expect(step, title).toMatch(/<figure class="example">[\s\S]*예시 화면 · 눌러 볼 수 있지만 실제 창이 아닙니다/);
+      // 실제 스크린숏이 있는 단계는 그것이 기본이고 [예시]로 바꿀 수 있다. 없는 단계는 예시 화면 띠를 보인다.
+      expect(step, title).toMatch(
+        /<figure class="example">(?:<figcaption class="example-band">예시 화면 · 눌러 볼 수 있지만 실제 창이 아닙니다|<figcaption class="example-band real">실제 화면<[\s\S]*<button type="button" aria-pressed="false">예시<\/button>)/,
+      );
       expect(step, title).toMatch(/<p class="check">/);
     }
   });

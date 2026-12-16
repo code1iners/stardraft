@@ -1382,6 +1382,13 @@ p.post-status-line.failure {
   user-select: text;
 }
 
+/* 완료함 기록의 파일 경로 버튼. 긴 경로는 줄을 바꿔 보이고 글자는 왼쪽에 맞춘다. */
+.exported-path {
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
 /* 진단 보고서의 개선 방향·남은 의문·재현 순서. */
 .diagnosis-list {
   margin: 0;

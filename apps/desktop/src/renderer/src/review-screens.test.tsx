@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppEvent, AppSnapshot, BundleSnapshot, DiagnosisSnapshot, ManualCheckRowSnapshot, ManualCheckSnapshot, PostStopSnapshot, ReviewSnapshot } from '../../shared/ipc';
 import { BundleSections, DiscardEditConfirm, DirectiveForm, RequirementEditor, ThreadList, ToastStack } from './BundleDetail';
-import { DiagnosisFooter, DiagnosisHead, DiagnosisTabPanel, EvidenceItems, ReadyFooterView, RediagnosisForm, RediagnosisNotice } from './DiagnosisDetail';
+import { DiagnosisFooter, DiagnosisHead, DiagnosisTabPanel, EvidenceItems, ExportedPath, ReadyFooterView, RediagnosisForm, RediagnosisNotice } from './DiagnosisDetail';
 import { DraftsSection } from './DraftsSection';
 import { ManualCheckModal } from './ManualCheck';
 import { PopoverContent, queueKeyTarget } from './PopoverView';
@@ -2557,6 +2557,43 @@ describe('펼친 창: 진단', () => {
     const text = textOf(<ReviewContent snapshot={withDiagnoses([diagnosis(3, { status: 'completed', repoWait: null, completedAt: DETECTED_AT })])} initialDiagnosisId={3} />);
 
     expect(text).toContain('마지막으로 내보낸 파일 내보낸 적 없음');
+  });
+
+  it('완료함의 기록에서 내보낸 파일 경로는 누를 수 있는 글자 버튼이다', () => {
+    /** 완료한 진단의 상세 몸통이 그린 HTML. */
+    const markup = renderToStaticMarkup(
+      <ReviewContent
+        snapshot={withDiagnoses([diagnosis(3, { status: 'completed', repoWait: null, completedAt: DETECTED_AT, lastExportedPath: '/가짜/보고서/가짜-WEB-3.md' })])}
+        initialDiagnosisId={3}
+      />,
+    );
+
+    expect(markup).toMatch(/<button[^>]*type="button"[^>]*>\/가짜\/보고서\/가짜-WEB-3\.md<\/button>/);
+  });
+
+  it('내보낸 적 없이 완료한 진단의 기록에는 "내보낸 적 없음"만 있고 누를 수 없다', () => {
+    /** 완료한 진단의 상세 몸통이 그린 HTML. */
+    const markup = renderToStaticMarkup(<ReviewContent snapshot={withDiagnoses([diagnosis(3, { status: 'completed', repoWait: null, completedAt: DETECTED_AT })])} initialDiagnosisId={3} />);
+
+    expect(markup).toContain('내보낸 적 없음');
+    expect(markup).not.toMatch(/<button[^>]*>[^<]*내보낸 적 없음/);
+  });
+
+  it('완료함 기록의 경로를 누르면 그 진단 ID만 담은 파일 열기 명령이 나간다', () => {
+    /** 보낸 명령을 받는 가짜. */
+    const send = vi.fn();
+    vi.stubGlobal('window', { stardraft: { send } });
+    try {
+      /** 훅을 쓰지 않아 함수로 직접 부른 경로 요소. */
+      const element = ExportedPath({ diagnosisId: 3, path: '/가짜/보고서/가짜-WEB-3.md' }) as { props: { onClick: () => void } };
+
+      element.props.onClick();
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({ type: 'open-diagnosis-export', diagnosisId: 3 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   describe('내보내기 토스트', () => {

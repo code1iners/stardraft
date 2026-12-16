@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import type { DiagnosisAttachmentSnapshot, DiagnosisReportSnapshot, DiagnosisSnapshot } from '../../shared/ipc';
 import { StateTag } from './ReviewList';
 import { tabId, tabPanelId, UnderlineTabs } from './UnderlineTabs';
@@ -33,7 +33,6 @@ import {
   reproductionTag,
   reproductionText,
   type DiagnosisTabId,
-  type IssueFact,
   type RediagnoseChoice,
 } from './diagnosis-text';
 import { circledNumber, formatTime } from './review-text';
@@ -233,7 +232,7 @@ function DiagnosisSections({ diagnosis }: DiagnosisProps) {
         <FactList
           facts={[
             { label: '완료한 때', value: diagnosis.completedAt === null ? '모름' : formatTime(diagnosis.completedAt) },
-            { label: '마지막으로 내보낸 파일', value: diagnosis.lastExportedPath ?? '내보낸 적 없음' },
+            { label: '마지막으로 내보낸 파일', value: <ExportedPath diagnosisId={diagnosis.id} path={diagnosis.lastExportedPath} /> },
           ]}
         />
       </Section>
@@ -693,10 +692,39 @@ function Section({ title, aside, children }: SectionProps) {
   );
 }
 
+/** 이름과 값 표의 한 줄. 값은 글이거나 버튼 같은 요소다. */
+interface FactRow {
+  /** 항목 이름. */
+  label: string;
+  /** 값. */
+  value: ReactNode;
+}
+
 /** 이름과 값 표에 넘기는 값. */
 interface FactListProps {
   /** 표의 줄. */
-  facts: readonly IssueFact[];
+  facts: readonly FactRow[];
+}
+
+/** 완료함 `기록`의 마지막으로 내보낸 파일 값에 넘기는 값. */
+interface ExportedPathProps {
+  /** 완료한 진단 ID. */
+  diagnosisId: number;
+  /** 마지막으로 내보낸 파일 경로. 내보낸 적 없으면 `null`. */
+  path: string | null;
+}
+
+/**
+ * 마지막으로 내보낸 파일 경로. 누르면 그 파일을 선택해 보여 달라는 명령이 나간다. 명령에는 진단 ID만 담고 경로는 main이 기록에서 읽는다.
+ * 내보낸 적 없으면 누를 수 없는 글자다.
+ */
+export function ExportedPath({ diagnosisId, path }: ExportedPathProps) {
+  if (path === null) return '내보낸 적 없음';
+  return (
+    <button type="button" className="btn link exported-path" onClick={() => void window.stardraft.send({ type: 'open-diagnosis-export', diagnosisId })}>
+      {path}
+    </button>
+  );
 }
 
 /** 이름과 값 표. */

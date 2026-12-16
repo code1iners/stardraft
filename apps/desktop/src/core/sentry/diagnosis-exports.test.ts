@@ -361,6 +361,58 @@ describe('내보낸 파일 보여 주기', () => {
     expect(logLines.join('\n')).not.toContain(result!.fileName);
   });
 
+  it('완료한 진단에서도 파일 열기는 최소 기록에 남은 마지막 경로를 보여 달라고 한다', async () => {
+    const { exports, diagnoses, ready, revealed } = await setup();
+    const id = await ready();
+    const result = await exports.export(id);
+    await diagnoses.complete(id);
+    revealed.length = 0;
+
+    await exports.openLastExport(id);
+
+    expect(revealed).toEqual([result!.path]);
+  });
+
+  it('완료한 진단의 파일이 이미 없으면 파일 열기는 아무것도 하지 않는다', async () => {
+    const { exports, diagnoses, ready, revealed, logLines } = await setup();
+    const id = await ready();
+    const result = await exports.export(id);
+    await diagnoses.complete(id);
+    rmSync(result!.path);
+    revealed.length = 0;
+
+    await exports.openLastExport(id);
+
+    expect(revealed).toEqual([]);
+    expect(logLines.join('\n')).toContain('diagnosis-exports.open-skipped');
+  });
+
+  it('완료한 진단에서도 파일 열기는 최소 기록에 남은 마지막 경로를 보여 달라고 한다', async () => {
+    const { exports, diagnoses, ready, revealed } = await setup();
+    const id = await ready();
+    const result = await exports.export(id);
+    await diagnoses.complete(id);
+    revealed.length = 0;
+
+    await exports.openLastExport(id);
+
+    expect(revealed).toEqual([result!.path]);
+  });
+
+  it('완료한 진단의 파일이 이미 없으면 파일 열기는 아무것도 하지 않는다', async () => {
+    const { exports, diagnoses, ready, revealed, logLines } = await setup();
+    const id = await ready();
+    const result = await exports.export(id);
+    await diagnoses.complete(id);
+    rmSync(result!.path);
+    revealed.length = 0;
+
+    await exports.openLastExport(id);
+
+    expect(revealed).toEqual([]);
+    expect(logLines.join('\n')).toContain('diagnosis-exports.open-skipped');
+  });
+
   it('파일 열기에서 파일 관리자를 열지 못해도 오류를 던지지 않는다', async () => {
     const { exports, ready, logLines } = await setup({ revealFails: true });
     const id = await ready();

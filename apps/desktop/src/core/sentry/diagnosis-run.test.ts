@@ -51,6 +51,18 @@ describe('진단 실행: 출력 스키마와 결과 읽기', () => {
   });
 });
 
+describe('진단 지침: 개선 방향', () => {
+  it('읽기 전용 진단과 재현하는 진단 모두 개선 방향에 고칠 자리와 바꿀 내용을 쓰게 한다', () => {
+    /** 두 지침이 같이 담아야 하는 개선 방향 규칙. */
+    const rule =
+      '- improvements: 고칠 방향입니다. 항목마다 고칠 자리(파일 경로와 줄, 또는 함수·변수 같은 식별자)와 바꿀 내용을 한 문장으로 씁니다. 코드는 쓰지 않습니다.';
+    for (const instructions of [readOnlyDiagnosisInstructions([]), reproducingDiagnosisInstructions([])]) {
+      expect(instructions).toContain(rule);
+      expect(instructions).not.toContain('방향만 적습니다');
+    }
+  });
+});
+
 describe('재현하는 진단: 지침과 출력 스키마', () => {
   it('출력 스키마에 재현(결과, 불가 사유, 방법, 순서, 첨부)이 있고 모든 칸이 필수다', () => {
     /** 스키마. */

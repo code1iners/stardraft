@@ -2559,14 +2559,43 @@ describe('펼친 창: 진단', () => {
     expect(text).toContain('마지막으로 내보낸 파일 내보낸 적 없음');
   });
 
-  it('내보내기 토스트는 "내보냈습니다: 파일 이름"과 [폴더 열기]를 보이고, 실패하면 폴더 열기 없이 알린다', () => {
+  it('내보내기 토스트는 "내보냈습니다: 파일 이름"과 [파일 위치 보기]를 보이고 [폴더 열기]는 없으며, 실패하면 단추 없이 알린다', () => {
     /** 토스트 자리에 그린 글. */
-    const toastText = (exportToasts: { key: number; fileName: string | null }[]) =>
+    const toastText = (exportToasts: { key: number; diagnosisId: number; fileName: string | null }[]) =>
       textOf(<ToastStack bundles={[]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={exportToasts} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
 
-    expect(toastText([{ key: 1, fileName: '2026-11-26-가짜-WEB-1.md' }])).toContain('내보냈습니다: 2026-11-26-가짜-WEB-1.md 폴더 열기');
-    expect(toastText([{ key: 2, fileName: null }])).toContain('내보내지 못했습니다');
-    expect(toastText([{ key: 2, fileName: null }])).not.toContain('폴더 열기');
+    expect(toastText([{ key: 1, diagnosisId: 1, fileName: '2026-11-26-가짜-WEB-1.md' }])).toContain('내보냈습니다: 2026-11-26-가짜-WEB-1.md 파일 위치 보기');
+    expect(toastText([{ key: 1, diagnosisId: 1, fileName: '2026-11-26-가짜-WEB-1.md' }])).not.toContain('폴더 열기');
+    expect(toastText([{ key: 2, diagnosisId: 1, fileName: null }])).toContain('내보내지 못했습니다');
+    expect(toastText([{ key: 2, diagnosisId: 1, fileName: null }])).not.toContain('파일 위치 보기');
+    expect(toastText([{ key: 2, diagnosisId: 1, fileName: null }])).not.toContain('폴더 열기');
+  });
+
+  it('토스트의 [파일 위치 보기]는 그 진단 ID만 담은 파일 열기 명령을 보낸다', () => {
+    /** main으로 보낸 명령. */
+    const send = vi.fn();
+    vi.stubGlobal('window', { stardraft: { send } });
+    try {
+      /** 토스트 묶음이 그린 요소. 훅을 쓰지 않아 함수로 직접 부른다. */
+      const element = ToastStack({ bundles: [], ignoreToast: null, failedToasts: [], stoppedToasts: [], exportToasts: [{ key: 1, diagnosisId: 7, fileName: '가짜.md' }], onRestore: () => {}, onCancelPost: () => {}, onStoppedAction: () => {}, onDismiss: () => {} });
+      /** 요소 트리에서 조건에 맞는 요소를 모두 찾는다. */
+      const find = (node: unknown, match: (props: Record<string, unknown>) => boolean): Record<string, unknown>[] => {
+        if (Array.isArray(node)) return node.flatMap((child) => find(child, match));
+        if (typeof node !== 'object' || node === null || !('props' in node)) return [];
+        /** 요소의 속성. */
+        const props = (node as { props: Record<string, unknown> }).props;
+        return [...(match(props) ? [props] : []), ...find(props.children, match)];
+      };
+
+      /** [파일 위치 보기] 단추. */
+      const [button] = find(element, (props) => props.children === '파일 위치 보기');
+      (button!.onClick as () => void)();
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({ type: 'open-diagnosis-export', diagnosisId: 7 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('목록 줄의 둘째 줄은 보고서 요약이고, 보고서가 있으면 재현 태그가 상태 태그 앞에 붙는다', () => {

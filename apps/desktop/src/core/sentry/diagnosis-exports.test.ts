@@ -73,9 +73,13 @@ function report(createdAt = NOW): DiagnosisReport {
 }
 
 /** 실제 SQLite 진단 목록과 임시 폴더로 내보내기를 만든다. */
-async function setup() {
+async function setup(options: { revealFails?: boolean } = {}) {
   const clock = new FakeClock(NOW);
-  const logger = createLogger([{ write: () => {} }], clock);
+  /** 진단 로그에 남은 줄. */
+  const logLines: string[] = [];
+  const logger = createLogger([{ write: (line) => logLines.push(line) }], clock);
+  /** 파일 관리자에서 보여 달라고 한 파일 경로. */
+  const revealed: string[] = [];
   /** 앱 데이터와 보고서 폴더. */
   const [dataDir, reportDir] = [makeDir(), join(makeDir(), 'Reports')];
   const db = openStateDatabase(join(dataDir, 'state.db'), STATE_MIGRATIONS, '0.1.0');
@@ -93,7 +97,17 @@ async function setup() {
   const settingsStore = new MemorySettingsStore();
   const folder = new DiagnosisReportFolder({ settingsStore, defaultFolder: reportDir, logger });
   await folder.load();
-  const exports = new DiagnosisExports({ diagnoses, folder, attachments, clock, logger });
+  const exports = new DiagnosisExports({
+    diagnoses,
+    folder,
+    attachments,
+    clock,
+    logger,
+    reveal: async (path) => {
+      revealed.push(path);
+      if (options.revealFails) throw new Error(`열 수 없음 ${path}`);
+    },
+  });
 
   /** 오류 이슈 하나를 감지해 검토 대기 보고서로 만든다. */
   async function ready(issueId = '101', createdAt = NOW): Promise<number> {
@@ -103,7 +117,7 @@ async function setup() {
     await diagnoses.saveReport(created.id, report(createdAt), []);
     return created.id;
   }
-  return { clock, diagnoses, attachments, folder, settingsStore, exports, reportDir, ready };
+  return { clock, diagnoses, attachments, folder, settingsStore, exports, reportDir, ready, revealed, logLines };
 }
 
 describe('보고서 내보내기 흐름', () => {
@@ -165,6 +179,97 @@ describe('보고서 내보내기 흐름', () => {
 
     expect(folder.path()).toBe(reportDir);
     expect(diagnoses.get(id)?.lastExport).toBeNull();
+  });
+});
+
+describe('내보낸 파일 보여 주기', () => {
+  it('내보내면 방금 만든 파일을 파일 관리자에서 보여 달라고 한다', async () => {
+    const { exports, ready, revealed } = await setup();
+    const id = await ready();
+
+    const result = await exports.export(id);
+
+    expect(revealed).toEqual([result!.path]);
+  });
+
+  it('내보내지 못하면 파일 관리자를 열지 않는다', async () => {
+    const { exports, ready, reportDir, revealed } = await setup();
+    const id = await ready();
+    // 보고서 폴더가 있어야 할 자리에 파일을 둔다.
+    writeFileSync(reportDir, '폴더가 아닙니다');
+
+    await expect(exports.export(id)).rejects.toThrow();
+
+    expect(revealed).toEqual([]);
+  });
+
+  it('보고서가 없는 진단은 파일 관리자를 열지 않는다', async () => {
+    const { exports, diagnoses, ready, revealed } = await setup();
+    const id = await ready();
+    await diagnoses.complete(id);
+
+    await exports.export(id);
+
+    expect(revealed).toEqual([]);
+  });
+
+  it('파일 관리자를 열지 못해도 내보내기는 성공으로 남고 로그에 경로와 파일 이름이 없다', async () => {
+    const { exports, diagnoses, ready, logLines } = await setup({ revealFails: true });
+    const id = await ready();
+
+    const result = await exports.export(id);
+
+    expect(result?.fileName).toMatch(/\.md$/);
+    expect(diagnoses.get(id)?.lastExport?.path).toBe(result?.path);
+    expect(logLines.join('\n')).toContain('diagnosis-exports.reveal-failed');
+    expect(logLines.join('\n')).not.toContain(result!.fileName);
+    expect(logLines.join('\n')).not.toContain(result!.path);
+  });
+
+  it('파일 열기는 마지막으로 내보낸 파일을 다시 보여 달라고 한다', async () => {
+    const { exports, ready, revealed } = await setup();
+    const id = await ready();
+    const result = await exports.export(id);
+    revealed.length = 0;
+
+    await exports.openLastExport(id);
+
+    expect(revealed).toEqual([result!.path]);
+  });
+
+  it('파일 열기는 내보낸 기록이 없으면 아무것도 하지 않는다', async () => {
+    const { exports, ready, revealed, logLines } = await setup();
+    const id = await ready();
+
+    await exports.openLastExport(id);
+    await exports.openLastExport(999);
+
+    expect(revealed).toEqual([]);
+    expect(logLines.join('\n')).toContain('diagnosis-exports.open-skipped');
+  });
+
+  it('파일 열기는 파일이 그 경로에 없으면 아무것도 하지 않고 경로를 로그에 남기지 않는다', async () => {
+    const { exports, ready, revealed, logLines } = await setup();
+    const id = await ready();
+    const result = await exports.export(id);
+    rmSync(result!.path);
+    revealed.length = 0;
+
+    await exports.openLastExport(id);
+
+    expect(revealed).toEqual([]);
+    expect(logLines.join('\n')).toContain('diagnosis-exports.open-skipped');
+    expect(logLines.join('\n')).not.toContain(result!.fileName);
+  });
+
+  it('파일 열기에서 파일 관리자를 열지 못해도 오류를 던지지 않는다', async () => {
+    const { exports, ready, logLines } = await setup({ revealFails: true });
+    const id = await ready();
+    await exports.export(id);
+
+    await expect(exports.openLastExport(id)).resolves.toBeUndefined();
+
+    expect(logLines.filter((line) => line.includes('diagnosis-exports.reveal-failed'))).toHaveLength(2);
   });
 });
 

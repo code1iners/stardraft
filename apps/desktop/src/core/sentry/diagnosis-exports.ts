@@ -1,3 +1,4 @@
+import { access } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { errorFields, type Logger } from '../logging/logger';
 import type { Clock } from '../ports/clock';
@@ -101,12 +102,14 @@ export interface DiagnosisExportsOptions {
   };
   /** 내보낸 시각을 읽는 시계. */
   clock: Clock;
+  /** 파일을 OS 파일 관리자(Finder, 탐색기)에서 선택해 보인다. 못 열면 오류를 던져도 된다. */
+  reveal: (path: string) => void | Promise<void>;
   /** 진단 로그. 폴더 경로와 파일 이름은 남기지 않는다. */
   logger: Logger;
 }
 
 /**
- * 진단 보고서 내보내기. 검토 대기 보고서를 설정의 폴더에 마크다운 파일로 만들고 내보낸 기록을 남긴다.
+ * 진단 보고서 내보내기. 검토 대기 보고서를 설정의 폴더에 마크다운 파일로 만들고 내보낸 기록을 남기고, 그 파일을 파일 관리자에서 선택해 보인다.
  * 선택 동작이라 상태를 바꾸지 않고 몇 번이든 할 수 있다. 같은 진단을 거듭 내보내면 파일이 `-2`, `-3`으로 늘어난다.
  */
 export class DiagnosisExports {
@@ -137,7 +140,44 @@ export class DiagnosisExports {
         reportCreatedAt: diagnosis.report.run.createdAt,
       });
       this.options.logger.info('diagnosis-exports.exported', { diagnosisId });
+      // 파일은 이미 만들었으므로 보이지 못해도 내보내기는 성공이다.
+      await this.reveal(diagnosisId, exported.path);
       return exported;
     });
+  }
+
+  /**
+   * 진단의 마지막으로 내보낸 파일을 파일 관리자에서 다시 선택해 보인다. 경로는 저장된 내보낸 기록에서만 읽는다.
+   * 내보낸 기록이 없거나 파일이 그 경로에 없으면 아무것도 하지 않고 로그만 남긴다.
+   */
+  async openLastExport(diagnosisId: number): Promise<void> {
+    /** 마지막으로 내보낸 파일 경로. */
+    const path = this.options.diagnoses.get(diagnosisId)?.lastExport?.path;
+    if (!path || !(await fileExists(path))) {
+      this.options.logger.warn('diagnosis-exports.open-skipped', { diagnosisId });
+      return;
+    }
+    await this.reveal(diagnosisId, path);
+  }
+
+  /** 파일을 파일 관리자에서 보인다. 열지 못하면 로그만 남긴다. 오류 문구에 경로가 있을 수 있어 오류 이름과 코드만 남긴다. */
+  private async reveal(diagnosisId: number, path: string): Promise<void> {
+    try {
+      await this.options.reveal(path);
+    } catch (error) {
+      /** 오류 필드. 경로가 섞일 수 있는 문구는 쓰지 않는다. */
+      const fields = errorFields(error);
+      this.options.logger.warn('diagnosis-exports.reveal-failed', { diagnosisId, errorName: fields.errorName ?? null, errorCode: fields.errorCode ?? null });
+    }
+  }
+}
+
+/** 파일이 그 경로에 있는지 본다. */
+async function fileExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
   }
 }

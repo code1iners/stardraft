@@ -1303,8 +1303,8 @@ export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, 
         <div key={toast.key} className="toast">
           <span>{exportToastText(toast.fileName)}</span>
           {toast.fileName !== null && (
-            <button type="button" className="btn link" onClick={() => void window.stardraft.send({ type: 'open-report-folder' })}>
-              폴더 열기
+            <button type="button" className="btn link" onClick={() => void window.stardraft.send({ type: 'open-diagnosis-export', diagnosisId: toast.diagnosisId })}>
+              파일 위치 보기
             </button>
           )}
           <ToastCloseButton onClick={() => onDismiss('export', toast.key)} />

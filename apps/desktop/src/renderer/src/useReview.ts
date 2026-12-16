@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react';
 import type { AppEvent, BundleSnapshot, PostStopSnapshot } from '../../shared/ipc';
 import { ignoredText, postStoppedAction } from './review-text';
 
-/** 토스트(무시, 게시 실패, 멈춘 게시)를 보이는 시간(밀리초). */
-
 /** 카운트다운의 남은 초를 다시 셀 간격(밀리초). 초가 바뀌는 때를 크게 놓치지 않을 만큼 짧다. */
 const COUNTDOWN_TICK_MS = 250;
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SENTRY_LEVEL_IDS,
   type SentryCandidateSnapshot,
@@ -97,7 +97,6 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
     void window.stardraft.send({ type: 'load-sentry-candidates' });
   }, []);
 
-
   useEffect(
     function followSaveResults() {
       return window.stardraft.onEvent((event) => {
@@ -161,13 +160,9 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
     onClose();
   };
 
-  /** Esc는 [취소]와 같다. */
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') onClose();
-  };
 
   return (
-    <ModalDialog className="sentry-project-modal" labelledBy="sentry-project-title" onKeyDown={handleKeyDown} initialFocusRef={cancelRef}>
+    <ModalDialog className="sentry-project-modal" labelledBy="sentry-project-title" onClose={onClose} initialFocusRef={cancelRef}>
       <h3 id="sentry-project-title">{editing ? '진단할 프로젝트 편집' : '진단할 프로젝트 추가'}</h3>
 
       <div className="field">

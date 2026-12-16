@@ -1113,7 +1113,7 @@ export interface DiagnosisSnapshot {
   rediagnosing: boolean;
   /** 다시 진단에서 쌓인 지시. 덧붙인 순서다. 지시 입력이 "앞서 덧붙인 지시"로 보인다. */
   directives: string[];
-  /** 마지막 다시 진단이 실패하거나 취소해 앞선 보고서로 돌아왔다는 사유. 보고서 위 알림 줄과 [지시를 덧붙여 다시 진단]가 보인다. 없으면 `null`. */
+  /** 마지막 다시 진단이 실패하거나 취소해 앞선 보고서로 돌아왔다는 사유. 보고서 위 알림 줄과 [지시를 덧붙여 다시 진단]이 보인다. 없으면 `null`. */
   rediagnosisFailure: DiagnosisFailureSnapshot | null;
   /** 완료한 시각. 완료가 아니면 `null`. */
   completedAt: number | null;

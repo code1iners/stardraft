@@ -16,7 +16,7 @@ interface InlineConfirmProps {
 
 /**
  * 되돌리기 어려운 동작을 하기 전에 같은 자리에서 한 번 더 묻는 줄. 모달을 겹치지 않으려고 창 안에 펼친다.
- * 프로젝트 등록 해제와 같은 모양으로, 잃는 것을 경고 글로 알리고 위험한 동작은 빨간 테두리 버튼으로 둔다.
+ * 프로젝트 모달의 [등록 해제] 확인을 본떠, 잃는 것을 경고 글로 알리고 위험한 동작은 빨간 테두리 버튼으로 둔다.
  * 실수로 Enter를 연달아 눌러도 바로 하지 않게, 펼칠 때 초점은 돌아가는 버튼에 준다.
  */
 export function InlineConfirm({ message, confirmLabel, cancelLabel, onConfirm, onCancel }: InlineConfirmProps) {

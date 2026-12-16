@@ -104,7 +104,7 @@ export function SecretPatternsField({ draftSettings }: DraftSettingsFieldProps) 
     setInput('');
     setConfirming(false);
   };
-  /** Enter를 치면 추가한다. */
+  /** Enter를 치면 [추가]와 같이 확인 줄을 연다. */
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') handleAdd();
   };

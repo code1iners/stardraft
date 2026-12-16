@@ -931,20 +931,13 @@ interface PostingFooterProps {
 function PostingFooter({ posting, onCancel }: PostingFooterProps) {
   /** 카운트다운의 남은 초. 게시 요청을 보냈으면 `null`. */
   const secondsLeft = useSecondsLeft(posting.phase === 'countdown' ? posting.endsAt : null);
-  /** 카운트다운의 [취소]. */
-  const cancelRef = useRef<HTMLButtonElement>(null);
-
-  // 누른 [게시]가 [취소]로 바뀌며 사라지면 초점이 맨 앞으로 떨어진다. 그때만 [취소]로 옮겨 키보드로도 5초 안에 취소할 수 있게 한다.
-  useEffect(function focusCancelWhenPostButtonVanished() {
-    if (document.activeElement === null || document.activeElement === document.body) cancelRef.current?.focus();
-  }, []);
 
   return (
     <footer className="review-foot">
       {secondsLeft !== null && <span className="small muted">{postingFooterText(secondsLeft)}</span>}
       <span className="spacer" />
       {posting.phase === 'countdown' ? (
-        <button ref={cancelRef} type="button" className="btn" onClick={onCancel}>
+        <button type="button" className="btn" onClick={onCancel}>
           취소
         </button>
       ) : (
@@ -1300,7 +1293,8 @@ export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, 
         </div>
       ))}
       {failures.map(({ key, bundle }) => (
-        <div key={key} className="toast">
+        // 게시 실패는 급한 오류라 안내 영역의 차분한 알림 대신 바로 읽히게 한다.
+        <div key={key} className="toast" role="alert">
           <span>{postFailedToastText(bundle)}</span>
           <ToastCloseButton onClick={() => onDismiss('failed', key)} />
         </div>
@@ -1344,12 +1338,22 @@ interface CountdownToastProps {
 function CountdownToast({ bundle, endsAt, onCancel }: CountdownToastProps) {
   /** 카운트다운의 남은 초. */
   const secondsLeft = useSecondsLeft(endsAt) ?? 0;
+  /** 화면 낭독기에 한 번 읽힐 안내. 처음 남은 초로 고정해, 초가 바뀔 때마다 다시 읽히지 않게 한다. */
+  const [announcement] = useState(() => `${countdownToastText(bundle, secondsLeft)}. [취소]를 누르면 게시하지 않습니다.`);
+  /** 카운트다운의 [취소]. */
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
-  // 남은 초가 매초 바뀌므로 안내 영역이 매초 읽지 않게 이 토스트만 끈다. 키보드 사용자는 [취소]로 옮겨진 초점으로 안다.
+  // [게시]를 누른 창은 다음 묶음으로 넘어가 [취소]가 이 토스트에만 남는다. 5초 안에 키보드로도 취소할 수 있게 뜨자마자 초점을 준다.
+  useEffect(function focusCancelOnCountdownStart() {
+    cancelRef.current?.focus();
+  }, []);
+
+  // 매초 바뀌는 글은 낭독에서 숨기고, 고정한 안내만 안내 영역이 읽게 한다.
   return (
-    <div className="toast" aria-live="off">
-      <span>{countdownToastText(bundle, secondsLeft)}</span>
-      <button type="button" className="btn link" onClick={onCancel}>
+    <div className="toast">
+      <span className="visually-hidden">{announcement}</span>
+      <span aria-hidden="true">{countdownToastText(bundle, secondsLeft)}</span>
+      <button ref={cancelRef} type="button" className="btn link" onClick={onCancel}>
         취소
       </button>
     </div>

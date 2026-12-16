@@ -1,4 +1,3 @@
-import type { KeyboardEvent } from 'react';
 import type { BundleSnapshot, RepoChoiceGroupSnapshot, RepoChoiceSnapshot, RepoPickerSnapshot } from '../../shared/ipc';
 import { LINKED_NOTE, linkButtonText, REPO_CHOICE_GROUP_LABELS } from './review-text';
 import { ModalDialog } from './ModalDialog';
@@ -31,10 +30,6 @@ export function RepoPickerModal({ picker, bundles }: RepoPickerModalProps) {
     void window.stardraft.send({ type: 'close-repo-picker' });
   };
 
-  /** Esc는 [닫기]와 같다. */
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') handleClose();
-  };
 
   /** 폴더 선택 창으로 후보에 없는 폴더를 더한다. */
   const handlePickFolders = () => {
@@ -52,7 +47,7 @@ export function RepoPickerModal({ picker, bundles }: RepoPickerModalProps) {
   };
 
   return (
-    <ModalDialog className="repo-picker" labelledBy="repo-picker-title" onKeyDown={handleKeyDown}>
+    <ModalDialog className="repo-picker" labelledBy="repo-picker-title" onClose={handleClose}>
       <h3 id="repo-picker-title">저장소 고르기</h3>
       <p className="muted small">고른 저장소를 읽어 초안을 만듭니다. 여러 개를 고를 수 있고, 위에 있는 저장소부터 읽습니다.</p>
       <div className="repo-choices">

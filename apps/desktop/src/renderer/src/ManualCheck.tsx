@@ -1,4 +1,3 @@
-import type { KeyboardEvent } from 'react';
 import { MANUAL_CHECK_TABS } from '../../shared/ipc';
 import type {
   ManualCheckLoadFailureSnapshot,
@@ -97,10 +96,6 @@ export function ManualCheckModal({ sheet }: ManualCheckModalProps) {
     void window.stardraft.send({ type: 'close-manual-check' });
   };
 
-  /** Esc는 [닫기]와 같다. */
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') handleClose();
-  };
 
   /** 목록을 처음부터 다시 불러온다. */
   const handleReload = () => {
@@ -121,7 +116,7 @@ export function ManualCheckModal({ sheet }: ManualCheckModalProps) {
   const object = TAB_OBJECTS[sheet.tab];
 
   return (
-    <ModalDialog className="manual-check" labelledBy="manual-check-title" onKeyDown={handleKeyDown}>
+    <ModalDialog className="manual-check" labelledBy="manual-check-title" onClose={handleClose}>
       <h3 id="manual-check-title">확인할 항목 고르기</h3>
       <div className="manual-check-tabs" role="tablist" aria-label="확인할 항목 종류">
         {MANUAL_CHECK_TABS.map((tab) => (

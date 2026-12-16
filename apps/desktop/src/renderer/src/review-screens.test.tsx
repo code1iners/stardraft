@@ -1109,6 +1109,13 @@ describe('게시', () => {
     }
   });
 
+  it('카운트다운 토스트는 매초 바뀌는 글을 낭독에서 숨기고, 처음 남은 초로 고정한 안내만 읽힌다', () => {
+    const html = renderToStaticMarkup(<ToastStack bundles={[countingDown()]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
+
+    expect(html).toContain('<span class="visually-hidden">5초 뒤 게시합니다: 보낸 사람, 다른 사람님 멘션. [취소]를 누르면 게시하지 않습니다.</span>');
+    expect(html).toContain('<span aria-hidden="true">5초 뒤 게시합니다: 보낸 사람, 다른 사람님 멘션</span>');
+  });
+
   it('펼친 창에서 게시 중 묶음과 게시됨 묶음은 같은 초안 묶음에 태그로 보이고, 게시됨 묶음은 되돌릴 수 없다', () => {
     /** 게시됨 묶음. */
     const posted: BundleSnapshot = { ...READY, id: 10, status: 'posted', group: 'processed', processedAt: Date.UTC(2026, 9, 20, 0, 5), draft: { ...READY.draft!, canEdit: false, canRegenerate: false, canPost: false } };
@@ -1178,6 +1185,12 @@ describe('게시 실패', () => {
     const text = textOf(<ToastStack bundles={[POST_FAILED]} ignoreToast={null} failedToasts={[{ key: 1, bundleId: 11 }]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
 
     expect(text).toContain('게시하지 못했습니다: 보낸 사람, 다른 사람님 멘션');
+  });
+
+  it('게시 실패 토스트는 급한 오류라 role="alert"로 바로 읽힌다', () => {
+    const html = renderToStaticMarkup(<ToastStack bundles={[POST_FAILED]} ignoreToast={null} failedToasts={[{ key: 1, bundleId: 11 }]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
+
+    expect(html).toMatch(/<div class="toast" role="alert"><span>게시하지 못했습니다/);
   });
 });
 
@@ -1508,11 +1521,10 @@ describe('최근 멘션 확인', () => {
         return [...(match(props) ? [props] : []), ...find(props.children, match)];
       };
 
-      /** Esc를 처리하는 대화상자. */
+      /** Esc를 받으면 `onClose`를 부르는 모달 틀. */
       const [dialog] = find(element, (props) => props.labelledBy === 'manual-check-title');
-      (dialog!.onKeyDown as (event: { key: string }) => void)({ key: 'a' });
       expect(send).not.toHaveBeenCalled();
-      (dialog!.onKeyDown as (event: { key: string }) => void)({ key: 'Escape' });
+      (dialog!.onClose as () => void)();
       expect(send).toHaveBeenLastCalledWith({ type: 'close-manual-check' });
     } finally {
       vi.unstubAllGlobals();

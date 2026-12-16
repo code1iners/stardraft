@@ -1,4 +1,3 @@
-import type { KeyboardEvent } from 'react';
 import type { EditorSnapshot } from '../../shared/ipc';
 import { ModalDialog } from './ModalDialog';
 
@@ -18,13 +17,9 @@ export function EditorPickerModal({ picker }: EditorPickerModalProps) {
     void window.stardraft.send({ type: 'close-editor-picker' });
   };
 
-  /** Esc는 [닫기]와 같다. */
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') handleClose();
-  };
 
   return (
-    <ModalDialog className="editor-picker" labelledBy="editor-picker-title" onKeyDown={handleKeyDown}>
+    <ModalDialog className="editor-picker" labelledBy="editor-picker-title" onClose={handleClose}>
       <h3 id="editor-picker-title">근거를 열 에디터 고르기</h3>
       <p className="muted small">고른 에디터로 근거의 그 줄을 엽니다. 다음부터는 바로 열고, 설정 "일반"에서 바꿀 수 있습니다.</p>
       <div className="editor-choices">

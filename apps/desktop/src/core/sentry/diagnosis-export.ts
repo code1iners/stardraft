@@ -1,7 +1,5 @@
 import { copyFile, lstat, mkdir, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AGENT_INFO } from '../../shared/agent-info';
-import { mcpServerFacts } from '../../shared/mcp-servers-text';
 import type { DiagnosisReport, DiagnosisReproduction, ReproductionImpossibleReason, SentryDiagnosis } from './sentry-diagnosis';
 
 /** 내보낸 보고서 하나. */
@@ -113,13 +111,6 @@ function dateOf(at: number): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-/** 시각(`YYYY-MM-DD HH:mm`). PC의 시간대로 센다. */
-function dateTimeOf(at: number): string {
-  /** 시각. */
-  const date = new Date(at);
-  return `${dateOf(at)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}
-
 /** 파일 이름에 쓸 수 없는 글자를 `-`로 바꾸고 공백은 `-`로 잇는다. 앞뒤의 `.`과 `-`는 떼고 길이를 줄인다. 남는 것이 없으면 빈 문자열이다. */
 function namePart(text: string): string {
   return (
@@ -180,13 +171,25 @@ function bullets(items: readonly string[]): string {
   return items.length === 0 ? '없습니다.' : items.map((item) => `- ${item.replace(/\r?\n/g, '\n  ')}`).join('\n');
 }
 
-/** 근거 한 줄. `번호. 설명 — `저장소 경로/파일:줄``이고 위치를 찾지 못한 근거에는 그 사실을 적는다. */
-function evidenceLine(evidence: DiagnosisReport['evidence'][number]): string {
+/**
+ * 근거 한 줄. `[근거 n] 설명 — `저장소 안 경로:줄``이고 위치를 찾지 못한 근거에는 그 사실을 적는다.
+ * 받은 에이전트는 `repository`(진단이 읽은 저장소) 안에서 일하므로, 다른 저장소의 근거에만 저장소 경로를 앞에 붙인다.
+ */
+function evidenceLine(evidence: DiagnosisReport['evidence'][number], repository: string): string {
   /** 줄 범위. */
   const lines = evidence.startLine === evidence.endLine ? `${evidence.startLine}` : `${evidence.startLine}-${evidence.endLine}`;
-  /** 저장소 폴더 이름. */
-  const repository = evidence.repository.split(/[\\/]/).filter(Boolean).at(-1) ?? evidence.repository;
-  return `[근거 ${evidence.id}] ${oneLine(evidence.explanation)} — \`${repository}/${evidence.path}:${lines}\`${evidence.located ? '' : ' (위치를 찾을 수 없음)'}`;
+  /** 근거 파일의 경로. */
+  const path = evidence.repository === repository ? evidence.path : `${evidence.repository}/${evidence.path}`;
+  return `[근거 ${evidence.id}] ${oneLine(evidence.explanation)} — \`${path}:${lines}\`${evidence.located ? '' : ' (위치를 찾을 수 없음)'}`;
+}
+
+/** 코드 블록. 글 안에 백틱 묶음이 있으면 울타리를 그보다 길게 해, Sentry에서 온 글이 블록을 닫고 본문처럼 읽히지 않게 한다. */
+function codeBlock(text: string): string {
+  /** 글 안에서 가장 긴 백틱 묶음의 길이. */
+  const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map(([run]) => run.length));
+  /** 울타리. */
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return `${fence}\n${text}\n${fence}`;
 }
 
 /** 표 형태의 정보 목록(`- 이름: 값`). 값이 없는 항목은 줄째 뺀다. */
@@ -195,7 +198,7 @@ function facts(entries: readonly (readonly [string, string | null])[]): string {
 }
 
 /**
- * 오류 이슈 정보의 앞선 진단 줄. 검토 대기 중인 앞선 보고서가 있었으면 그 사실을, 완료한 뒤의 재발이면 "앞서 진단함(완료한 날짜)"과
+ * 오류 정보의 앞선 진단 줄. 검토 대기 중인 앞선 보고서가 있었으면 그 사실을, 완료한 뒤의 재발이면 "앞서 진단함(완료한 날짜)"과
  * 마지막으로 내보낸 파일 경로를 적는다(경로가 없으면 날짜만). 앞선 진단이 없으면 줄이 없다.
  */
 function priorDiagnosisFacts(prior: DiagnosisReport['priorDiagnosis']): (readonly [string, string | null])[] {
@@ -204,8 +207,42 @@ function priorDiagnosisFacts(prior: DiagnosisReport['priorDiagnosis']): (readonl
   return [['앞선 진단', `앞서 진단함(${dateOf(prior.completedAt)})`], ['앞서 내보낸 파일', prior.exportPath]];
 }
 
+/** 커밋 해시를 줄여 보일 글자 수. 전체 해시는 실행 정보에 있다. */
+const SHORT_HASH_LENGTH = 7;
+
+/** 머리말. 이 문서가 무엇이고 어느 커밋을 읽었는지, 원인이 아직 확인할 가설이라는 것을 받은 에이전트가 먼저 알게 한다. */
+function preamble({ issue, issueId }: SentryDiagnosis, { cause, reproduction, run }: DiagnosisReport, shortHash: string | null): string {
+  /** 진단 에이전트가 읽은 저장소와 커밋. */
+  const source = shortHash === null ? `\`${run.repository}\`를 읽고 썼다. 커밋은 알 수 없다.` : `\`${run.repository}\`의 커밋 \`${shortHash}\`를 읽고 썼다.`;
+  return [
+    `> Stardraft가 Sentry 오류 이슈 ${issue.shortId || issueId}를 진단한 보고서다. 진단 에이전트가 ${source}`,
+    `> 원인은 진단 에이전트의 가설이다(확신도 ${CONFIDENCE_TEXT[cause.confidence]}, 재현 ${reproductionResultText(reproduction)}). 사람은 이 보고서를 내보내기만 했다.`,
+  ].join('\n');
+}
+
 /**
- * 보고서를 마크다운으로 쓴다. 순서는 제목 → 요약 → 재현 → 원인과 확신도 → 개선 방향 → 근거 → 남은 의문 → 오류 이슈 정보 → 실행 정보다.
+ * 할 일 네 단계와 멈추는 조건. 완료 조건은 실행해 볼 수 있어야 하므로, 따라 할 재현 순서가 있으면 그 순서를, 없으면(실패·불가, 성공인데 순서가 빔)
+ * 받은 에이전트가 새로 만들 재현을 기준으로 삼는다. 커밋·PR 방식은 사용자의 프롬프트와 저장소 규칙이 정하므로 적지 않는다.
+ */
+function tasks({ result, steps }: DiagnosisReproduction, shortHash: string | null): string {
+  /** 따라 할 재현 순서가 있는지 여부. */
+  const replayable = result === 'success' && steps.length > 0;
+  /** 근거의 줄이 지금 코드와 어긋날 때의 안내. */
+  const relocate = shortHash === null ? '근거의 줄이 맞지 않으면 식별자로 위치를 다시 찾는다.' : `지금 코드가 커밋 \`${shortHash}\`와 다르면 근거의 식별자로 위치를 다시 찾는다.`;
+  return [
+    numbered([
+      `**원인 확인**: "근거"의 위치를 열어 "원인과 확신도"의 가설이 맞는지 판단한다. ${relocate}`,
+      `**재현**: ${replayable ? '"재현"의 순서대로 오류를 낸다.' : '오류를 다시 내는 테스트나 순서를 만든다. "재현"의 시도한 것을 참고한다.'}`,
+      '**고치기**: "개선 방향"을 따른다.',
+      `**완료 조건**: ${replayable ? '"재현"의 순서를 다시 돌려 오류가 나지 않는다.' : '2에서 만든 재현이 고친 뒤 오류를 내지 않는다.'}`,
+    ]),
+    '재현을 만들 수 없을 때, 원인 가설이 틀렸다고 판단했을 때, "남은 의문" 가운데 고치는 방법을 바꾸는 결정이 있을 때는 알아낸 것을 정리해 사람에게 넘기고 멈춘다.',
+  ].join('\n\n');
+}
+
+/**
+ * 보고서를 코딩 에이전트에게 넘길 작업 지시서로 쓴다. 순서는 제목 → 머리말 → 할 일 → 원인과 확신도 → 근거 → 재현 → 개선 방향 → 남은 의문 → 오류 정보 → 실행 정보다.
+ * 진단 에이전트가 쓴 본문은 고치지 않고 싣고, 화면용 요약과 고치는 데 쓰이지 않는 정보는 뺀다.
  * "시도한 것"은 재현이 실패·불가일 때만 재현 칸에 넣고, 성공이면 최소화한 재현 순서를 넣는다.
  * 첨부가 있으면 재현 칸 끝에 `<보고서 이름>/<파일>` 상대 링크로 걸고, 옮기지 않은 첨부가 있으면 "첨부 n개 생략"을 적는다.
  */
@@ -221,14 +258,15 @@ export function reportMarkdown(diagnosis: SentryDiagnosis, report: DiagnosisRepo
   const steps = reproduction.result === 'success' ? numbered(reproduction.steps) : reproduction.steps.length > 0 ? `**시도한 것**\n\n${bullets(reproduction.steps)}` : '';
   /** 첨부 링크들. */
   const attachments = attachmentNames.map((file) => `- ${isImage(file) ? '!' : ''}[${file}](${linkTarget(name, file)})`);
-  /** 오류 이슈의 수. */
-  const counts = [issue.count === null ? null : `${issue.count}회`, issue.userCount === null ? null : `사용자 ${issue.userCount}명`].filter((part) => part !== null);
-  /** 에이전트와 CLI 버전. */
-  const agent = [AGENT_INFO[run.agent].name, run.cliVersion].filter((part) => part !== null).join(' ');
+  /** 진단을 시작할 때의 HEAD를 줄인 해시. 모르면 `null`. */
+  const shortHash = run.headCommit?.slice(0, SHORT_HASH_LENGTH) ?? null;
   /** 보고서의 칸들. */
   const sections = [
     `# ${oneLine(issue.title || issue.shortId)}`,
-    `## 요약\n\n${report.summary}`,
+    preamble(diagnosis, report, shortHash),
+    `## 할 일\n\n${tasks(reproduction, shortHash)}`,
+    `## 원인과 확신도\n\n확신도: ${CONFIDENCE_TEXT[report.cause.confidence]}\n\n${report.cause.text}`,
+    `## 근거 (${shortHash === null ? '커밋 모름' : `커밋 ${shortHash} 기준`})\n\n${bullets(report.evidence.map((evidence) => evidenceLine(evidence, run.repository)))}`,
     [
       '## 재현',
       reproductionLines.join('\n'),
@@ -238,36 +276,27 @@ export function reportMarkdown(diagnosis: SentryDiagnosis, report: DiagnosisRepo
     ]
       .filter((part) => part !== '')
       .join('\n\n'),
-    `## 원인과 확신도\n\n확신도: ${CONFIDENCE_TEXT[report.cause.confidence]}\n\n${report.cause.text}`,
     `## 개선 방향\n\n${bullets(report.improvements)}`,
-    `## 근거\n\n${report.evidence.length === 0 ? '없습니다.' : bullets(report.evidence.map(evidenceLine))}`,
     `## 남은 의문\n\n${bullets(report.openQuestions)}`,
-    `## 오류 이슈 정보\n\n${facts([
-      ['Sentry', issue.permalink],
-      ['짧은 ID', issue.shortId || null],
-      ['조직 / 프로젝트', `${issue.organizationName} / ${issue.projectName}`],
-      ['환경', issue.environment ?? '모든 환경'],
-      ['레벨', issue.level || null],
-      ['신규·재발', `${diagnosis.origin === 'new' ? '신규' : '재발'} · 감지 ${dateTimeOf(diagnosis.detectedAt)}`],
-      ['첫 발생', dateTimeOf(issue.firstSeen)],
-      ['최근 발생', issue.lastSeen === null ? null : dateTimeOf(issue.lastSeen)],
-      ['발생 수', counts.length > 0 ? counts.join(' · ') : null],
-      ['release(이벤트 · 최초 · 최근)', [event.release, event.firstRelease, event.lastRelease].map((value) => value ?? '없음').join(' · ')],
-      ['플랫폼', issue.platform],
-      ['난 자리', issue.culprit || null],
-      ['소스맵', SOURCE_MAP_TEXT[event.sourceMaps]],
-      ['없는 데이터', event.missingData.length === 0 ? '없음' : event.missingData.join(', ')],
-      ...priorDiagnosisFacts(report.priorDiagnosis),
-    ])}`,
+    [
+      '## 오류 정보',
+      facts([
+        ['Sentry', issue.permalink],
+        ['환경', issue.environment ?? '모든 환경'],
+        ['culprit', issue.culprit || null],
+        ['이벤트 ID', event.eventId],
+        ['release(이벤트 · 최초 · 최근)', [event.release, event.firstRelease, event.lastRelease].map((value) => value ?? '없음').join(' · ')],
+        ['소스맵', SOURCE_MAP_TEXT[event.sourceMaps]],
+        ['없는 데이터', event.missingData.length === 0 ? '없음' : event.missingData.join(', ')],
+        ...priorDiagnosisFacts(report.priorDiagnosis),
+      ]),
+      ...(event.stackHead.length === 0 ? [] : [`**스택 앞부분**\n\n${codeBlock(event.stackHead.join('\n'))}`]),
+    ].join('\n\n'),
     `## 실행 정보\n\n${facts([
       ['저장소', run.repository],
       ['HEAD', run.headCommit ?? '모름'],
       ['커밋하지 않은 변경', run.uncommittedChanges === null ? '모름' : run.uncommittedChanges ? '있음' : '없음'],
-      ['에이전트', agent],
       ['재현 허용', run.reproductionAllowed ? '허용' : '허용 안 함'],
-      ['걸린 시간', `${Math.round(run.durationMs / 1000)}초`],
-      ['생성 시각', dateTimeOf(run.createdAt)],
-      ...mcpServerFacts(run.mcpServers),
     ])}`,
   ];
   return `${sections.join('\n\n')}\n`;

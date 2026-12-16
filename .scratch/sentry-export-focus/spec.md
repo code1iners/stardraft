@@ -1,6 +1,6 @@
 # 내보내기 후 파일 포커스: 내보낸 파일을 파일 관리자에서 선택해 보여 주고, 다시 내보내면 기존 파일을 보여 주기
 
-Status: ready-for-agent
+Status: resolved
 작성일: 2026-12-16
 
 ## Problem Statement

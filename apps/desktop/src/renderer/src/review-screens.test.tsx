@@ -1,14 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppSnapshot, BundleSnapshot, DiagnosisSnapshot, ManualCheckRowSnapshot, ManualCheckSnapshot, PostStopSnapshot, ReviewSnapshot } from '../../shared/ipc';
+import type { AppEvent, AppSnapshot, BundleSnapshot, DiagnosisSnapshot, ManualCheckRowSnapshot, ManualCheckSnapshot, PostStopSnapshot, ReviewSnapshot } from '../../shared/ipc';
 import { BundleSections, DiscardEditConfirm, DirectiveForm, RequirementEditor, ThreadList, ToastStack } from './BundleDetail';
-import { DiagnosisFooter, DiagnosisHead, DiagnosisTabPanel, EvidenceItems, ReadyFooterView, RediagnosisForm, RediagnosisNotice } from './DiagnosisDetail';
+import { DiagnosisFooter, DiagnosisHead, DiagnosisTabPanel, EvidenceItems, ExportedPath, ReadyFooterView, RediagnosisForm, RediagnosisNotice } from './DiagnosisDetail';
 import { DraftsSection } from './DraftsSection';
 import { ManualCheckModal } from './ManualCheck';
 import { PopoverContent, queueKeyTarget } from './PopoverView';
 import { PopoverMenu, menuKeyAction } from './PopoverMenu';
 import { ReviewContent } from './ReviewView';
-import { nextBundleAfter, resolveSelection } from './useReview';
+import { exportToastOf, nextBundleAfter, resolveSelection } from './useReview';
 import { UNSUPPORTED_REPRODUCTION } from './reproduction-fixtures';
 
 /** 창마다 처음 영역 펼침 상태. */
@@ -2559,14 +2559,98 @@ describe('펼친 창: 진단', () => {
     expect(text).toContain('마지막으로 내보낸 파일 내보낸 적 없음');
   });
 
-  it('내보내기 토스트는 "내보냈습니다: 파일 이름"과 [폴더 열기]를 보이고, 실패하면 폴더 열기 없이 알린다', () => {
-    /** 토스트 자리에 그린 글. */
-    const toastText = (exportToasts: { key: number; fileName: string | null }[]) =>
-      textOf(<ToastStack bundles={[]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={exportToasts} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
+  it('완료함의 기록에서 내보낸 파일 경로는 누를 수 있는 글자 버튼이다', () => {
+    /** 완료한 진단의 상세 몸통이 그린 HTML. */
+    const markup = renderToStaticMarkup(
+      <ReviewContent
+        snapshot={withDiagnoses([diagnosis(3, { status: 'completed', repoWait: null, completedAt: DETECTED_AT, lastExportedPath: '/가짜/보고서/가짜-WEB-3.md' })])}
+        initialDiagnosisId={3}
+      />,
+    );
 
-    expect(toastText([{ key: 1, fileName: '2026-11-26-가짜-WEB-1.md' }])).toContain('내보냈습니다: 2026-11-26-가짜-WEB-1.md 폴더 열기');
-    expect(toastText([{ key: 2, fileName: null }])).toContain('내보내지 못했습니다');
-    expect(toastText([{ key: 2, fileName: null }])).not.toContain('폴더 열기');
+    expect(markup).toMatch(/<button[^>]*type="button"[^>]*>\/가짜\/보고서\/가짜-WEB-3\.md<\/button>/);
+  });
+
+  it('내보낸 적 없이 완료한 진단의 기록에는 "내보낸 적 없음"만 있고 누를 수 없다', () => {
+    /** 완료한 진단의 상세 몸통이 그린 HTML. */
+    const markup = renderToStaticMarkup(<ReviewContent snapshot={withDiagnoses([diagnosis(3, { status: 'completed', repoWait: null, completedAt: DETECTED_AT })])} initialDiagnosisId={3} />);
+
+    expect(markup).toContain('내보낸 적 없음');
+    expect(markup).not.toMatch(/<button[^>]*>[^<]*내보낸 적 없음/);
+  });
+
+  it('완료함 기록의 경로를 누르면 그 진단 ID만 담은 파일 열기 명령이 나간다', () => {
+    /** 보낸 명령을 받는 가짜. */
+    const send = vi.fn();
+    vi.stubGlobal('window', { stardraft: { send } });
+    try {
+      /** 훅을 쓰지 않아 함수로 직접 부른 경로 요소. */
+      const element = ExportedPath({ diagnosisId: 3, path: '/가짜/보고서/가짜-WEB-3.md' }) as { props: { onClick: () => void } };
+
+      element.props.onClick();
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({ type: 'open-diagnosis-export', diagnosisId: 3 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  describe('내보내기 토스트', () => {
+    /** main의 내보내기 알림을 받은 토스트 자리에 그린 글. */
+    const toastText = (event: AppEvent) =>
+      textOf(<ToastStack bundles={[]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={[{ ...exportToastOf(event)!, key: 1 }]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
+
+    it('새로 내보내면 "내보냈습니다: 파일 이름"과 [파일 위치 보기]를 보이고 [폴더 열기]는 없다', () => {
+      const text = toastText({ type: 'diagnosis-exported', diagnosisId: 1, fileName: '2026-11-26-가짜-WEB-1.md', existing: false });
+
+      expect(text).toContain('내보냈습니다: 2026-11-26-가짜-WEB-1.md 파일 위치 보기');
+      expect(text).not.toContain('이미');
+      expect(text).not.toContain('폴더 열기');
+    });
+
+    it('기존 파일을 보여 줬으면 "이미 내보냈습니다: 파일 이름"만 보이고 단추는 없다', () => {
+      const text = toastText({ type: 'diagnosis-exported', diagnosisId: 1, fileName: '2026-11-26-가짜-WEB-1.md', existing: true });
+
+      expect(text).toContain('이미 내보냈습니다: 2026-11-26-가짜-WEB-1.md');
+      expect(text).not.toContain('파일 위치 보기');
+      expect(text).not.toContain('폴더 열기');
+    });
+
+    it('내보내지 못하면 단추 없이 실패를 알린다', () => {
+      const text = toastText({ type: 'diagnosis-export-failed', diagnosisId: 1 });
+
+      expect(text).toContain('내보내지 못했습니다');
+      expect(text).not.toContain('파일 위치 보기');
+      expect(text).not.toContain('폴더 열기');
+    });
+  });
+
+  it('토스트의 [파일 위치 보기]는 그 진단 ID만 담은 파일 열기 명령을 보낸다', () => {
+    /** main으로 보낸 명령. */
+    const send = vi.fn();
+    vi.stubGlobal('window', { stardraft: { send } });
+    try {
+      /** 토스트 묶음이 그린 요소. 훅을 쓰지 않아 함수로 직접 부른다. */
+      const element = ToastStack({ bundles: [], ignoreToast: null, failedToasts: [], stoppedToasts: [], exportToasts: [{ key: 1, diagnosisId: 7, fileName: '가짜.md', existing: false }], onRestore: () => {}, onCancelPost: () => {}, onStoppedAction: () => {}, onDismiss: () => {} });
+      /** 요소 트리에서 조건에 맞는 요소를 모두 찾는다. */
+      const find = (node: unknown, match: (props: Record<string, unknown>) => boolean): Record<string, unknown>[] => {
+        if (Array.isArray(node)) return node.flatMap((child) => find(child, match));
+        if (typeof node !== 'object' || node === null || !('props' in node)) return [];
+        /** 요소의 속성. */
+        const props = (node as { props: Record<string, unknown> }).props;
+        return [...(match(props) ? [props] : []), ...find(props.children, match)];
+      };
+
+      /** [파일 위치 보기] 단추. */
+      const [button] = find(element, (props) => props.children === '파일 위치 보기');
+      (button!.onClick as () => void)();
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({ type: 'open-diagnosis-export', diagnosisId: 7 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('목록 줄의 둘째 줄은 보고서 요약이고, 보고서가 있으면 재현 태그가 상태 태그 앞에 붙는다', () => {

@@ -530,6 +530,9 @@ async function runCommand(services: IpcServices, command: AppCommand): Promise<v
     case 'open-report-folder':
       await openReportFolder(services);
       return;
+    case 'open-diagnosis-export':
+      await services.diagnosisExports.openLastExport(command.diagnosisId);
+      return;
     case 'open-diagnosis-in-sentry':
       await openDiagnosisInSentry(services, command.diagnosisId);
       return;
@@ -734,9 +737,9 @@ async function openDiagnosisEvidenceInEditor(
 /** 진단 보고서를 내보내고 결과를 창에 알린다. 내보낼 수 없는 진단(이미 완료함 등)이면 아무것도 알리지 않고, 파일을 만들지 못하면 실패를 알린다. */
 async function exportDiagnosis({ diagnosisExports, windows, logger }: IpcServices, diagnosisId: number): Promise<void> {
   try {
-    /** 만든 파일. 내보낼 수 없는 진단이면 `null`. */
+    /** 새로 만들었거나 이미 있던 파일. 내보낼 수 없는 진단이면 `null`. */
     const exported = await diagnosisExports.export(diagnosisId);
-    if (exported) windows.broadcast({ type: 'diagnosis-exported', diagnosisId, fileName: exported.fileName });
+    if (exported) windows.broadcast({ type: 'diagnosis-exported', diagnosisId, fileName: exported.fileName, existing: exported.existing });
   } catch (error) {
     logger.warn('diagnosis-exports.failed', { diagnosisId, ...errorFields(error) });
     windows.broadcast({ type: 'diagnosis-export-failed', diagnosisId });

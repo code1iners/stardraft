@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1013,7 +1013,8 @@ describe('Sentry 어댑터: 재현하는 진단', () => {
 
     /** 실행기가 받은 요청. */
     const request = env.executor.requests[0]!;
-    expect(request.reproduction?.copyRoot.startsWith(env.copiesRoot.replace(/^\/var\//, '/private/var/'))).toBe(true);
+    // macOS의 임시 폴더(`/var`, `/tmp`)는 심볼릭 링크라 실제 경로로 바꿔 비교한다.
+    expect(request.reproduction?.copyRoot.startsWith(realpathSync(env.copiesRoot))).toBe(true);
     expect(request.readRoots).toEqual([request.reproduction!.copyRoot]);
     expect(request.instructions).toContain('피드백 루프');
     expect(request.instructions).not.toContain(EXTRA_INSTRUCTIONS);

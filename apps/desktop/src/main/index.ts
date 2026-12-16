@@ -1,5 +1,5 @@
 import { AssignmentDetection } from '../core/detection/assignment-detection';
-import { app, dialog, Menu, net, powerMonitor, safeStorage, type WebContents } from 'electron';
+import { app, dialog, Menu, net, powerMonitor, safeStorage, shell, type WebContents } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { readFile, stat } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
@@ -232,6 +232,8 @@ function start(): void {
       folder: reportFolder,
       attachments: { dirOf: (id) => attachmentFolders.dirOf(id), list: (id) => attachmentFolders.list(id) },
       clock: systemClock,
+      // 파일 관리자(Finder, 탐색기)가 앞으로 나오고 그 파일이 선택된다.
+      reveal: (path) => shell.showItemInFolder(path),
       logger,
     });
     // 완료했거나 목록에서 사라진 진단의 첨부 폴더가 지우다 만 채 남았을 수 있어 표에 없는 폴더를 치운다. 실패해도 앱을 막지 않는다.

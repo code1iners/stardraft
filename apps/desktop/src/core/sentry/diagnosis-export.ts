@@ -4,7 +4,7 @@ import type { DiagnosisReport, DiagnosisReproduction, ReproductionImpossibleReas
 
 /** 내보낸 보고서 하나. */
 export interface ExportedDiagnosisReport {
-  /** 만든 마크다운 파일의 절대 경로. */
+  /** 내보낸 마크다운 파일의 절대 경로. */
   path: string;
   /** 파일 이름(확장자 포함). 토스트에 보인다. */
   fileName: string;

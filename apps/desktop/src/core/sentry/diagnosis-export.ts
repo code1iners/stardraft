@@ -214,8 +214,10 @@ const SHORT_HASH_LENGTH = 7;
 function preamble({ issue, issueId }: SentryDiagnosis, { cause, reproduction, run }: DiagnosisReport, shortHash: string | null): string {
   /** 진단 에이전트가 읽은 저장소와 커밋. */
   const source = shortHash === null ? `\`${run.repository}\`를 읽고 썼다. 커밋은 알 수 없다.` : `\`${run.repository}\`의 커밋 \`${shortHash}\`를 읽고 썼다.`;
+  /** 커밋하지 않은 변경이 있었다는 사실. 진단 에이전트는 작업 트리를 읽으므로 근거가 커밋의 코드와 다를 수 있다. */
+  const uncommitted = run.uncommittedChanges === true ? ' 진단 당시 커밋하지 않은 변경이 있었다.' : '';
   return [
-    `> Stardraft가 Sentry 오류 이슈 ${issue.shortId || issueId}를 진단한 보고서다. 진단 에이전트가 ${source}`,
+    `> Stardraft가 Sentry 오류 이슈 ${issue.shortId || issueId}를 진단한 보고서다. 진단 에이전트가 ${source}${uncommitted}`,
     `> 원인은 진단 에이전트의 가설이다(확신도 ${CONFIDENCE_TEXT[cause.confidence]}, 재현 ${reproductionResultText(reproduction)}). 사람은 이 보고서를 내보내기만 했다.`,
   ].join('\n');
 }
@@ -223,16 +225,19 @@ function preamble({ issue, issueId }: SentryDiagnosis, { cause, reproduction, ru
 /**
  * 할 일 네 단계와 멈추는 조건. 완료 조건은 실행해 볼 수 있어야 하므로, 따라 할 재현 순서가 있으면 그 순서를, 없으면(실패·불가, 성공인데 순서가 빔)
  * 받은 에이전트가 새로 만들 재현을 기준으로 삼는다. 커밋·PR 방식은 사용자의 프롬프트와 저장소 규칙이 정하므로 적지 않는다.
+ * `evidenceCommit`은 근거의 줄이 그대로 맞는 커밋의 짧은 해시이고, 그런 커밋을 알 수 없으면 `null`이다.
  */
-function tasks({ result, steps }: DiagnosisReproduction, shortHash: string | null): string {
+function tasks({ result, steps }: DiagnosisReproduction, evidenceCommit: string | null): string {
   /** 따라 할 재현 순서가 있는지 여부. */
   const replayable = result === 'success' && steps.length > 0;
+  /** 재현을 새로 만들 때의 안내. 재현 칸에 "시도한 것"이 있을 때만 그것을 가리킨다. */
+  const reproduce = `오류를 다시 내는 테스트나 순서를 만든다.${steps.length > 0 ? ' "재현"의 시도한 것을 참고한다.' : ''}`;
   /** 근거의 줄이 지금 코드와 어긋날 때의 안내. */
-  const relocate = shortHash === null ? '근거의 줄이 맞지 않으면 식별자로 위치를 다시 찾는다.' : `지금 코드가 커밋 \`${shortHash}\`와 다르면 근거의 식별자로 위치를 다시 찾는다.`;
+  const relocate = evidenceCommit === null ? '근거의 줄이 맞지 않으면 식별자로 위치를 다시 찾는다.' : `지금 코드가 커밋 \`${evidenceCommit}\`와 다르면 근거의 식별자로 위치를 다시 찾는다.`;
   return [
     numbered([
       `**원인 확인**: "근거"의 위치를 열어 "원인과 확신도"의 가설이 맞는지 판단한다. ${relocate}`,
-      `**재현**: ${replayable ? '"재현"의 순서대로 오류를 낸다.' : '오류를 다시 내는 테스트나 순서를 만든다. "재현"의 시도한 것을 참고한다.'}`,
+      `**재현**: ${replayable ? '"재현"의 순서대로 오류를 낸다.' : reproduce}`,
       '**고치기**: "개선 방향"을 따른다.',
       `**완료 조건**: ${replayable ? '"재현"의 순서를 다시 돌려 오류가 나지 않는다.' : '2에서 만든 재현이 고친 뒤 오류를 내지 않는다.'}`,
     ]),
@@ -260,13 +265,17 @@ export function reportMarkdown(diagnosis: SentryDiagnosis, report: DiagnosisRepo
   const attachments = attachmentNames.map((file) => `- ${isImage(file) ? '!' : ''}[${file}](${linkTarget(name, file)})`);
   /** 진단을 시작할 때의 HEAD를 줄인 해시. 모르면 `null`. */
   const shortHash = run.headCommit?.slice(0, SHORT_HASH_LENGTH) ?? null;
+  /** 진단 당시 커밋하지 않은 변경이 있었는지 여부. 모르면 없었던 것과 같이 쓴다. */
+  const uncommitted = run.uncommittedChanges === true;
+  /** 근거 칸 제목에 적을 기준 커밋. */
+  const evidenceBasis = shortHash === null ? '커밋 모름' : `커밋 ${shortHash} 기준${uncommitted ? ', 커밋하지 않은 변경 포함' : ''}`;
   /** 보고서의 칸들. */
   const sections = [
     `# ${oneLine(issue.title || issue.shortId)}`,
     preamble(diagnosis, report, shortHash),
-    `## 할 일\n\n${tasks(reproduction, shortHash)}`,
+    `## 할 일\n\n${tasks(reproduction, uncommitted ? null : shortHash)}`,
     `## 원인과 확신도\n\n확신도: ${CONFIDENCE_TEXT[report.cause.confidence]}\n\n${report.cause.text}`,
-    `## 근거 (${shortHash === null ? '커밋 모름' : `커밋 ${shortHash} 기준`})\n\n${bullets(report.evidence.map((evidence) => evidenceLine(evidence, run.repository)))}`,
+    `## 근거 (${evidenceBasis})\n\n${bullets(report.evidence.map((evidence) => evidenceLine(evidence, run.repository)))}`,
     [
       '## 재현',
       reproductionLines.join('\n'),

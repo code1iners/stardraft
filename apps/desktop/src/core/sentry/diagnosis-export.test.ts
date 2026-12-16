@@ -273,10 +273,20 @@ describe('보고서 마크다운', () => {
     /** 할 일 칸. */
     const text = tasks(reportMarkdown(diagnosis(), report(reproduction), 'x', []));
 
-    expect(text).toContain('2. **재현**: 오류를 다시 내는 테스트나 순서를 만든다. "재현"의 시도한 것을 참고한다.\n');
+    expect(text).toContain('2. **재현**: 오류를 다시 내는 테스트나 순서를 만든다.');
     expect(text).toContain('4. **완료 조건**: 2에서 만든 재현이 고친 뒤 오류를 내지 않는다.\n');
     expect(text).not.toContain('순서대로 오류를 낸다');
     expect(text).toContain('재현을 만들 수 없을 때, 원인 가설이 틀렸다고 판단했을 때, "남은 의문" 가운데');
+  });
+
+  it.each([
+    ['실패이고 시도한 것이 있으면', { result: 'failure', impossibleReason: null, steps: ['결제 화면을 연다'] }, ' "재현"의 시도한 것을 참고한다.'],
+    ['불가이고 시도한 것이 있으면', { result: 'impossible', impossibleReason: 'no-tool', steps: ['결제 화면을 연다'] }, ' "재현"의 시도한 것을 참고한다.'],
+    ['실패이고 시도한 것이 없으면', { result: 'failure', impossibleReason: null, steps: [] }, ''],
+    ['불가이고 시도한 것이 없으면', { result: 'impossible', impossibleReason: 'not-allowed', steps: [] }, ''],
+    ['성공이지만 순서가 비었으면', { result: 'success', impossibleReason: null, steps: [] }, ''],
+  ] satisfies [string, Partial<DiagnosisReport['reproduction']>, string][])('재현이 %s 할 일 2번은 시도한 것이 있을 때만 그것을 참고하라고 한다', (_label, reproduction, guide) => {
+    expect(tasks(reportMarkdown(diagnosis(), report(reproduction), 'x', []))).toContain(`2. **재현**: 오류를 다시 내는 테스트나 순서를 만든다.${guide}\n3. **고치기**`);
   });
 
   it('HEAD를 모르면 할 일은 근거의 줄이 맞지 않을 때 식별자로 위치를 다시 찾으라고 한다', () => {
@@ -285,6 +295,36 @@ describe('보고서 마크다운', () => {
 
     expect(text).toContain('가설이 맞는지 판단한다. 근거의 줄이 맞지 않으면 식별자로 위치를 다시 찾는다.\n');
     expect(text).not.toContain('커밋');
+  });
+
+  it('진단 당시 커밋하지 않은 변경이 있었으면 머리말과 근거 칸 제목이 그 사실을 알리고, 할 일 1번은 줄이 맞지 않을 때 식별자로 찾으라고 한다', () => {
+    /** 커밋하지 않은 변경이 있던 보고서의 마크다운. */
+    const markdown = reportMarkdown(diagnosis(), withRun({ uncommittedChanges: true }), 'x', []);
+
+    expect(markdown).toContain('진단 에이전트가 `/fake/web`의 커밋 `aaaaaaa`를 읽고 썼다. 진단 당시 커밋하지 않은 변경이 있었다.\n> 원인은');
+    expect(headings(markdown)).toContain('근거 (커밋 aaaaaaa 기준, 커밋하지 않은 변경 포함)');
+    expect(tasks(markdown)).toContain('가설이 맞는지 판단한다. 근거의 줄이 맞지 않으면 식별자로 위치를 다시 찾는다.\n');
+    expect(tasks(markdown)).not.toContain('지금 코드가 커밋');
+  });
+
+  it.each([
+    ['없었으면', false],
+    ['있었는지 모르면', null],
+  ])('진단 당시 커밋하지 않은 변경이 %s 머리말, 할 일 1번, 근거 칸 제목은 커밋만 기준으로 든다', (_label, uncommittedChanges) => {
+    /** 마크다운. */
+    const markdown = reportMarkdown(diagnosis(), withRun({ uncommittedChanges }), 'x', []);
+
+    expect(markdown).toContain('진단 에이전트가 `/fake/web`의 커밋 `aaaaaaa`를 읽고 썼다.\n> 원인은');
+    expect(headings(markdown)).toContain('근거 (커밋 aaaaaaa 기준)');
+    expect(tasks(markdown)).toContain('가설이 맞는지 판단한다. 지금 코드가 커밋 `aaaaaaa`와 다르면 근거의 식별자로 위치를 다시 찾는다.\n');
+  });
+
+  it('HEAD를 모르는데 커밋하지 않은 변경이 있었으면 머리말은 둘 다 알리고, 근거 칸 제목은 커밋 모름이다', () => {
+    /** HEAD를 모르고 커밋하지 않은 변경이 있던 보고서의 마크다운. */
+    const markdown = reportMarkdown(diagnosis(), withRun({ headCommit: null, uncommittedChanges: true }), 'x', []);
+
+    expect(markdown).toContain('진단 에이전트가 `/fake/web`를 읽고 썼다. 커밋은 알 수 없다. 진단 당시 커밋하지 않은 변경이 있었다.\n> 원인은');
+    expect(headings(markdown)).toContain('근거 (커밋 모름)');
   });
 
   it('오류 정보에 앞선 진단이 적힌다: 검토 대기 중이었으면 그 사실을, 완료한 뒤의 재발이면 완료한 날짜와 내보낸 파일 경로를(없으면 날짜만)', () => {

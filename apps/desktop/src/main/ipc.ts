@@ -530,6 +530,9 @@ async function runCommand(services: IpcServices, command: AppCommand): Promise<v
     case 'open-report-folder':
       await openReportFolder(services);
       return;
+    case 'open-diagnosis-export':
+      await services.diagnosisExports.openLastExport(command.diagnosisId);
+      return;
     case 'open-diagnosis-in-sentry':
       await openDiagnosisInSentry(services, command.diagnosisId);
       return;

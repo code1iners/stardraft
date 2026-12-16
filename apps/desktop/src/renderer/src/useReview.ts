@@ -144,6 +144,8 @@ export interface StoppedToastState {
 export interface ExportToastState {
   /** 토스트를 가려내는 번호. */
   key: number;
+  /** 내보낸(또는 내보내지 못한) 진단 ID. [파일 위치 보기]가 이 진단의 파일을 연다. */
+  diagnosisId: number;
   /** 내보낸 파일 이름. 내보내지 못했으면 `null`. */
   fileName: string | null;
 }
@@ -276,8 +278,8 @@ function stoppedToastOf(event: AppEvent): Omit<StoppedToastState, 'key'> | null 
 
 /** main 알림에서 보고서 내보내기 토스트의 값을 꺼낸다. 내보내기 결과 알림이 아니면 `null`. */
 function exportToastOf(event: AppEvent): Omit<ExportToastState, 'key'> | null {
-  if (event.type === 'diagnosis-exported') return { fileName: event.fileName };
-  return event.type === 'diagnosis-export-failed' ? { fileName: null } : null;
+  if (event.type === 'diagnosis-exported') return { diagnosisId: event.diagnosisId, fileName: event.fileName };
+  return event.type === 'diagnosis-export-failed' ? { diagnosisId: event.diagnosisId, fileName: null } : null;
 }
 
 /**

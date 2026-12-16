@@ -1399,6 +1399,8 @@ export type AppCommand =
   | { type: 'pick-report-folder' }
   /** 보고서를 내보낼 폴더를 OS 파일 관리자로 연다. 아직 없으면 만들어서 연다. */
   | { type: 'open-report-folder' }
+  /** 진단을 마지막으로 내보낸 파일을 OS 파일 관리자에서 선택해 보인다. 경로는 main이 내보낸 기록에서 읽는다. 기록이 없거나 파일이 없으면 아무것도 하지 않는다. */
+  | { type: 'open-diagnosis-export'; diagnosisId: number }
   /** 진단의 오류 이슈를 Sentry에서 연다. 주소는 main이 정한다. */
   | { type: 'open-diagnosis-in-sentry'; diagnosisId: number }
   /** 진단 보고서의 근거 하나를 에디터에서 연다. `evidenceIndex`는 보고서 근거 목록의 위치다. */
@@ -1838,6 +1840,7 @@ export function parseAppCommand(value: unknown): AppCommand | null {
     case 'rediagnose':
     case 'complete-diagnosis':
     case 'export-diagnosis':
+    case 'open-diagnosis-export':
     case 'open-diagnosis-in-sentry':
       return isDiagnosisIdInput(candidate.diagnosisId) ? { type: candidate.type, diagnosisId: candidate.diagnosisId } : null;
     case 'open-diagnosis-evidence-in-editor':

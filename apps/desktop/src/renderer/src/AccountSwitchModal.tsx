@@ -1,5 +1,6 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useRef } from 'react';
 import type { FlowAccountProfile } from '../../shared/ipc';
+import { ModalDialog } from './ModalDialog';
 
 /** 계정 바꾸기 확인 창에 넘기는 값. */
 interface AccountSwitchModalProps {
@@ -26,10 +27,6 @@ export function AccountSwitchModal({ account, current, stored }: AccountSwitchMo
   /** 처음 초점을 줄 [취소] 버튼. 키를 잘못 붙여 넣었을 때 계정을 실수로 바꾸지 않게 한다. */
   const cancelRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(function focusCancelOnOpen() {
-    cancelRef.current?.focus();
-  }, []);
-
   /** 지금 계정의 기록을 보관하고 새 계정으로 바꾼다. */
   const handleConfirm = () => {
     void window.stardraft.send({ type: 'confirm-flow-account-switch' });
@@ -40,35 +37,21 @@ export function AccountSwitchModal({ account, current, stored }: AccountSwitchMo
     void window.stardraft.send({ type: 'cancel-flow-key-check' });
   };
 
-  /** Esc는 [취소]와 같다. */
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') handleCancel();
-  };
-
   return (
-    <div className="modal-backdrop">
-      <div
-        className="modal"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="account-switch-title"
-        aria-describedby="account-switch-body"
-        onKeyDown={handleKeyDown}
-      >
-        <h3 id="account-switch-title">
-          {account.name}({account.email}) 계정의 키입니다
-        </h3>
-        <p id="account-switch-body">{body}</p>
-        <p className="muted small">만들던 초안과 게시 대기는 멈춥니다.</p>
-        <div className="modal-actions">
-          <button ref={cancelRef} type="button" className="btn" onClick={handleCancel}>
-            취소
-          </button>
-          <button type="button" className="btn primary" onClick={handleConfirm}>
-            계정 바꾸기
-          </button>
-        </div>
+    <ModalDialog role="alertdialog" labelledBy="account-switch-title" describedBy="account-switch-body" onClose={handleCancel} initialFocusRef={cancelRef}>
+      <h3 id="account-switch-title">
+        {account.name}({account.email}) 계정의 키입니다
+      </h3>
+      <p id="account-switch-body">{body}</p>
+      <p className="muted small">만들던 초안과 게시 대기는 멈춥니다.</p>
+      <div className="modal-actions">
+        <button ref={cancelRef} type="button" className="btn" onClick={handleCancel}>
+          취소
+        </button>
+        <button type="button" className="btn primary" onClick={handleConfirm}>
+          계정 바꾸기
+        </button>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

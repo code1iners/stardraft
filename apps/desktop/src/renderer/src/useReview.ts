@@ -2,9 +2,6 @@ import { useEffect, useState } from 'react';
 import type { AppEvent, BundleSnapshot, PostStopSnapshot } from '../../shared/ipc';
 import { ignoredText, postStoppedAction } from './review-text';
 
-/** 토스트(무시, 게시 실패, 멈춘 게시)를 보이는 시간(밀리초). */
-const TOAST_MS = 5_000;
-
 /** 카운트다운의 남은 초를 다시 셀 간격(밀리초). 초가 바뀌는 때를 크게 놓치지 않을 만큼 짧다. */
 const COUNTDOWN_TICK_MS = 250;
 
@@ -159,6 +156,9 @@ export interface IgnoreToastState {
   text: string;
 }
 
+/** 닫을 수 있는 토스트의 종류. */
+export type ToastKind = 'ignore' | 'failed' | 'stopped' | 'export';
+
 /** 묶음에 하는 행동과 무시 토스트. */
 export interface BundleActions {
   /** 보이는 무시 토스트. 없으면 `null`. */
@@ -171,6 +171,8 @@ export interface BundleActions {
   exportToasts: ExportToastState[];
   /** 멈춘 게시 토스트의 [되돌리기]나 [보기]를 눌렀다. 토스트를 닫고 그 묶음을 되돌리거나 보인다. */
   followStopped: (toast: StoppedToastState) => void;
+  /** 토스트의 [닫기]를 눌렀다. 무시 토스트는 `key`를 쓰지 않는다. */
+  dismissToast: (kind: ToastKind, key: number) => void;
   /** 묶음을 무시하고 다음 묶음으로 넘어가며, 되돌릴 수 있는 토스트를 띄운다. */
   ignore: (bundle: BundleSnapshot) => void;
   /** 처리됨 묶음을 되돌리고 그 묶음을 보인다. */
@@ -193,11 +195,11 @@ export function useBundleActions({ select, leave }: Pick<BundleSelection, 'selec
   /** 무시 토스트. */
   const [toast, setToast] = useIgnoreToast();
   /** 게시 실패 토스트. */
-  const [failedToasts] = useEventToasts(failedToastOf);
+  const [failedToasts, dismissFailed] = useEventToasts(failedToastOf);
   /** 멈춘 게시 토스트. */
   const [stoppedToasts, dismissStopped] = useEventToasts(stoppedToastOf);
   /** 보고서 내보내기 토스트. */
-  const [exportToasts] = useEventToasts(exportToastOf);
+  const [exportToasts, dismissExport] = useEventToasts(exportToastOf);
   /** 처리됨 묶음을 되돌리고 그 묶음을 보인다. */
   const restore = (bundleId: number) => {
     setToast(null);
@@ -214,6 +216,12 @@ export function useBundleActions({ select, leave }: Pick<BundleSelection, 'selec
       dismissStopped(stopped.key);
       if (postStoppedAction(stopped.stop) === 'restore') restore(stopped.bundleId);
       else select(stopped.bundleId);
+    },
+    dismissToast: (kind, key) => {
+      if (kind === 'ignore') setToast(null);
+      else if (kind === 'failed') dismissFailed(key);
+      else if (kind === 'stopped') dismissStopped(key);
+      else dismissExport(key);
     },
     ignore: (bundle) => {
       leave(bundle.id);
@@ -273,7 +281,7 @@ function exportToastOf(event: AppEvent): Omit<ExportToastState, 'key'> | null {
 }
 
 /**
- * main 알림을 따르는 토스트(게시 실패, 멈춘 게시). `pick`이 값을 꺼낸 알림마다 하나씩 띄우고, 띄운 뒤 5초가 지나거나 닫으면 사라진다.
+ * main 알림을 따르는 토스트(게시 실패, 멈춘 게시). `pick`이 값을 꺼낸 알림마다 하나씩 띄우고, 오류를 알리거나 행동 버튼이 있으므로 저절로 사라지지 않고 [닫기]나 행동 버튼을 누르면 사라진다.
  * 묶음 상태가 아니라 알림을 따르므로 그 순간에 한 번만 뜨고, 창을 다시 열어도 다시 뜨지 않는다. `pick`은 모듈 수준의 함수여야 한다.
  */
 function useEventToasts<T extends object>(pick: (event: AppEvent) => T | null): [(T & { key: number })[], (key: number) => void] {
@@ -284,8 +292,6 @@ function useEventToasts<T extends object>(pick: (event: AppEvent) => T | null): 
     function showEventToasts() {
       /** 다음 토스트 번호. */
       let nextKey = 1;
-      /** 토스트마다 지우는 예약. */
-      const timers = new Set<ReturnType<typeof setTimeout>>();
       /** 알림 구독을 푼다. */
       const unsubscribe = window.stardraft.onEvent((event) => {
         /** 알림에서 꺼낸 값. */
@@ -294,17 +300,8 @@ function useEventToasts<T extends object>(pick: (event: AppEvent) => T | null): 
         /** 띄울 토스트. */
         const toast = { ...value, key: nextKey++ };
         setToasts((current) => [...current, toast]);
-        /** 토스트를 지우는 예약. */
-        const timer = setTimeout(() => {
-          timers.delete(timer);
-          setToasts((current) => current.filter((item) => item.key !== toast.key));
-        }, TOAST_MS);
-        timers.add(timer);
       });
-      return () => {
-        unsubscribe();
-        for (const timer of timers) clearTimeout(timer);
-      };
+      return unsubscribe;
     },
     [pick],
   );
@@ -312,20 +309,7 @@ function useEventToasts<T extends object>(pick: (event: AppEvent) => T | null): 
   return [toasts, (key) => setToasts((current) => current.filter((item) => item.key !== key))];
 }
 
-/** 무시 토스트. 띄운 뒤 5초가 지나면 저절로 사라진다. */
+/** 무시 토스트. [되돌리기]가 있으므로 저절로 사라지지 않고, [닫기]를 누르거나 다른 묶음을 무시해 바뀔 때까지 남는다. */
 function useIgnoreToast(): [IgnoreToastState | null, (toast: IgnoreToastState | null) => void] {
-  /** 보이는 토스트. */
-  const [toast, setToast] = useState<IgnoreToastState | null>(null);
-
-  useEffect(
-    function hideToastLater() {
-      if (!toast) return;
-      /** 토스트를 지우는 예약. */
-      const timer = setTimeout(() => setToast(null), TOAST_MS);
-      return () => clearTimeout(timer);
-    },
-    [toast],
-  );
-
-  return [toast, setToast];
+  return useState<IgnoreToastState | null>(null);
 }

@@ -5,7 +5,7 @@ import { HelpTip } from './HelpTip';
 /** 표 첫 줄 "초안 · 진단"의 설명. */
 const ALL_WORK_TIP = '연결한 모든 서비스의 초안과 진단을 합친 수입니다.';
 /** 표 둘째 줄 "재현하는 진단"의 설명. */
-const REPRODUCTION_TIP = '재현을 허용한 저장소의 진단입니다. 시뮬레이터와 포트를 함께 써서 한 번에 하나만 진행합니다.';
+const REPRODUCTION_TIP = '재현을 허용한 Sentry 프로젝트의 진단입니다. 시뮬레이터와 포트를 함께 써서 한 번에 하나만 진행합니다.';
 
 /** `병렬 작업` 탭에 넘기는 값. */
 interface ParallelWorkPanelProps {

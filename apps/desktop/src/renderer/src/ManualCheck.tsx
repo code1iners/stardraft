@@ -1,4 +1,3 @@
-import type { KeyboardEvent } from 'react';
 import { MANUAL_CHECK_TABS } from '../../shared/ipc';
 import type {
   ManualCheckLoadFailureSnapshot,
@@ -10,6 +9,7 @@ import type {
   ManualCheckWindowSnapshot,
 } from '../../shared/ipc';
 import { BUNDLE_STATUS_TAGS, formatTime } from './review-text';
+import { ModalDialog } from './ModalDialog';
 
 /** 탭마다 목록을 가리키는 말(목적격). */
 const TAB_OBJECTS: Record<ManualCheckTabSnapshot, string> = { mentions: '최근 멘션을', assignments: '담당 업무를' };
@@ -96,10 +96,6 @@ export function ManualCheckModal({ sheet }: ManualCheckModalProps) {
     void window.stardraft.send({ type: 'close-manual-check' });
   };
 
-  /** Esc는 [닫기]와 같다. */
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') handleClose();
-  };
 
   /** 목록을 처음부터 다시 불러온다. */
   const handleReload = () => {
@@ -120,50 +116,48 @@ export function ManualCheckModal({ sheet }: ManualCheckModalProps) {
   const object = TAB_OBJECTS[sheet.tab];
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal manual-check" role="dialog" aria-modal="true" aria-labelledby="manual-check-title" onKeyDown={handleKeyDown}>
-        <h3 id="manual-check-title">확인할 항목 고르기</h3>
-        <div className="manual-check-tabs" role="tablist" aria-label="확인할 항목 종류">
-          {MANUAL_CHECK_TABS.map((tab) => (
-            <button key={tab} type="button" role="tab" id={`manual-check-tab-${tab}`} aria-selected={tab === sheet.tab} className={tab === sheet.tab ? 'on' : undefined} onClick={() => handleTab(tab)}>
-              {TAB_LABELS[tab]}
-            </button>
-          ))}
-        </div>
-        <p className="muted small">{MANUAL_CHECK_NOTE}</p>
-        {sheet.tab === 'assignments' && <p className="muted small">{ASSIGNMENT_TAB_NOTE}</p>}
-        {sheet.status === 'loading' && <p className="muted">{object} 불러오는 중입니다.</p>}
-        {sheet.status === 'failed' && <p className="field-error">{loadFailureText(sheet.reason, object)}</p>}
-        {sheet.status === 'loaded' &&
-          (sheet.rows.length > 0 ? (
-            <ul className="manual-check-choices" role="tabpanel" aria-labelledby={`manual-check-tab-${sheet.tab}`}>
-              {sheet.rows.map((row) => (
-                <ManualCheckChoice key={row.alarmId} row={row} />
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">{sheet.tab === 'mentions' ? '확인할 수 있는 최근 멘션이 없습니다.' : '고를 수 있는 담당 업무가 없습니다.'}</p>
-          ))}
-        {sheet.status === 'loaded' && sheet.moreFailure && <p className="field-error">{loadFailureText(sheet.moreFailure, object)}</p>}
-        {sheet.status === 'loaded' && sheet.loadingMore && <p className="muted">더 불러오는 중입니다.</p>}
-        {sheet.status === 'loaded' && !sheet.hasMore && sheet.rows.length > 0 && <p className="muted small">더 이상 없음</p>}
-        <div className="modal-actions">
-          {sheet.status === 'loaded' && sheet.hasMore && (
-            <button type="button" className="btn" disabled={sheet.loadingMore} onClick={handleMore}>
-              더 보기
-            </button>
-          )}
-          {sheet.status !== 'loading' && (
-            <button type="button" className="btn" onClick={handleReload}>
-              다시 불러오기
-            </button>
-          )}
-          <button type="button" className="btn" onClick={handleClose}>
-            닫기
+    <ModalDialog className="manual-check" labelledBy="manual-check-title" onClose={handleClose}>
+      <h3 id="manual-check-title">확인할 항목 고르기</h3>
+      <div className="manual-check-tabs" role="tablist" aria-label="확인할 항목 종류">
+        {MANUAL_CHECK_TABS.map((tab) => (
+          <button key={tab} type="button" role="tab" id={`manual-check-tab-${tab}`} aria-selected={tab === sheet.tab} className={tab === sheet.tab ? 'on' : undefined} onClick={() => handleTab(tab)}>
+            {TAB_LABELS[tab]}
           </button>
-        </div>
+        ))}
       </div>
-    </div>
+      <p className="muted small">{MANUAL_CHECK_NOTE}</p>
+      {sheet.tab === 'assignments' && <p className="muted small">{ASSIGNMENT_TAB_NOTE}</p>}
+      {sheet.status === 'loading' && <p className="muted">{object} 불러오는 중입니다.</p>}
+      {sheet.status === 'failed' && <p className="field-error">{loadFailureText(sheet.reason, object)}</p>}
+      {sheet.status === 'loaded' &&
+        (sheet.rows.length > 0 ? (
+          <ul className="manual-check-choices" role="tabpanel" aria-labelledby={`manual-check-tab-${sheet.tab}`}>
+            {sheet.rows.map((row) => (
+              <ManualCheckChoice key={row.alarmId} row={row} />
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">{sheet.tab === 'mentions' ? '확인할 수 있는 최근 멘션이 없습니다.' : '고를 수 있는 담당 업무가 없습니다.'}</p>
+        ))}
+      {sheet.status === 'loaded' && sheet.moreFailure && <p className="field-error">{loadFailureText(sheet.moreFailure, object)}</p>}
+      {sheet.status === 'loaded' && sheet.loadingMore && <p className="muted">더 불러오는 중입니다.</p>}
+      {sheet.status === 'loaded' && !sheet.hasMore && sheet.rows.length > 0 && <p className="muted small">더 이상 없음</p>}
+      <div className="modal-actions">
+        {sheet.status === 'loaded' && sheet.hasMore && (
+          <button type="button" className="btn" disabled={sheet.loadingMore} onClick={handleMore}>
+            더 보기
+          </button>
+        )}
+        {sheet.status !== 'loading' && (
+          <button type="button" className="btn" onClick={handleReload}>
+            다시 불러오기
+          </button>
+        )}
+        <button type="button" className="btn" onClick={handleClose}>
+          닫기
+        </button>
+      </div>
+    </ModalDialog>
   );
 }
 

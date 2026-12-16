@@ -45,7 +45,7 @@ interface DiagnosisProps {
 }
 
 /**
- * 바닥 줄의 지시 입력을 어느 진단에 열었는지. 보고서 위 알림 줄의 [다시 걸기]와 바닥 줄의 [다시 진단 ▾]가 같은 입력을 열기 때문에
+ * 바닥 줄의 지시 입력을 어느 진단에 열었는지. 보고서 위 알림 줄의 [지시를 덧붙여 다시 진단]과 바닥 줄의 [다시 진단 ▾]가 같은 입력을 열기 때문에
  * 몸통과 바닥 줄을 함께 그리는 화면이 이 상태를 들고 둘에 넘긴다. 진단 하나에만 열고, 다른 진단으로 넘어가면 닫힌 것으로 본다.
  */
 export interface DirectivePane {
@@ -167,7 +167,7 @@ export type DiagnosisWindowKind = 'compact' | 'expanded';
 interface DiagnosisBodyProps extends DiagnosisProps {
   /** 몸통이 놓이는 창. 없으면 펼친 창이다. */
   windowKind?: DiagnosisWindowKind;
-  /** 알림 줄의 [다시 걸기]가 열 지시 입력. 바닥 줄과 같은 것을 넘긴다. 없으면 [다시 걸기]를 보이지 않는다. */
+  /** 알림 줄의 [지시를 덧붙여 다시 진단]이 열 지시 입력. 바닥 줄과 같은 것을 넘긴다. 없으면 [지시를 덧붙여 다시 진단]을 보이지 않는다. */
   directivePane?: DirectivePane;
 }
 
@@ -175,7 +175,7 @@ interface DiagnosisBodyProps extends DiagnosisProps {
  * 진단 상세의 머리 아래 부분. 보고서가 있으면 펼친 창은 `보고서` · `근거 n` · `첨부 n` · `정보` 탭을 두고 작은 창은 접는 구역으로 보인다.
  * 보고서가 없으면 탭이 없고, 대기·진행 중은 `진행`, 진단 실패는 `오류` 상자, 완료함은 `기록`을 두고 그 아래에 `오류 정보`를 둔다.
  * 저장소 대기는 이유 상자를 두지 않고 노란 바닥 줄이 이유를 알린다.
- * 다시 진단하지 못하고 앞선 보고서로 돌아왔으면 보고서 위에 노란 알림 줄이 사유와 [다시 걸기]를 보인다.
+ * 다시 진단하지 못하고 앞선 보고서로 돌아왔으면 보고서 위에 노란 알림 줄이 사유와 [지시를 덧붙여 다시 진단]을 보인다.
  * 진단이 바뀌면 탭과 접힘 상태를 처음으로 되돌리려고 `key`를 진단 ID로 둔다.
  */
 export function DiagnosisBody({ diagnosis, windowKind = 'expanded', directivePane }: DiagnosisBodyProps) {
@@ -202,13 +202,13 @@ export function DiagnosisBody({ diagnosis, windowKind = 'expanded', directivePan
 
 /** 알림 줄에 넘기는 값. */
 interface RediagnosisNoticeProps extends DiagnosisProps {
-  /** [다시 걸기]가 열 지시 입력. 없으면 [다시 걸기]를 보이지 않는다. */
+  /** [지시를 덧붙여 다시 진단]이 열 지시 입력. 없으면 [지시를 덧붙여 다시 진단]을 보이지 않는다. */
   directivePane?: DirectivePane | undefined;
 }
 
 /**
  * 보고서 위 알림 줄. 다시 진단하지 못하고 앞선 보고서로 돌아온 검토 대기 진단에만 있다.
- * "다시 진단하지 못했습니다: 사유 앞선 보고서를 그대로 둡니다."와 [다시 걸기]다. [다시 걸기]는 쌓인 지시와 함께 지시 입력을 연다.
+ * "다시 진단하지 못했습니다: 사유 앞선 보고서를 그대로 둡니다."와 [지시를 덧붙여 다시 진단]이다. [지시를 덧붙여 다시 진단]은 쌓인 지시와 함께 지시 입력을 연다.
  */
 export function RediagnosisNotice({ diagnosis, directivePane }: RediagnosisNoticeProps) {
   if (diagnosis.status !== 'ready' || !diagnosis.rediagnosisFailure) return null;
@@ -217,7 +217,7 @@ export function RediagnosisNotice({ diagnosis, directivePane }: RediagnosisNotic
       <span>{rediagnosisFailureNotice(diagnosis.rediagnosisFailure)}</span>
       {directivePane && (
         <button type="button" className="btn sm" onClick={() => directivePane.open(diagnosis.id)}>
-          다시 걸기
+          지시를 덧붙여 다시 진단
         </button>
       )}
     </div>
@@ -739,7 +739,7 @@ function TextList({ items, ordered = false }: TextListProps) {
 interface DiagnosisFooterProps extends DiagnosisProps {
   /** 바닥 줄이 놓이는 창. 없으면 펼친 창이다. 노란 바닥 줄만 작은 창에서 글을 윗줄에, 버튼을 아랫줄에 둔다. */
   windowKind?: DiagnosisWindowKind;
-  /** 지시 입력을 열고 닫는 상태. 알림 줄의 [다시 걸기]와 같은 것을 넘긴다. 없으면 이 바닥 줄이 스스로 기억한다. */
+  /** 지시 입력을 열고 닫는 상태. 알림 줄의 [지시를 덧붙여 다시 진단]과 같은 것을 넘긴다. 없으면 이 바닥 줄이 스스로 기억한다. */
   directivePane?: DirectivePane;
 }
 

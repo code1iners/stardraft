@@ -11,12 +11,12 @@ const SETTINGS: DraftSettingsSnapshot = {
 };
 
 describe('설정 "초안"의 추가 지침', () => {
-  it('저장된 추가 지침을 여러 줄 입력 칸에 보이고, 칸을 벗어나면 저장해 다음 실행부터 쓴다고 안내한다', () => {
+  it('저장된 추가 지침을 여러 줄 입력 칸에 보이고, 칸을 벗어나면 저장해 다음 초안부터 쓴다고 안내한다', () => {
     /** 그린 HTML. */
     const html = renderToStaticMarkup(<ExtraInstructionsField draftSettings={SETTINGS} />);
 
     expect(html).toMatch(/<textarea id="extra-instructions"[^>]*>맺음말로 &quot;확인 부탁드립니다&quot;를 붙입니다.\n호칭은 님으로 씁니다.<\/textarea>/);
-    expect(html).toContain('칸을 벗어나면 저장하고 다음 실행부터 씁니다. 이미 만든 초안은 다시 만들지 않습니다.');
+    expect(html).toContain('칸을 벗어나면 저장하고 다음 초안부터 씁니다. 이미 만든 초안은 다시 만들지 않습니다.');
     // 아직 고치지 않았으므로 "저장됨"은 보이지 않는다.
     expect(html).not.toContain('저장됨');
   });
@@ -32,7 +32,7 @@ describe('설정 "초안"의 비밀 파일 패턴', () => {
     expect(html).not.toContain('지우기');
     expect(html).toContain('aria-label="추가할 패턴"');
     // 빈 칸이면 [추가]를 누를 수 없다.
-    expect(html).toContain('<button type="button" class="btn" disabled="">추가</button>');
+    expect(html).toContain('<button type="button" class="btn" disabled="" aria-expanded="false">추가</button>');
     expect(html).toContain('추가한 패턴은 지울 수 없습니다.');
   });
 

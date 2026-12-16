@@ -229,6 +229,13 @@ main section:last-child {
 .dl-msg {
   font-size: 16px;
 }
+.dl-url {
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+.dl-url code {
+  user-select: all;
+}
 .support {
   margin: 10px 0 0;
   font-size: 14px;
@@ -347,21 +354,25 @@ main section:last-child {
   border-radius: 6px;
   color: var(--text);
 }
+/*
+ * 첫 화면 그림의 움직임은 한 번만 돈다. 움직임은 5초 안에 끝나고 동작 줄이기와 같은 정지 모습으로 선다.
+ * 멈춤 단추 없이 계속 움직이면 읽는 데 방해가 되므로(WCAG 2.2.2) 되풀이하지 않는다.
+ */
 .ha-star .ring {
   position: absolute;
   inset: -6px;
   border-radius: 10px;
   border: 2px solid var(--call);
-  animation: haRing 7s ease-out infinite;
+  animation: haRing 7s ease-out;
 }
 .ha-star .main {
-  animation: starSpin 7s ease-in-out infinite;
+  animation: starSpin 7s ease-in-out;
 }
 .spk {
   position: absolute;
   display: flex;
   color: var(--sparkle);
-  animation: twinkle 7s ease-in-out infinite;
+  animation: twinkle 7s ease-in-out backwards;
 }
 .spk.k1 {
   top: -16px;
@@ -396,7 +407,7 @@ main section:last-child {
   display: flex;
   align-items: center;
   gap: 8px;
-  animation: fadeHold 7s ease-out infinite;
+  animation: fadeHold 7s ease-out;
 }
 .ha-label::before {
   content: '';
@@ -425,12 +436,8 @@ main section:last-child {
     transform: scale(1.6);
   }
   42%,
-  88% {
-    opacity: 1;
-    transform: scale(1);
-  }
   100% {
-    opacity: 0;
+    opacity: 1;
     transform: scale(1);
   }
 }
@@ -461,14 +468,10 @@ main section:last-child {
     opacity: 0.2;
     transform: scale(0.7);
   }
-  46% {
+  46%,
+  100% {
     opacity: 1;
     transform: scale(1);
-  }
-  60%,
-  100% {
-    opacity: 0;
-    transform: scale(0.4);
   }
 }
 @keyframes fadeHold {
@@ -749,6 +752,10 @@ table.states th {
 .seg button + button {
   border-left: 1px solid var(--border-strong);
 }
+.seg button:focus-visible {
+  /* .seg의 overflow: hidden이 바깥 링을 자르므로 안쪽에 그린다. */
+  outline-offset: -2px;
+}
 .seg button[aria-pressed='true'] {
   background: var(--accent-bg);
   color: var(--accent);
@@ -833,7 +840,7 @@ table.states th {
   border-radius: 6px;
 }
 .example-stage.seen .ex-target {
-  animation: exPulse 1.8s ease-out 0.9s infinite;
+  animation: exPulse 1.8s ease-out 0.9s 2;
 }
 /* 찾은 아이콘: 메뉴 막대·트레이의 Stardraft */
 .ex-found {
@@ -1273,6 +1280,10 @@ table.states th {
   flex-direction: column;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
 }
+/* 파란 바탕 위에서는 강조색 초점 링이 보이지 않으므로 흰색으로 그린다. */
+.w-ss :focus-visible {
+  outline-color: #fff;
+}
 .w-ss h5 {
   font-size: 20px;
   font-weight: 400;
@@ -1333,7 +1344,7 @@ table.states th {
   height: 100%;
   background: #0067c0;
   transform-origin: left;
-  animation: progress 3.2s ease-in-out infinite;
+  animation: progress 3.2s ease-in-out;
 }
 /* 동작 줄이기(JS): 다 찬 모습으로 선다. */
 .w-bar i.full {

@@ -99,11 +99,12 @@ describe('설정 "Sentry" 칸', () => {
     expect(text).not.toContain('✓ 연결됨');
   });
 
-  it('토큰을 확인하는 동안 [확인 중…]으로 입력을 막는다', () => {
+  it('토큰을 확인하는 동안 [확인 중…]으로 입력을 막되, 초점을 잃지 않게 입력 칸은 읽기 전용으로 둔다', () => {
     const html = htmlOf({ ...NO_TOKEN, tokenCheck: { status: 'checking' } });
 
     expect(html).toContain('확인 중…');
-    expect(html).toMatch(/<input[^>]*disabled/);
+    expect(html).toMatch(/<input[^>]*readOnly/);
+    expect(html).not.toMatch(/<input[^>]*disabled/);
   });
 });
 

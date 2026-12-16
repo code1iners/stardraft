@@ -186,7 +186,7 @@ export const UNASSIGNED_TEXT = '담당자에서 제외되어 게시할 수 없�
 
 /** 게시 실패 토스트 문구. 예: 게시하지 못했습니다: 김철수님 멘션 */
 export function postFailedToastText(bundle: BundleSnapshot): string {
-  return `게시하지 못했습니다: ${bundle.assignment ? '담당 업무 초안' : `${senderLine(bundle.senderNames)}님 멘션`}`;
+  return `게시하지 못했습니다: ${bundle.assignment ? '담당 업무 초안' : `${senderLine(bundle.senderNames)}님 멘션`}. 그 초안에서 까닭을 보고 다시 게시하세요.`;
 }
 
 /**
@@ -235,9 +235,9 @@ const FAILURE_REASON_TEXT: Record<DraftFailureReasonSnapshot, string> = {
   'flow-unavailable': 'Flow에서 멘션 내용을 가져오지 못했습니다.',
   'source-gone': 'Flow에서 원문을 찾을 수 없습니다. 지워졌거나 볼 권한이 없습니다.',
   'app-error': '앱 안에서 오류가 나서 초안을 만들지 못했습니다.',
-  'cli-missing': '에이전트 CLI를 실행하지 못했습니다.',
-  'cli-error': '에이전트 CLI가 오류로 끝났습니다.',
-  'not-logged-in': '에이전트에 로그인되어 있지 않습니다.',
+  'cli-missing': '에이전트 프로그램을 찾지 못했습니다. 설정 "에이전트"에서 설치 상태를 확인하세요.',
+  'cli-error': '에이전트 프로그램이 오류로 끝났습니다. 설정 "에이전트"에서 상태를 확인한 뒤 다시 시도하세요.',
+  'not-logged-in': '에이전트에 로그인되어 있지 않습니다. 설정 "에이전트"에서 로그인한 뒤 다시 시도하세요.',
   overloaded: '모델이 바빠서 답하지 못했습니다. 두 번 시도했습니다.',
   network: '모델 서버에 연결하지 못했습니다. 두 번 시도했습니다.',
   'max-turns': '에이전트가 정해진 단계 수 안에 끝내지 못했습니다.',

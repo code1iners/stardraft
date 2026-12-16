@@ -1113,7 +1113,7 @@ export interface DiagnosisSnapshot {
   rediagnosing: boolean;
   /** 다시 진단에서 쌓인 지시. 덧붙인 순서다. 지시 입력이 "앞서 덧붙인 지시"로 보인다. */
   directives: string[];
-  /** 마지막 다시 진단이 실패하거나 취소해 앞선 보고서로 돌아왔다는 사유. 보고서 위 알림 줄과 [다시 걸기]가 보인다. 없으면 `null`. */
+  /** 마지막 다시 진단이 실패하거나 취소해 앞선 보고서로 돌아왔다는 사유. 보고서 위 알림 줄과 [지시를 덧붙여 다시 진단]이 보인다. 없으면 `null`. */
   rediagnosisFailure: DiagnosisFailureSnapshot | null;
   /** 완료한 시각. 완료가 아니면 `null`. */
   completedAt: number | null;
@@ -1495,7 +1495,7 @@ export type AppCommand =
   | { type: 'regenerate-bundle'; bundleId: number }
   /** 준비됨 묶음에 지시를 덧붙여 다시 만든다. 직전 결과와 지금까지 덧붙인 지시 전부를 넘긴다. */
   | { type: 'regenerate-with-directive'; bundleId: number; directive: string }
-  /** 준비됨 묶음의 요구를 고쳐 "이 요구로 재생성"한다. 그때까지의 지시는 지운다. */
+  /** 준비됨 묶음의 요구를 고쳐 "이 요구로 다시 만들기"한다. 그때까지의 지시는 지운다. */
   | { type: 'fix-requirement'; bundleId: number; requirement: string }
   /** 저장소 선택 창의 후보 하나를 체크하거나 뺀다. 후보에 없는 경로는 main이 받지 않는다. */
   | { type: 'set-repo-picker-checked'; path: string; checked: boolean }

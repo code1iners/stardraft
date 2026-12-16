@@ -16,14 +16,17 @@ type Props = {
   look?: 'link' | 'small' | 'primary';
 };
 
-/** 누르면 글을 클립보드에 복사하고 잠깐 결과를 보여 주는 버튼. */
+/**
+ * 누르면 글을 클립보드에 복사하고 결과를 보여 주는 버튼.
+ * 복사했다는 말은 잠깐만 보이고, 복사하지 못했다는 말은 직접 복사할 때까지 볼 수 있게 다시 누를 때까지 둔다.
+ */
 export function CopyButton({ text, label = '복사', look = 'small' }: Props) {
-  /** 마지막 복사 결과. 잠시 뒤 idle로 돌아간다. */
+  /** 마지막 복사 결과. 복사했으면 잠시 뒤 idle로 돌아간다. */
   const [result, setResult] = useState<CopyResult>('idle');
 
   useEffect(
     function resetFeedbackLater() {
-      if (result === 'idle') return;
+      if (result !== 'copied') return;
       const timer = setTimeout(() => setResult('idle'), FEEDBACK_MS);
       return () => clearTimeout(timer);
     },
@@ -44,7 +47,7 @@ export function CopyButton({ text, label = '복사', look = 'small' }: Props) {
   const className = look === 'link' ? 'link' : look === 'primary' ? 'btn primary lg' : 'btn sm';
   return (
     <button type="button" className={className} onClick={handleClick}>
-      {result === 'copied' ? '복사했습니다' : result === 'failed' ? '복사하지 못했습니다' : label}
+      {result === 'copied' ? '복사했습니다' : result === 'failed' ? '직접 선택해 복사하세요' : label}
     </button>
   );
 }

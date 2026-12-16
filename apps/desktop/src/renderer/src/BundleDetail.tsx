@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import type {
   BundleSnapshot,
   BundleStatusSnapshot,
@@ -48,7 +48,7 @@ import {
   WRITING_CHANGE_LABELS,
 } from './review-text';
 import { exportToastText } from './diagnosis-text';
-import { useSecondsLeft, type ExportToastState, type FailedToastState, type IgnoreToastState, type StoppedToastState } from './useReview';
+import { useSecondsLeft, type ExportToastState, type FailedToastState, type IgnoreToastState, type StoppedToastState, type ToastKind } from './useReview';
 
 /** 문체 검사에 걸린 문장과 근거 설명 옆에 작게 붙이는 말. */
 const DEVELOPER_TERMS_NOTE = '개발자 용어가 있을 수 있음';
@@ -407,12 +407,6 @@ function DraftEditor({ bundleId, draft, onCite }: DraftEditorProps) {
 
   /** 근거 번호가 붙은 글 자리에 편집기를 연다. 고치지 않고 벗어나면 다시 번호가 붙은 글이 된다. */
   const handleOpen = () => setEditing(true);
-  /** Enter를 치면 편집기를 연다. */
-  const handleOpenKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    setEditing(true);
-  };
   /** 고친 텍스트를 편집본으로 저장한다. 원래 초안과 같아지면 main이 편집본을 지운다. */
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     setTyped(event.target.value);
@@ -439,8 +433,8 @@ function DraftEditor({ bundleId, draft, onCite }: DraftEditorProps) {
           onBlur={() => setEditing(false)}
         />
       ) : draft.canEdit ? (
-        // 포커스만으로는 열지 않는다. 탭으로 지나가거나 근거 번호를 볼 때 번호가 사라지지 않게, 누르거나 Enter를 칠 때만 편집기를 연다.
-        <div className="draft-editor annotated" role="textbox" tabIndex={0} aria-label="초안" aria-multiline="true" onClick={handleOpen} onKeyDown={handleOpenKey}>
+        // 근거 번호가 붙은 글은 입력 칸이 아니다. 글을 누르거나 아래 [초안 고치기]를 누를 때만 편집기를 연다.
+        <div className="draft-editor annotated" onClick={handleOpen}>
           <DraftBody draft={draft} onCite={onCite} />
         </div>
       ) : draft.edited ? (
@@ -453,6 +447,11 @@ function DraftEditor({ bundleId, draft, onCite }: DraftEditorProps) {
           {draft.edited && (
             <button type="button" className="btn link" onClick={handleRevert}>
               원래 초안으로 되돌리기
+            </button>
+          )}
+          {!showEditor && (
+            <button type="button" className="btn link" onClick={handleOpen}>
+              초안 고치기
             </button>
           )}
           <span className="spacer" />
@@ -1126,7 +1125,7 @@ interface RequirementEditorProps {
 }
 
 /**
- * 요구를 고쳐 "이 요구로 재생성"하는 칸. 요구 영역 안에 열리고 지금 요구를 채워 둔다.
+ * 요구를 고쳐 "이 요구로 다시 만들기"하는 칸. 요구 영역 안에 열리고 지금 요구를 채워 둔다.
  * 덧붙인 지시가 지워지는 것과 편집한 초안을 버리는 것을 먼저 알리고, 편집한 초안이 있으면 버튼 이름에도 적는다. 빈 요구로는 보낼 수 없다.
  */
 export function RequirementEditor({ bundleId, requirement, directiveCount, edited, onClose }: RequirementEditorProps) {
@@ -1157,7 +1156,7 @@ export function RequirementEditor({ bundleId, requirement, directiveCount, edite
         </button>
         <span className="spacer" />
         <button type="submit" className="btn primary" disabled={text.trim() === ''}>
-          {edited ? '편집본을 버리고 이 요구로 재생성' : '이 요구로 재생성'}
+          {edited ? '편집본을 버리고 이 요구로 다시 만들기' : '이 요구로 다시 만들기'}
         </button>
       </div>
     </form>
@@ -1259,14 +1258,18 @@ interface ToastStackProps {
   onCancelPost: (bundleId: number) => void;
   /** 멈춘 게시 토스트의 [되돌리기]나 [보기]를 눌렀다. */
   onStoppedAction: (toast: StoppedToastState) => void;
+  /** 토스트의 [닫기]를 눌렀다. */
+  onDismiss: (kind: ToastKind, key: number) => void;
 }
 
 /**
- * 창 아래 토스트 자리. 카운트다운 토스트, 멈춘 게시 토스트, 게시 실패 토스트, 무시 토스트 순으로 쌓는다. 띄울 토스트가 없으면 그리지 않는다.
+ * 창 아래 토스트 자리. 카운트다운 토스트, 멈춘 게시 토스트, 게시 실패 토스트, 무시 토스트 순으로 쌓는다.
+ * 자리는 토스트가 없어도 비워 둔 채 그려 둔다. 글과 함께 새로 생기는 안내 영역은 화면 낭독기가 놓치기 쉬워서다.
+ * 카운트다운을 뺀 토스트는 오류를 알리거나 행동 버튼이 있으므로 저절로 사라지지 않고 [닫기]로 닫는다.
  * 카운트다운 토스트는 main의 묶음 상태를, 멈춘 게시·게시 실패 토스트는 main의 알림을 따르므로 다른 묶음을 보고 있어도 뜬다.
  * 게시를 누를 때의 확인이 게시를 멈추면 카운트다운 토스트가 사라지고 그 자리에 멈춘 게시 토스트가 뜬다.
  */
-export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, exportToasts, onRestore, onCancelPost, onStoppedAction }: ToastStackProps) {
+export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, exportToasts, onRestore, onCancelPost, onStoppedAction, onDismiss }: ToastStackProps) {
   /** 카운트다운 중인 묶음과 카운트다운이 끝날 시각. */
   const countdowns = bundles.flatMap((bundle) => (bundle.posting?.phase === 'countdown' ? [{ bundle, endsAt: bundle.posting.endsAt }] : []));
   /** 게시 실패 토스트와 그 묶음. 그사이 사라진 묶음은 뺀다. */
@@ -1275,37 +1278,49 @@ export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, 
     const bundle = bundles.find((item) => item.id === toast.bundleId);
     return bundle ? [{ key: toast.key, bundle }] : [];
   });
-  if (countdowns.length === 0 && stoppedToasts.length === 0 && failures.length === 0 && exportToasts.length === 0 && !ignoreToast) return null;
   return (
-    <div className="toast-stack">
+    <div className="toast-stack" role="status">
       {countdowns.map(({ bundle, endsAt }) => (
         <CountdownToast key={`${bundle.id}-${endsAt}`} bundle={bundle} endsAt={endsAt} onCancel={() => onCancelPost(bundle.id)} />
       ))}
       {stoppedToasts.map((toast) => (
-        <div key={toast.key} className="toast" role="status">
+        <div key={toast.key} className="toast">
           <span>{postStoppedToastText(toast.stop)}</span>
           <button type="button" className="btn link" onClick={() => onStoppedAction(toast)}>
             {postStoppedAction(toast.stop) === 'restore' ? '되돌리기' : '보기'}
           </button>
+          <ToastCloseButton onClick={() => onDismiss('stopped', toast.key)} />
         </div>
       ))}
       {failures.map(({ key, bundle }) => (
+        // 게시 실패는 급한 오류라 안내 영역의 차분한 알림 대신 바로 읽히게 한다.
         <div key={key} className="toast" role="alert">
           <span>{postFailedToastText(bundle)}</span>
+          <ToastCloseButton onClick={() => onDismiss('failed', key)} />
         </div>
       ))}
       {exportToasts.map((toast) => (
-        <div key={toast.key} className="toast" role={toast.fileName === null ? 'alert' : 'status'}>
+        <div key={toast.key} className="toast">
           <span>{exportToastText(toast.fileName)}</span>
           {toast.fileName !== null && (
             <button type="button" className="btn link" onClick={() => void window.stardraft.send({ type: 'open-report-folder' })}>
               폴더 열기
             </button>
           )}
+          <ToastCloseButton onClick={() => onDismiss('export', toast.key)} />
         </div>
       ))}
-      {ignoreToast && <IgnoreToast toast={ignoreToast} onRestore={() => onRestore(ignoreToast.bundleId)} />}
+      {ignoreToast && <IgnoreToast toast={ignoreToast} onRestore={() => onRestore(ignoreToast.bundleId)} onClose={() => onDismiss('ignore', 0)} />}
     </div>
+  );
+}
+
+/** 토스트의 [닫기]. */
+function ToastCloseButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="btn link toast-close" onClick={onClick}>
+      닫기
+    </button>
   );
 }
 
@@ -1323,11 +1338,22 @@ interface CountdownToastProps {
 function CountdownToast({ bundle, endsAt, onCancel }: CountdownToastProps) {
   /** 카운트다운의 남은 초. */
   const secondsLeft = useSecondsLeft(endsAt) ?? 0;
+  /** 화면 낭독기에 한 번 읽힐 안내. 처음 남은 초로 고정해, 초가 바뀔 때마다 다시 읽히지 않게 한다. */
+  const [announcement] = useState(() => `${countdownToastText(bundle, secondsLeft)}. [취소]를 누르면 게시하지 않습니다.`);
+  /** 카운트다운의 [취소]. */
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
+  // [게시]를 누른 창은 다음 묶음으로 넘어가 [취소]가 이 토스트에만 남는다. 5초 안에 키보드로도 취소할 수 있게 뜨자마자 초점을 준다.
+  useEffect(function focusCancelOnCountdownStart() {
+    cancelRef.current?.focus();
+  }, []);
+
+  // 매초 바뀌는 글은 낭독에서 숨기고, 고정한 안내만 안내 영역이 읽게 한다.
   return (
-    <div className="toast" role="status">
-      <span>{countdownToastText(bundle, secondsLeft)}</span>
-      <button type="button" className="btn link" onClick={onCancel}>
+    <div className="toast">
+      <span className="visually-hidden">{announcement}</span>
+      <span aria-hidden="true">{countdownToastText(bundle, secondsLeft)}</span>
+      <button ref={cancelRef} type="button" className="btn link" onClick={onCancel}>
         취소
       </button>
     </div>
@@ -1340,16 +1366,19 @@ interface IgnoreToastProps {
   toast: IgnoreToastState;
   /** [되돌리기]를 눌렀다. */
   onRestore: () => void;
+  /** [닫기]를 눌렀다. */
+  onClose: () => void;
 }
 
-/** 무시한 직후 창 아래에 뜨는 토스트. 5초 안에 [되돌리기]로 살릴 수 있다. */
-function IgnoreToast({ toast, onRestore }: IgnoreToastProps) {
+/** 무시한 직후 창 아래에 뜨는 토스트. [되돌리기]로 살릴 수 있고, [닫기]를 누를 때까지 남는다. */
+function IgnoreToast({ toast, onRestore, onClose }: IgnoreToastProps) {
   return (
-    <div className="toast" role="status">
+    <div className="toast">
       <span>{toast.text}</span>
       <button type="button" className="btn link" onClick={onRestore}>
         되돌리기
       </button>
+      <ToastCloseButton onClick={onClose} />
     </div>
   );
 }

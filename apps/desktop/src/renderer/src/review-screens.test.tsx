@@ -921,17 +921,17 @@ describe('재생성', () => {
     expect(textIn(again)).toContain('편집본을 버리고 다시 만들기');
   });
 
-  it('요구를 고치는 칸은 지금 요구를 채워 두고 "이 요구로 재생성"을 두며, 덧붙인 지시가 지워진다고 알린다', () => {
+  it('요구를 고치는 칸은 지금 요구를 채워 두고 "이 요구로 다시 만들기"를 두며, 덧붙인 지시가 지워진다고 알린다', () => {
     /** 지시를 덧붙인 적이 있는 묶음의 요구 칸. */
     const html = renderToStaticMarkup(<RequirementEditor bundleId={4} requirement="재시도 횟수를 알고 싶다." directiveCount={2} edited={false} onClose={() => {}} />);
     /** 초안을 편집한 묶음의 요구 칸. */
     const edited = renderToStaticMarkup(<RequirementEditor bundleId={4} requirement="재시도 횟수를 알고 싶다." directiveCount={0} edited onClose={() => {}} />);
 
     expect(html).toMatch(/<textarea[^>]*>재시도 횟수를 알고 싶다.<\/textarea>/);
-    expect(textIn(html)).toContain('이 요구로 재생성');
+    expect(textIn(html)).toContain('이 요구로 다시 만들기');
     expect(textIn(html)).toContain('덧붙인 지시 2개는 지워집니다.');
     expect(textIn(edited)).toContain('편집한 초안은 버리고 다시 만듭니다.');
-    expect(textIn(edited)).toContain('편집본을 버리고 이 요구로 재생성');
+    expect(textIn(edited)).toContain('편집본을 버리고 이 요구로 다시 만들기');
     expect(textIn(edited)).not.toContain('덧붙인 지시');
   });
 });
@@ -1109,6 +1109,13 @@ describe('게시', () => {
     }
   });
 
+  it('카운트다운 토스트는 매초 바뀌는 글을 낭독에서 숨기고, 처음 남은 초로 고정한 안내만 읽힌다', () => {
+    const html = renderToStaticMarkup(<ToastStack bundles={[countingDown()]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
+
+    expect(html).toContain('<span class="visually-hidden">5초 뒤 게시합니다: 보낸 사람, 다른 사람님 멘션. [취소]를 누르면 게시하지 않습니다.</span>');
+    expect(html).toContain('<span aria-hidden="true">5초 뒤 게시합니다: 보낸 사람, 다른 사람님 멘션</span>');
+  });
+
   it('펼친 창에서 게시 중 묶음과 게시됨 묶음은 같은 초안 묶음에 태그로 보이고, 게시됨 묶음은 되돌릴 수 없다', () => {
     /** 게시됨 묶음. */
     const posted: BundleSnapshot = { ...READY, id: 10, status: 'posted', group: 'processed', processedAt: Date.UTC(2026, 9, 20, 0, 5), draft: { ...READY.draft!, canEdit: false, canRegenerate: false, canPost: false } };
@@ -1175,9 +1182,15 @@ describe('게시 실패', () => {
   });
 
   it('게시 실패 토스트는 "게시하지 못했습니다: 송신자님 멘션"이다', () => {
-    const text = textOf(<ToastStack bundles={[POST_FAILED]} ignoreToast={null} failedToasts={[{ key: 1, bundleId: 11 }]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} />);
+    const text = textOf(<ToastStack bundles={[POST_FAILED]} ignoreToast={null} failedToasts={[{ key: 1, bundleId: 11 }]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
 
     expect(text).toContain('게시하지 못했습니다: 보낸 사람, 다른 사람님 멘션');
+  });
+
+  it('게시 실패 토스트는 급한 오류라 role="alert"로 바로 읽힌다', () => {
+    const html = renderToStaticMarkup(<ToastStack bundles={[POST_FAILED]} ignoreToast={null} failedToasts={[{ key: 1, bundleId: 11 }]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
+
+    expect(html).toMatch(/<div class="toast" role="alert"><span>게시하지 못했습니다/);
   });
 });
 
@@ -1193,27 +1206,27 @@ describe('게시를 누를 때의 확인으로 멈춘 게시', () => {
         exportToasts={[]}
         onRestore={() => {}}
         onCancelPost={() => {}}
-        onStoppedAction={() => {}}
+        onStoppedAction={() => {}} onDismiss={() => {}}
       />,
     );
   }
 
   it('이미 답함으로 멈추면 "게시하지 않았습니다: Flow에 이미 내 답이 있음"과 [되돌리기]를 보인다', () => {
-    expect(stoppedText({ kind: 'already-answered' })).toBe(' 게시하지 않았습니다: Flow에 이미 내 답이 있음 되돌리기 ');
+    expect(stoppedText({ kind: 'already-answered' })).toBe(' 게시하지 않았습니다: Flow에 이미 내 답이 있음 되돌리기 닫기 ');
   });
 
   it('원문 사라짐으로 멈추면 "게시하지 않았습니다: Flow에서 멘션이 사라짐"과 [되돌리기]를 보인다', () => {
-    expect(stoppedText({ kind: 'source-gone' })).toBe(' 게시하지 않았습니다: Flow에서 멘션이 사라짐 되돌리기 ');
+    expect(stoppedText({ kind: 'source-gone' })).toBe(' 게시하지 않았습니다: Flow에서 멘션이 사라짐 되돌리기 닫기 ');
   });
 
   it('카운트다운 중에 추가한 비밀 파일 패턴에 초안의 근거가 맞아 멈추면 "게시하지 않았습니다: 비밀 파일을 근거로 든 초안"과 [보기]를 보인다', () => {
-    expect(stoppedText({ kind: 'secret-evidence' })).toBe(' 게시하지 않았습니다: 비밀 파일을 근거로 든 초안 보기 ');
+    expect(stoppedText({ kind: 'secret-evidence' })).toBe(' 게시하지 않았습니다: 비밀 파일을 근거로 든 초안 보기 닫기 ');
   });
 
   it('화면에 없던 변화로 멈추면 "게시하지 않았습니다: 새 글 1건"과 [보기]를 보이고, 변화가 여럿이면 알림 줄처럼 잇는다', () => {
-    expect(stoppedText({ kind: 'changed', newMentionCount: 0, newWritingCount: 1, edited: false, goneMentionCount: 0 })).toBe(' 게시하지 않았습니다: 새 글 1건 보기 ');
+    expect(stoppedText({ kind: 'changed', newMentionCount: 0, newWritingCount: 1, edited: false, goneMentionCount: 0 })).toBe(' 게시하지 않았습니다: 새 글 1건 보기 닫기 ');
     expect(stoppedText({ kind: 'changed', newMentionCount: 1, newWritingCount: 2, edited: true, goneMentionCount: 1 })).toBe(
-      ' 게시하지 않았습니다: 새 멘션 1건 · 새 글 2건 · 원문 수정됨 · 멘션 1건 사라짐 보기 ',
+      ' 게시하지 않았습니다: 새 멘션 1건 · 새 글 2건 · 원문 수정됨 · 멘션 1건 사라짐 보기 닫기 ',
     );
   });
 });
@@ -1508,11 +1521,10 @@ describe('최근 멘션 확인', () => {
         return [...(match(props) ? [props] : []), ...find(props.children, match)];
       };
 
-      /** Esc를 처리하는 대화상자. */
-      const [dialog] = find(element, (props) => props.role === 'dialog');
-      (dialog!.onKeyDown as (event: { key: string }) => void)({ key: 'a' });
+      /** Esc를 받으면 `onClose`를 부르는 모달 틀. */
+      const [dialog] = find(element, (props) => props.labelledBy === 'manual-check-title');
       expect(send).not.toHaveBeenCalled();
-      (dialog!.onKeyDown as (event: { key: string }) => void)({ key: 'Escape' });
+      (dialog!.onClose as () => void)();
       expect(send).toHaveBeenLastCalledWith({ type: 'close-manual-check' });
     } finally {
       vi.unstubAllGlobals();
@@ -2434,7 +2446,7 @@ describe('펼친 창: 진단', () => {
       }
     });
 
-    it('다시 진단하지 못하고 돌아오면 보고서 위 알림 줄에 사유와 [다시 걸기]가 보이고 태그는 준비됨이다', () => {
+    it('다시 진단하지 못하고 돌아오면 보고서 위 알림 줄에 사유와 [지시를 덧붙여 다시 진단]이 보이고 태그는 준비됨이다', () => {
       /** 취소해 앞선 보고서로 돌아온 진단. */
       const returned = withDirectives({ rediagnosisFailure: { reason: 'cancelled', detail: null, lastStep: null } });
       /** 그린 HTML. */
@@ -2442,7 +2454,7 @@ describe('펼친 창: 진단', () => {
 
       expect(markup).toContain('<span class="tag ready">준비됨</span>');
       expect(markup).toMatch(
-        /<div class="notice-line"><span>다시 진단하지 못했습니다: 취소함: 진단을 취소했습니다\. 앞선 보고서를 그대로 둡니다\.<\/span><button[^>]*>다시 걸기<\/button><\/div>/,
+        /<div class="notice-line"><span>다시 진단하지 못했습니다: 취소함: 진단을 취소했습니다\. 앞선 보고서를 그대로 둡니다\.<\/span><button[^>]*>지시를 덧붙여 다시 진단<\/button><\/div>/,
       );
       // 알림 줄은 탭 위에 있다.
       expect(markup.indexOf('notice-line')).toBeLessThan(markup.indexOf('role="tablist"'));
@@ -2450,7 +2462,7 @@ describe('펼친 창: 진단', () => {
       expect(renderToStaticMarkup(<DiagnosisFooter diagnosis={returned} />)).toContain('다시 진단 ▾');
     });
 
-    it('돌아오지 않은 진단에는 알림 줄이 없고, [다시 걸기]는 쌓인 지시와 함께 지시 입력을 연다', () => {
+    it('돌아오지 않은 진단에는 알림 줄이 없고, [지시를 덧붙여 다시 진단]은 쌓인 지시와 함께 지시 입력을 연다', () => {
       /** 지시 입력을 열라는 요청. */
       const opened: number[] = [];
       /** 돌아온 진단. */
@@ -2469,7 +2481,7 @@ describe('펼친 창: 진단', () => {
       /** 작은 창의 글. */
       const text = textIn(renderToStaticMarkup(<PopoverContent snapshot={withDiagnoses([returned])} initialDiagnosisId={9} />));
 
-      expect(text).toContain('다시 진단하지 못했습니다: 연결한 저장소를 찾을 수 없습니다. 앞선 보고서를 그대로 둡니다. 다시 걸기');
+      expect(text).toContain('다시 진단하지 못했습니다: 연결한 저장소를 찾을 수 없습니다. 설정 &quot;저장소&quot;에서 저장소 매핑을 고쳐 주세요. 앞선 보고서를 그대로 둡니다. 지시를 덧붙여 다시 진단');
       expect(text).toContain('다시 진단 ▾');
     });
 
@@ -2510,7 +2522,7 @@ describe('펼친 창: 진단', () => {
   it('내보내기 토스트는 "내보냈습니다: 파일 이름"과 [폴더 열기]를 보이고, 실패하면 폴더 열기 없이 알린다', () => {
     /** 토스트 자리에 그린 글. */
     const toastText = (exportToasts: { key: number; fileName: string | null }[]) =>
-      textOf(<ToastStack bundles={[]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={exportToasts} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} />);
+      textOf(<ToastStack bundles={[]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={exportToasts} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
 
     expect(toastText([{ key: 1, fileName: '2026-11-26-가짜-WEB-1.md' }])).toContain('내보냈습니다: 2026-11-26-가짜-WEB-1.md 폴더 열기');
     expect(toastText([{ key: 2, fileName: null }])).toContain('내보내지 못했습니다');

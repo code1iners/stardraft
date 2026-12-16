@@ -1,6 +1,6 @@
-import type { KeyboardEvent } from 'react';
 import type { BundleSnapshot, RepoChoiceGroupSnapshot, RepoChoiceSnapshot, RepoPickerSnapshot } from '../../shared/ipc';
 import { LINKED_NOTE, linkButtonText, REPO_CHOICE_GROUP_LABELS } from './review-text';
+import { ModalDialog } from './ModalDialog';
 
 /** 후보 무리를 보이는 순서. */
 const GROUP_ORDER: readonly RepoChoiceGroupSnapshot[] = ['current', 'mapping', 'added'];
@@ -30,10 +30,6 @@ export function RepoPickerModal({ picker, bundles }: RepoPickerModalProps) {
     void window.stardraft.send({ type: 'close-repo-picker' });
   };
 
-  /** Esc는 [닫기]와 같다. */
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') handleClose();
-  };
 
   /** 폴더 선택 창으로 후보에 없는 폴더를 더한다. */
   const handlePickFolders = () => {
@@ -51,39 +47,37 @@ export function RepoPickerModal({ picker, bundles }: RepoPickerModalProps) {
   };
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal repo-picker" role="dialog" aria-modal="true" aria-labelledby="repo-picker-title" onKeyDown={handleKeyDown}>
-        <h3 id="repo-picker-title">저장소 고르기</h3>
-        <p className="muted small">고른 저장소를 읽어 초안을 만듭니다. 여러 개를 고를 수 있고, 위에 있는 저장소부터 읽습니다.</p>
-        <div className="repo-choices">
-          {GROUP_ORDER.map((group) => (
-            <RepoChoiceGroup key={group} group={group} choices={picker.choices.filter((choice) => choice.group === group)} />
-          ))}
-          {picker.choices.length === 0 && <p className="muted small">후보가 없습니다. 폴더를 직접 고르세요.</p>}
-        </div>
-        <button type="button" className="btn sm" onClick={handlePickFolders}>
-          폴더 직접 고르기
-        </button>
-        {picker.mapping === 'same' && <p className="muted small">{LINKED_NOTE}</p>}
-        <div className="modal-actions">
-          <span className="small muted repo-picker-count">{checked.length}개 고름</span>
-          <button type="button" className="btn" onClick={handleClose}>
-            닫기
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={checked.length === 0 || picker.mapping === 'same'}
-            onClick={handleLink}
-          >
-            {linkButtonText(picker.mapping)}
-          </button>
-          <button type="button" className="btn primary" disabled={checked.length === 0} onClick={handleGenerate}>
-            {generateLabel}
-          </button>
-        </div>
+    <ModalDialog className="repo-picker" labelledBy="repo-picker-title" onClose={handleClose}>
+      <h3 id="repo-picker-title">저장소 고르기</h3>
+      <p className="muted small">고른 저장소를 읽어 초안을 만듭니다. 여러 개를 고를 수 있고, 위에 있는 저장소부터 읽습니다.</p>
+      <div className="repo-choices">
+        {GROUP_ORDER.map((group) => (
+          <RepoChoiceGroup key={group} group={group} choices={picker.choices.filter((choice) => choice.group === group)} />
+        ))}
+        {picker.choices.length === 0 && <p className="muted small">후보가 없습니다. 폴더를 직접 고르세요.</p>}
       </div>
-    </div>
+      <button type="button" className="btn sm" onClick={handlePickFolders}>
+        폴더 직접 고르기
+      </button>
+      {picker.mapping === 'same' && <p className="muted small">{LINKED_NOTE}</p>}
+      <div className="modal-actions">
+        <span className="small muted repo-picker-count">{checked.length}개 고름</span>
+        <button type="button" className="btn" onClick={handleClose}>
+          닫기
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={checked.length === 0 || picker.mapping === 'same'}
+          onClick={handleLink}
+        >
+          {linkButtonText(picker.mapping)}
+        </button>
+        <button type="button" className="btn primary" disabled={checked.length === 0} onClick={handleGenerate}>
+          {generateLabel}
+        </button>
+      </div>
+    </ModalDialog>
   );
 }
 

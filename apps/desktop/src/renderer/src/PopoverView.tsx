@@ -229,6 +229,34 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
   );
 }
 
+/** 작은 창에서 누른 키. 함께 누른 키와, 초점이 글 입력칸·메뉴·모달 안에 있는지를 담는다. */
+interface QueueKeyPress {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  /** 초점이 글 입력칸·체크박스·⋯ 메뉴·모달 안이라 화살표를 그쪽에 맡겨야 하는지 여부. */
+  typing: boolean;
+}
+
+/**
+ * 작은 창에서 ← →를 눌렀을 때 넘어갈 대기열 칸. ‹ › 버튼과 같아서 처음과 끝에서 멈추고, 대기열 밖 칸을 보고 있으면 넘기지 않는다.
+ * 다른 키와 같이 눌렀거나 글을 입력하는 중이면 넘기지 않는다. 넘기지 않으면 `undefined`다.
+ * @param press 누른 키.
+ * @param items 작은 창 대기열.
+ * @param current 지금 보이는 칸.
+ */
+export function queueKeyTarget(press: QueueKeyPress, items: readonly QueueItem[], current: QueueItem): QueueItem | undefined {
+  if (press.typing || press.metaKey || press.ctrlKey || press.altKey || press.shiftKey) return undefined;
+  /** 이동 방향. 화살표가 아니면 없다. */
+  const step = press.key === 'ArrowLeft' ? -1 : press.key === 'ArrowRight' ? 1 : 0;
+  if (step === 0) return undefined;
+  /** 보이는 칸의 대기열 위치. */
+  const index = items.findIndex((item) => item.kind === current.kind && item.id === current.id);
+  return index >= 0 ? items[index + step] : undefined;
+}
+
 /** 작은 창 머리에 넘기는 값. */
 interface QueueHeadProps {
   /** 작은 창 대기열. */
@@ -245,15 +273,42 @@ interface QueueHeadProps {
   onExpand: () => void;
 }
 
+/** 화살표를 넘기지 않고 맡겨 둘 곳. 글 입력칸·체크박스와 ⋯ 메뉴·모달은 화살표를 스스로 쓴다. */
+const ARROW_OWNER_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="menu"], [role="dialog"]';
+
 /**
  * 작은 창 머리. 대기열 위치(`3 / 4`), ‹ › 이동, 상태 태그, ⋯ 메뉴다.
  * 처리됨 묶음이나 완료한 진단을 보고 있으면 위치 대신 "처리한 묶음"·"완료한 진단"이다.
+ * 머리가 보이는 동안 ← →도 ‹ ›와 같이 넘긴다.
  */
 function QueueHead({ items, current, tags, manualCheck, onSelect, onExpand }: QueueHeadProps) {
   /** 보이는 칸의 대기열 위치. 대기열에 없으면 -1. */
   const index = items.findIndex((item) => item.kind === current.kind && item.id === current.id);
   /** 앞 칸과 다음 칸. */
   const [previous, next] = index >= 0 ? [items[index - 1], items[index + 1]] : [undefined, undefined];
+
+  // 창을 막 열면 초점이 본문에 있어 머리의 onKeyDown으로는 키를 받지 못하므로 창 전체에서 받는다.
+  useEffect(
+    function navigateQueueWithArrows() {
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.defaultPrevented) return;
+        /** 초점이 있는 요소. */
+        const target = event.target instanceof Element ? event.target : null;
+        /** 넘어갈 칸. */
+        const destination = queueKeyTarget(
+          { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, shiftKey: event.shiftKey, typing: target?.closest(ARROW_OWNER_SELECTOR) != null },
+          items,
+          current,
+        );
+        if (!destination) return;
+        event.preventDefault();
+        onSelect(destination);
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => window.removeEventListener('keydown', handleKeyDown);
+    },
+    [items, current, onSelect],
+  );
 
   return (
     <header className="review-head">
@@ -263,7 +318,7 @@ function QueueHead({ items, current, tags, manualCheck, onSelect, onExpand }: Qu
       <button type="button" className="nav-btn" aria-label="다음 항목" disabled={!next} onClick={() => next && onSelect(next)}>
         ›
       </button>
-      <span className="queue-pos">{index >= 0 ? `${index + 1} / ${items.length}` : current.kind === 'diagnosis' ? '완료한 진단' : '처리한 묶음'}</span>
+      <span className="queue-pos" aria-live="polite">{index >= 0 ? `${index + 1} / ${items.length}` : current.kind === 'diagnosis' ? '완료한 진단' : '처리한 묶음'}</span>
       <span className="spacer" />
       {tags}
       <PopoverMenu manualCheck={manualCheck} canExpand onExpand={onExpand} />

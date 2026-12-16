@@ -5,7 +5,7 @@ import { BundleSections, DiscardEditConfirm, DirectiveForm, RequirementEditor, T
 import { DiagnosisFooter, DiagnosisHead, DiagnosisTabPanel, EvidenceItems, ReadyFooterView, RediagnosisForm, RediagnosisNotice } from './DiagnosisDetail';
 import { DraftsSection } from './DraftsSection';
 import { ManualCheckModal } from './ManualCheck';
-import { PopoverContent } from './PopoverView';
+import { PopoverContent, queueKeyTarget } from './PopoverView';
 import { PopoverMenu, menuKeyAction } from './PopoverMenu';
 import { ReviewContent } from './ReviewView';
 import { nextBundleAfter, resolveSelection } from './useReview';
@@ -286,6 +286,46 @@ describe('작은 창 ⋯ 메뉴', () => {
     expect(menuKeyAction('Tab', 0, [true, true])).toEqual({ kind: 'close', restoreFocus: false });
     expect(menuKeyAction('a', 0, [true, true])).toBeNull();
     expect(menuKeyAction('ArrowDown', -1, [false, false])).toBeNull();
+  });
+});
+
+describe('작은 창 대기열 ← → 이동', () => {
+  /** 초안 둘 뒤에 진단 하나가 선 대기열. */
+  const QUEUE = [
+    { kind: 'draft', id: 10 },
+    { kind: 'draft', id: 11 },
+    { kind: 'diagnosis', id: 3 },
+  ] as const;
+  /** 함께 누른 키 없이 화살표만 누른 상태. */
+  const press = (key: string, overrides: Partial<Parameters<typeof queueKeyTarget>[0]> = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, typing: false, ...overrides });
+
+  it('←는 앞 항목, →는 다음 항목이고, 초안 뒤의 진단으로도 넘어간다', () => {
+    expect(queueKeyTarget(press('ArrowLeft'), QUEUE, { kind: 'draft', id: 11 })).toEqual({ kind: 'draft', id: 10 });
+    expect(queueKeyTarget(press('ArrowRight'), QUEUE, { kind: 'draft', id: 11 })).toEqual({ kind: 'diagnosis', id: 3 });
+    expect(queueKeyTarget(press('ArrowLeft'), QUEUE, { kind: 'diagnosis', id: 3 })).toEqual({ kind: 'draft', id: 11 });
+  });
+
+  it('처음과 끝에서는 반대쪽으로 넘어가지 않고 멈춘다', () => {
+    expect(queueKeyTarget(press('ArrowLeft'), QUEUE, { kind: 'draft', id: 10 })).toBeUndefined();
+    expect(queueKeyTarget(press('ArrowRight'), QUEUE, { kind: 'diagnosis', id: 3 })).toBeUndefined();
+  });
+
+  it('처리한 묶음이나 완료한 진단처럼 대기열 밖 항목을 보고 있으면 넘기지 않는다', () => {
+    expect(queueKeyTarget(press('ArrowRight'), QUEUE, { kind: 'draft', id: 99 })).toBeUndefined();
+    expect(queueKeyTarget(press('ArrowLeft'), QUEUE, { kind: 'diagnosis', id: 99 })).toBeUndefined();
+  });
+
+  it('Cmd·Ctrl·Alt·Shift와 함께 누르거나 글을 입력하는 중이면 넘기지 않는다', () => {
+    const middle = { kind: 'draft', id: 11 } as const;
+    for (const modifier of ['metaKey', 'ctrlKey', 'altKey', 'shiftKey'] as const) {
+      expect(queueKeyTarget(press('ArrowRight', { [modifier]: true }), QUEUE, middle)).toBeUndefined();
+    }
+    expect(queueKeyTarget(press('ArrowRight', { typing: true }), QUEUE, middle)).toBeUndefined();
+  });
+
+  it('화살표가 아닌 키는 무시한다', () => {
+    expect(queueKeyTarget(press('ArrowDown'), QUEUE, { kind: 'draft', id: 11 })).toBeUndefined();
+    expect(queueKeyTarget(press('Enter'), QUEUE, { kind: 'draft', id: 11 })).toBeUndefined();
   });
 });
 
@@ -2576,13 +2616,13 @@ describe('펼친 창: 진단', () => {
     const compact = (diagnoses: DiagnosisSnapshot[], bundles: BundleSnapshot[] = [], initialDiagnosisId: number | null = null) =>
       renderToStaticMarkup(<PopoverContent snapshot={withDiagnoses(diagnoses, bundles)} initialDiagnosisId={initialDiagnosisId} />);
 
-    it('진단이 초안과 같은 차례(`3 / 3`)에 들어가고 머리에 `진단` 태그가 붙는다', () => {
+    it('진단이 초안과 같은 차례(`3 / 3`)에 들어가고 머리에 `진단` 태그가 붙는다. 위치가 바뀌면 화면 읽기 프로그램이 조용히 읽는다', () => {
       /** 초안 둘 뒤의 세 번째 칸(진단)을 연 작은 창. */
       const markup = compact([readyDiagnosis(1)], [bundle(7), bundle(8)], 1);
       /** 머리. */
       const head = /<header class="review-head">[\s\S]*?<\/header>/.exec(markup)?.[0] ?? '';
 
-      expect(head).toContain('<span class="queue-pos">3 / 3</span>');
+      expect(head).toContain('<span class="queue-pos" aria-live="polite">3 / 3</span>');
       expect(head).toContain('<span class="tag">진단</span><span class="tag ready">준비됨</span>');
     });
 
@@ -2599,8 +2639,8 @@ describe('펼친 창: 진단', () => {
       const completed = diagnosis(1, { status: 'completed', repoWait: null, completedAt: DETECTED_AT });
       const markup = compact([completed, readyDiagnosis(2)], [], 1);
 
-      expect(markup).toContain('<span class="queue-pos">완료한 진단</span>');
-      expect(compact([completed, readyDiagnosis(2)])).toContain('<span class="queue-pos">1 / 1</span>');
+      expect(markup).toContain('<span class="queue-pos" aria-live="polite">완료한 진단</span>');
+      expect(compact([completed, readyDiagnosis(2)])).toContain('<span class="queue-pos" aria-live="polite">1 / 1</span>');
     });
 
     it('탭 대신 접는 구역이고, 요약·재현·원인·개선 방향은 펴고 근거·남은 의문·오류 정보·진단 정보는 접는다', () => {

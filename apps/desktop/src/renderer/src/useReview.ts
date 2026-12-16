@@ -148,6 +148,8 @@ export interface ExportToastState {
   diagnosisId: number;
   /** 내보낸 파일 이름. 내보내지 못했으면 `null`. */
   fileName: string | null;
+  /** 새로 만들지 않고 이미 내보낸 파일을 보여 줬는지 여부. */
+  existing: boolean;
 }
 
 /** 무시 토스트. 되돌리기로 살릴 묶음과 문구다. */
@@ -277,9 +279,9 @@ function stoppedToastOf(event: AppEvent): Omit<StoppedToastState, 'key'> | null 
 }
 
 /** main 알림에서 보고서 내보내기 토스트의 값을 꺼낸다. 내보내기 결과 알림이 아니면 `null`. */
-function exportToastOf(event: AppEvent): Omit<ExportToastState, 'key'> | null {
-  if (event.type === 'diagnosis-exported') return { diagnosisId: event.diagnosisId, fileName: event.fileName };
-  return event.type === 'diagnosis-export-failed' ? { diagnosisId: event.diagnosisId, fileName: null } : null;
+export function exportToastOf(event: AppEvent): Omit<ExportToastState, 'key'> | null {
+  if (event.type === 'diagnosis-exported') return { diagnosisId: event.diagnosisId, fileName: event.fileName, existing: event.existing };
+  return event.type === 'diagnosis-export-failed' ? { diagnosisId: event.diagnosisId, fileName: null, existing: false } : null;
 }
 
 /**

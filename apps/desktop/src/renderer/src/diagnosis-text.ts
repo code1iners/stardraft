@@ -302,9 +302,10 @@ export function issueFacts({ issue, origin, detectedAt }: Pick<DiagnosisSnapshot
   return facts.flatMap(([label, value]) => (value === null ? [] : [{ label, value }]));
 }
 
-/** 보고서 내보내기 토스트 글. 내보냈으면 파일 이름을 적고(`fileName`), 내보내지 못했으면 `null`이다. */
-export function exportToastText(fileName: string | null): string {
-  return fileName === null ? '내보내지 못했습니다. 내보낼 폴더를 확인해 주세요.' : `내보냈습니다: ${fileName}`;
+/** 보고서 내보내기 토스트 글. 내보냈으면 파일 이름을 적고(`fileName`), 내보내지 못했으면 `null`이다. `existing`은 이미 내보낸 파일을 보여 줬는지다. */
+export function exportToastText(fileName: string | null, existing: boolean): string {
+  if (fileName === null) return '내보내지 못했습니다. 내보낼 폴더를 확인해 주세요.';
+  return existing ? `이미 내보냈습니다: ${fileName}` : `내보냈습니다: ${fileName}`;
 }
 
 /** 내보내지 않고 [완료]를 눌렀을 때 바닥 줄에 보이는 확인 글. */

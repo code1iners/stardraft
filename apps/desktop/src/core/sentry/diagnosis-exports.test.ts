@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -132,21 +132,98 @@ describe('보고서 내보내기 흐름', () => {
     expect(diagnoses.get(id)).toMatchObject({ status: 'ready', lastExport: { path: result?.path, at: NOW, reportCreatedAt: NOW } });
   });
 
-  it('몇 번이든 내보낼 수 있고 파일은 -2로 늘어난다', async () => {
+  it('같은 보고서를 다시 내보내면 새 파일을 만들지 않고 기존 파일을 돌려준다', async () => {
     const { exports, ready, reportDir } = await setup();
     const id = await ready();
 
-    const names = [(await exports.export(id))?.fileName, (await exports.export(id))?.fileName];
+    const first = await exports.export(id);
+    const second = await exports.export(id);
 
-    expect(names[1]).toBe(names[0]!.replace(/\.md$/, '-2.md'));
+    expect(first?.existing).toBe(false);
+    expect(second).toEqual({ ...first, existing: true });
+    expect(readdirSync(reportDir)).toEqual([first!.fileName]);
+  });
+
+  it('기존 파일을 보여 줄 때 사용자가 고친 내용과 내보낸 기록은 그대로다', async () => {
+    const { exports, clock, diagnoses, ready } = await setup();
+    const id = await ready();
+    const first = await exports.export(id);
+    writeFileSync(first!.path, '사용자가 고친 내용');
+    clock.advance(60_000);
+
+    const second = await exports.export(id);
+
+    expect(second?.existing).toBe(true);
+    expect(readFileSync(first!.path, 'utf8')).toBe('사용자가 고친 내용');
+    expect(diagnoses.get(id)?.lastExport).toEqual({ path: first!.path, at: NOW, reportCreatedAt: NOW });
+  });
+
+  it('마지막으로 내보낸 파일이 없으면 새로 만들고 내보낸 기록을 새로 남긴다', async () => {
+    const { exports, clock, diagnoses, ready, reportDir } = await setup();
+    const id = await ready();
+    const first = await exports.export(id);
+    rmSync(first!.path);
+    clock.advance(60_000);
+
+    const second = await exports.export(id);
+
+    // 번호 없는 이름이 비었으므로 그 이름을 다시 쓴다.
+    expect(second).toEqual({ ...first, existing: false });
+    expect(readdirSync(reportDir)).toEqual([first!.fileName]);
+    expect(diagnoses.get(id)?.lastExport?.at).toBe(NOW + 60_000);
+  });
+
+  it('다시 진단으로 보고서가 바뀌면 -2로 새 파일을 만들고 앞선 파일은 그대로 둔다', async () => {
+    const { exports, diagnoses, ready, reportDir } = await setup();
+    const id = await ready();
+    const first = await exports.export(id);
+    writeFileSync(first!.path, '앞선 보고서');
+    await diagnoses.rediagnose(id, null);
+    await diagnoses.saveReport(id, report(NOW + 1), []);
+
+    const second = await exports.export(id);
+
+    expect(second).toMatchObject({ fileName: first!.fileName.replace(/\.md$/, '-2.md'), existing: false });
+    expect(readFileSync(first!.path, 'utf8')).toBe('앞선 보고서');
     expect(readdirSync(reportDir)).toHaveLength(2);
+    // 그 뒤로는 새 보고서의 파일을 보여 준다.
+    expect(await exports.export(id)).toEqual({ ...second, existing: true });
+  });
+
+  it('내보낼 폴더를 바꿔도 기존 파일이 있으면 예전 폴더의 파일을 돌려주고 새 폴더에는 만들지 않는다', async () => {
+    const { exports, folder, ready } = await setup();
+    const id = await ready();
+    const first = await exports.export(id);
+    /** 새로 고른 폴더. */
+    const picked = makeDir();
+    await folder.set(picked);
+
+    const second = await exports.export(id);
+
+    expect(second).toEqual({ ...first, existing: true });
+    expect(readdirSync(picked)).toEqual([]);
+  });
+
+  it('첨부가 있는 보고서를 다시 내보내도 첨부 폴더가 늘거나 바뀌지 않는다', async () => {
+    const { exports, attachments, ready, reportDir } = await setup();
+    const id = await ready();
+    mkdirSync(attachments.dirOf(id), { recursive: true });
+    writeFileSync(join(attachments.dirOf(id), 'run.log'), '로그');
+    const first = await exports.export(id);
+    /** 내보낸 첨부 폴더의 이름. */
+    const attachmentFolder = first!.fileName.replace(/\.md$/, '');
+    writeFileSync(join(reportDir, attachmentFolder, 'run.log'), '사용자가 고친 로그');
+
+    await exports.export(id);
+
+    expect(readdirSync(reportDir).sort()).toEqual([attachmentFolder, first!.fileName].sort());
+    expect(readFileSync(join(reportDir, attachmentFolder, 'run.log'), 'utf8')).toBe('사용자가 고친 로그');
   });
 
   it('첨부가 있으면 앱 데이터의 첨부 폴더에서 보고서 옆으로 복사한다', async () => {
     const { exports, attachments, ready, reportDir } = await setup();
     const id = await ready();
-    /** 첨부 폴더에 파일을 만든다. */
-    const { mkdirSync } = await import('node:fs');
+    // 첨부 폴더에 파일을 만든다.
     mkdirSync(attachments.dirOf(id), { recursive: true });
     writeFileSync(join(attachments.dirOf(id), 'run.log'), '로그');
 
@@ -171,7 +248,6 @@ describe('보고서 내보내기 흐름', () => {
     const { exports, diagnoses, folder, ready, reportDir } = await setup();
     const id = await ready();
     // 보고서 폴더가 있어야 할 자리에 파일을 둔다.
-    const { mkdirSync } = await import('node:fs');
     mkdirSync(join(reportDir, '..'), { recursive: true });
     writeFileSync(reportDir, '폴더가 아닙니다');
 
@@ -188,6 +264,17 @@ describe('내보낸 파일 보여 주기', () => {
     const id = await ready();
 
     const result = await exports.export(id);
+
+    expect(revealed).toEqual([result!.path]);
+  });
+
+  it('다시 내보내면 기존 파일을 같은 방식으로 보여 달라고 한다', async () => {
+    const { exports, ready, revealed } = await setup();
+    const id = await ready();
+    const result = await exports.export(id);
+    revealed.length = 0;
+
+    await exports.export(id);
 
     expect(revealed).toEqual([result!.path]);
   });
@@ -224,6 +311,18 @@ describe('내보낸 파일 보여 주기', () => {
     expect(logLines.join('\n')).toContain('diagnosis-exports.reveal-failed');
     expect(logLines.join('\n')).not.toContain(result!.fileName);
     expect(logLines.join('\n')).not.toContain(result!.path);
+  });
+
+  it('기존 파일을 보여 줄 때 파일 관리자를 열지 못해도 결과는 "기존 파일"이고 로그에 경로와 파일 이름이 없다', async () => {
+    const { exports, ready, logLines } = await setup({ revealFails: true });
+    const id = await ready();
+    const first = await exports.export(id);
+
+    const second = await exports.export(id);
+
+    expect(second).toEqual({ ...first, existing: true });
+    expect(logLines.filter((line) => line.includes('diagnosis-exports.reveal-failed'))).toHaveLength(2);
+    expect(logLines.join('\n')).not.toContain(first!.fileName);
   });
 
   it('파일 열기는 마지막으로 내보낸 파일을 다시 보여 달라고 한다', async () => {

@@ -1301,8 +1301,8 @@ export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, 
       ))}
       {exportToasts.map((toast) => (
         <div key={toast.key} className="toast">
-          <span>{exportToastText(toast.fileName)}</span>
-          {toast.fileName !== null && (
+          <span>{exportToastText(toast.fileName, toast.existing)}</span>
+          {toast.fileName !== null && !toast.existing && (
             <button type="button" className="btn link" onClick={() => void window.stardraft.send({ type: 'open-diagnosis-export', diagnosisId: toast.diagnosisId })}>
               파일 위치 보기
             </button>

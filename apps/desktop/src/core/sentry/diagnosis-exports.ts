@@ -1,11 +1,12 @@
 import { access } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
 import { errorFields, type Logger } from '../logging/logger';
 import type { Clock } from '../ports/clock';
 import type { SettingsStore } from '../ports/settings-store';
 import { SerialQueue } from '../serial-queue';
 import { exportDiagnosisReport, type ExportedDiagnosisReport } from './diagnosis-export';
 import type { SentryDiagnoses } from './sentry-diagnoses';
+import { hasExportedCurrentReport } from './sentry-diagnosis';
 
 /** 보고서를 내보낼 폴더 설정에 필요한 것. */
 export interface DiagnosisReportFolderOptions {
@@ -108,9 +109,15 @@ export interface DiagnosisExportsOptions {
   logger: Logger;
 }
 
+/** 내보내기의 결과. */
+export interface DiagnosisExportResult extends ExportedDiagnosisReport {
+  /** 이미 내보낸 파일을 보여 주기만 했으면 `true`, 파일을 새로 만들었으면 `false`. */
+  existing: boolean;
+}
+
 /**
  * 진단 보고서 내보내기. 검토 대기 보고서를 설정의 폴더에 마크다운 파일로 만들고 내보낸 기록을 남기고, 그 파일을 파일 관리자에서 선택해 보인다.
- * 선택 동작이라 상태를 바꾸지 않고 몇 번이든 할 수 있다. 같은 진단을 거듭 내보내면 파일이 `-2`, `-3`으로 늘어난다.
+ * 선택 동작이라 상태를 바꾸지 않고 몇 번이든 할 수 있다. 같은 보고서를 이미 내보냈고 그 파일이 아직 있으면 새로 만들지 않고 기존 파일을 보인다.
  */
 export class DiagnosisExports {
   /** 내보내기를 하나씩 한다. 같은 이름을 두고 겹쳐 다투지 않게 한다. */
@@ -120,13 +127,22 @@ export class DiagnosisExports {
 
   /**
    * 진단의 보고서를 내보낸다. 검토 대기 보고서가 없으면 아무것도 하지 않고 `null`이다.
+   * 기존 파일을 보일 때는 파일, 첨부 폴더, 내보낸 기록을 건드리지 않는다. 사용자가 파일을 고쳤을 수 있어서다. 지금 폴더 설정과 다른 곳에 있어도 그 파일을 보인다.
    * 파일을 만들지 못하면 오류를 던진다. 파일은 만들었지만 기록을 남기지 못한 경우(그사이 완료함)는 파일을 그대로 두고 결과를 돌려준다.
    */
-  export(diagnosisId: number): Promise<ExportedDiagnosisReport | null> {
+  export(diagnosisId: number): Promise<DiagnosisExportResult | null> {
     return this.lane.run(async () => {
       /** 내보낼 진단. */
       const diagnosis = this.options.diagnoses.get(diagnosisId);
       if (!diagnosis || diagnosis.status !== 'ready' || diagnosis.report === null) return null;
+      /** 마지막으로 내보낸 파일 경로. */
+      const lastPath = diagnosis.lastExport?.path;
+      // 지금 보고서를 이미 내보냈고 그 파일이 아직 있나요?
+      if (lastPath && hasExportedCurrentReport(diagnosis) && (await fileExists(lastPath))) {
+        this.options.logger.info('diagnosis-exports.existing-shown', { diagnosisId });
+        await this.reveal(diagnosisId, lastPath);
+        return { path: lastPath, fileName: basename(lastPath), existing: true };
+      }
       /** 만든 파일. */
       const exported = await exportDiagnosisReport({
         diagnosis,
@@ -142,7 +158,7 @@ export class DiagnosisExports {
       this.options.logger.info('diagnosis-exports.exported', { diagnosisId });
       // 파일은 이미 만들었으므로 보이지 못해도 내보내기는 성공이다.
       await this.reveal(diagnosisId, exported.path);
-      return exported;
+      return { ...exported, existing: false };
     });
   }
 

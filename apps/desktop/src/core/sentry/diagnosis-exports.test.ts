@@ -313,6 +313,18 @@ describe('내보낸 파일 보여 주기', () => {
     expect(logLines.join('\n')).not.toContain(result!.path);
   });
 
+  it('기존 파일을 보여 줄 때 파일 관리자를 열지 못해도 결과는 "기존 파일"이고 로그에 경로와 파일 이름이 없다', async () => {
+    const { exports, ready, logLines } = await setup({ revealFails: true });
+    const id = await ready();
+    const first = await exports.export(id);
+
+    const second = await exports.export(id);
+
+    expect(second).toEqual({ ...first, existing: true });
+    expect(logLines.filter((line) => line.includes('diagnosis-exports.reveal-failed'))).toHaveLength(2);
+    expect(logLines.join('\n')).not.toContain(first!.fileName);
+  });
+
   it('파일 열기는 마지막으로 내보낸 파일을 다시 보여 달라고 한다', async () => {
     const { exports, ready, revealed } = await setup();
     const id = await ready();

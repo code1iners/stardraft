@@ -1,5 +1,5 @@
 import { copyFile, lstat, mkdir, open, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { DiagnosisReport, DiagnosisReproduction, ReproductionImpossibleReason, SentryDiagnosis } from './sentry-diagnosis';
 
 /** 내보낸 보고서 하나. */
@@ -178,8 +178,8 @@ function bullets(items: readonly string[]): string {
 function evidenceLine(evidence: DiagnosisReport['evidence'][number], repository: string): string {
   /** 줄 범위. */
   const lines = evidence.startLine === evidence.endLine ? `${evidence.startLine}` : `${evidence.startLine}-${evidence.endLine}`;
-  /** 근거 파일의 경로. */
-  const path = evidence.repository === repository ? evidence.path : `${evidence.repository}/${evidence.path}`;
+  /** 근거 파일의 경로. 저장소 경로는 근거 검사와 같이 끝 구분자 같은 표기 차이를 무시하고 비교한다. */
+  const path = resolve(evidence.repository) === resolve(repository) ? evidence.path : `${evidence.repository}/${evidence.path}`;
   return `[근거 ${evidence.id}] ${oneLine(evidence.explanation)} — \`${path}:${lines}\`${evidence.located ? '' : ' (위치를 찾을 수 없음)'}`;
 }
 

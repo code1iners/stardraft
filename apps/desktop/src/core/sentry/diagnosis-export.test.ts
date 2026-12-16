@@ -329,6 +329,13 @@ describe('보고서 마크다운', () => {
     );
   });
 
+  it('저장소 경로의 끝 구분자만 다른 근거는 같은 저장소로 본다', () => {
+    /** 에이전트가 저장소 경로 끝에 구분자를 붙여 적은 보고서. */
+    const trailing: DiagnosisReport = { ...report(), evidence: [{ ...report().evidence[0]!, repository: '/fake/web/' }] };
+
+    expect(reportMarkdown(diagnosis(), trailing, 'x', [])).toContain('— `src/pay.ts:10-12`');
+  });
+
   it('위치를 찾지 못한 근거에는 그 사실을 적는다', () => {
     /** 위치를 못 찾은 근거만 있는 보고서. */
     const unlocated = { ...report(), evidence: [{ id: 2, explanation: '추정', repository: '/fake/web', path: 'x.ts', startLine: 3, endLine: 3, located: false }] };
@@ -397,10 +404,8 @@ describe('보고서 마크다운', () => {
     /** MCP를 실어 재현한 보고서의 마크다운. */
     const markdown = reportMarkdown(diagnosis(), withRun({ mcpServers: { loaded: ['playwright'], skipped: [{ name: 'docs', reason: 'missing-variable' }] } }), 'x', []);
 
-    for (const removed of [
-      ...['조직', '가짜 프로젝트', '레벨', '신규', '재발', '감지', '첫 발생', '최근 발생', '발생 수', '3회', '사용자 1명', '플랫폼', 'javascript'],
-      ...['Claude Code', '2.1.300', '걸린 시간', '134초', '생성 시각', '2026-11-26', 'MCP', 'playwright', 'docs'],
-    ])
-      expect(markdown).not.toContain(removed);
+    /** 파일에서 빼기로 한 이름과 값. */
+    const removedTexts = '조직,가짜 프로젝트,레벨,신규,재발,감지,첫 발생,최근 발생,발생 수,3회,사용자 1명,플랫폼,javascript,Claude Code,2.1.300,걸린 시간,134초,생성 시각,2026-11-26,MCP,playwright,docs'.split(',');
+    expect(removedTexts.filter((text) => markdown.includes(text))).toEqual([]);
   });
 });

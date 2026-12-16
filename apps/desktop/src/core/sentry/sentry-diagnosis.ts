@@ -196,7 +196,7 @@ export interface DiagnosisEventFacts {
   sourceMaps: SourceMapStatus;
   /** 없는 데이터 항목(스택트레이스 없음, 소스맵 적용 안 됨 등). 지침과 보고서에 그대로 적는다. */
   missingData: string[];
-  /** 스택 앞부분. 상세의 `오류 정보`에 보인다. 가장 안쪽 예외의 마지막 프레임부터 몇 줄이다. */
+  /** 스택 앞부분. 상세와 내보낸 파일의 `오류 정보`에 보인다. 가장 안쪽 예외의 마지막 프레임부터 몇 줄이다. */
   stackHead: string[];
 }
 

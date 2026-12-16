@@ -77,7 +77,7 @@ export const READ_ONLY_DIAGNOSIS_INSTRUCTIONS = `당신은 Stardraft의 오류 �
 - summary: 결론을 먼저 쓴 두세 문장의 요약입니다.
 - cause.text: 채택한 원인입니다. 근거를 가리킬 때는 문장 끝에 [근거 1]처럼 근거 id를 적습니다.
 - cause.confidence: high, medium, low 가운데 하나입니다.
-- improvements: 고칠 방향입니다. 항목마다 한 가지씩 씁니다. 코드를 고치지 않고 방향만 적습니다.
+- improvements: 고칠 방향입니다. 항목마다 고칠 자리(파일 경로와 줄, 또는 함수·변수 같은 식별자)와 바꿀 내용을 한 문장으로 씁니다. 코드는 쓰지 않습니다.
 - open_questions: 남은 의문, 채택하지 않은 가설, 부족한 데이터 때문에 확인하지 못한 점입니다.
 - evidence: 근거 목록입니다. id는 1부터 매깁니다. explanation은 근거를 설명하고 코드를 길게 옮겨 적지 않습니다. repository는 "# 읽을 저장소"의 경로를 그대로 씁니다. path는 그 저장소 루트 기준 상대 경로입니다. start_line과 end_line은 1부터 세고 끝 줄을 포함하며, 근거 하나는 한 파일의 연속된 줄 범위입니다.`;
 
@@ -139,7 +139,7 @@ export const REPRODUCING_DIAGNOSIS_INSTRUCTIONS = `당신은 Stardraft의 오류
 - reproduction.attachments: 재현 중 남긴 화면(png, jpg)과 로그(log, txt) 파일의 경로입니다. 사본 안의 파일만 적고, 사본 루트 기준 상대 경로로 씁니다. ${MAX_ATTACHMENTS}개, 합계 ${MAX_ATTACHMENT_BYTES / 1024 / 1024}MB까지만 실리므로 중요한 것부터 적습니다. 비밀 값이 든 파일은 적지 않습니다.
 - cause.text: 채택한 원인입니다. 근거를 가리킬 때는 문장 끝에 [근거 1]처럼 근거 id를 적습니다.
 - cause.confidence: high, medium, low 가운데 하나입니다.
-- improvements: 고칠 방향입니다. 항목마다 한 가지씩 씁니다. 방향만 적습니다.
+- improvements: 고칠 방향입니다. 항목마다 고칠 자리(파일 경로와 줄, 또는 함수·변수 같은 식별자)와 바꿀 내용을 한 문장으로 씁니다. 코드는 쓰지 않습니다.
 - open_questions: 남은 의문, 채택하지 않은 가설, 확인하지 못한 점입니다.
 - evidence: 근거 목록입니다. id는 1부터 매깁니다. explanation은 근거를 설명하고 코드를 길게 옮겨 적지 않습니다. repository는 "# 읽을 저장소"의 경로를 그대로 씁니다(사본 경로가 아닙니다). path는 저장소 루트 기준 상대 경로입니다. start_line과 end_line은 고치기 전 원래 코드의 줄 번호로 1부터 세고 끝 줄을 포함하며, 근거 하나는 한 파일의 연속된 줄 범위입니다.`;
 

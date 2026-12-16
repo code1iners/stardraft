@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppSnapshot, BundleSnapshot, DiagnosisSnapshot, ManualCheckRowSnapshot, ManualCheckSnapshot, PostStopSnapshot, ReviewSnapshot } from '../../shared/ipc';
+import type { AppEvent, AppSnapshot, BundleSnapshot, DiagnosisSnapshot, ManualCheckRowSnapshot, ManualCheckSnapshot, PostStopSnapshot, ReviewSnapshot } from '../../shared/ipc';
 import { BundleSections, DiscardEditConfirm, DirectiveForm, RequirementEditor, ThreadList, ToastStack } from './BundleDetail';
 import { DiagnosisFooter, DiagnosisHead, DiagnosisTabPanel, EvidenceItems, ReadyFooterView, RediagnosisForm, RediagnosisNotice } from './DiagnosisDetail';
 import { DraftsSection } from './DraftsSection';
@@ -8,7 +8,7 @@ import { ManualCheckModal } from './ManualCheck';
 import { PopoverContent, queueKeyTarget } from './PopoverView';
 import { PopoverMenu, menuKeyAction } from './PopoverMenu';
 import { ReviewContent } from './ReviewView';
-import { nextBundleAfter, resolveSelection } from './useReview';
+import { exportToastOf, nextBundleAfter, resolveSelection } from './useReview';
 import { UNSUPPORTED_REPRODUCTION } from './reproduction-fixtures';
 
 /** 창마다 처음 영역 펼침 상태. */
@@ -2559,16 +2559,34 @@ describe('펼친 창: 진단', () => {
     expect(text).toContain('마지막으로 내보낸 파일 내보낸 적 없음');
   });
 
-  it('내보내기 토스트는 "내보냈습니다: 파일 이름"과 [파일 위치 보기]를 보이고 [폴더 열기]는 없으며, 실패하면 단추 없이 알린다', () => {
-    /** 토스트 자리에 그린 글. */
-    const toastText = (exportToasts: { key: number; diagnosisId: number; fileName: string | null }[]) =>
-      textOf(<ToastStack bundles={[]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={exportToasts} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
+  describe('내보내기 토스트', () => {
+    /** main의 내보내기 알림을 받은 토스트 자리에 그린 글. */
+    const toastText = (event: AppEvent) =>
+      textOf(<ToastStack bundles={[]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={[{ ...exportToastOf(event)!, key: 1 }]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
 
-    expect(toastText([{ key: 1, diagnosisId: 1, fileName: '2026-11-26-가짜-WEB-1.md' }])).toContain('내보냈습니다: 2026-11-26-가짜-WEB-1.md 파일 위치 보기');
-    expect(toastText([{ key: 1, diagnosisId: 1, fileName: '2026-11-26-가짜-WEB-1.md' }])).not.toContain('폴더 열기');
-    expect(toastText([{ key: 2, diagnosisId: 1, fileName: null }])).toContain('내보내지 못했습니다');
-    expect(toastText([{ key: 2, diagnosisId: 1, fileName: null }])).not.toContain('파일 위치 보기');
-    expect(toastText([{ key: 2, diagnosisId: 1, fileName: null }])).not.toContain('폴더 열기');
+    it('새로 내보내면 "내보냈습니다: 파일 이름"과 [파일 위치 보기]를 보이고 [폴더 열기]는 없다', () => {
+      const text = toastText({ type: 'diagnosis-exported', diagnosisId: 1, fileName: '2026-11-26-가짜-WEB-1.md', existing: false });
+
+      expect(text).toContain('내보냈습니다: 2026-11-26-가짜-WEB-1.md 파일 위치 보기');
+      expect(text).not.toContain('이미');
+      expect(text).not.toContain('폴더 열기');
+    });
+
+    it('기존 파일을 보여 줬으면 "이미 내보냈습니다: 파일 이름"만 보이고 단추는 없다', () => {
+      const text = toastText({ type: 'diagnosis-exported', diagnosisId: 1, fileName: '2026-11-26-가짜-WEB-1.md', existing: true });
+
+      expect(text).toContain('이미 내보냈습니다: 2026-11-26-가짜-WEB-1.md');
+      expect(text).not.toContain('파일 위치 보기');
+      expect(text).not.toContain('폴더 열기');
+    });
+
+    it('내보내지 못하면 단추 없이 실패를 알린다', () => {
+      const text = toastText({ type: 'diagnosis-export-failed', diagnosisId: 1 });
+
+      expect(text).toContain('내보내지 못했습니다');
+      expect(text).not.toContain('파일 위치 보기');
+      expect(text).not.toContain('폴더 열기');
+    });
   });
 
   it('토스트의 [파일 위치 보기]는 그 진단 ID만 담은 파일 열기 명령을 보낸다', () => {
@@ -2577,7 +2595,7 @@ describe('펼친 창: 진단', () => {
     vi.stubGlobal('window', { stardraft: { send } });
     try {
       /** 토스트 묶음이 그린 요소. 훅을 쓰지 않아 함수로 직접 부른다. */
-      const element = ToastStack({ bundles: [], ignoreToast: null, failedToasts: [], stoppedToasts: [], exportToasts: [{ key: 1, diagnosisId: 7, fileName: '가짜.md' }], onRestore: () => {}, onCancelPost: () => {}, onStoppedAction: () => {}, onDismiss: () => {} });
+      const element = ToastStack({ bundles: [], ignoreToast: null, failedToasts: [], stoppedToasts: [], exportToasts: [{ key: 1, diagnosisId: 7, fileName: '가짜.md', existing: false }], onRestore: () => {}, onCancelPost: () => {}, onStoppedAction: () => {}, onDismiss: () => {} });
       /** 요소 트리에서 조건에 맞는 요소를 모두 찾는다. */
       const find = (node: unknown, match: (props: Record<string, unknown>) => boolean): Record<string, unknown>[] => {
         if (Array.isArray(node)) return node.flatMap((child) => find(child, match));

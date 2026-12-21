@@ -24,7 +24,8 @@ let repoC: string;
 
 beforeEach(() => {
   // macOS의 임시 폴더는 /var → /private/var 링크 아래에 있으므로 실제 경로로 잡는다.
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'stardraft-codex-')));
+  // 실행기의 `fs/promises` realpath처럼 Windows 8.3 짧은 이름(RUNNER~1)도 긴 이름으로 풀도록 native를 쓴다.
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'stardraft-codex-')));
   realCli = installFakeCli('0.163.0');
   linkedCli = join(root, 'bin', 'codex');
   mkdirSync(join(root, 'bin'));

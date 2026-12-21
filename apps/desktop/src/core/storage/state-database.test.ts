@@ -6,7 +6,7 @@ import type { BundledMention, MentionBundle, RepoCheck, UnsavedBundle } from '..
 import type { Draft, RunRecord } from '../drafts/draft';
 import type { BundleContext } from '../flow/bundle-context';
 import type { FlowEmployee } from '../ports/flow-api';
-import { openStateDatabase, SqliteStateStore, STATE_MIGRATIONS } from './state-database';
+import { openStateDatabase, SqliteStateStore, STATE_MIGRATIONS, type StateDatabase } from './state-database';
 
 /** 테스트마다 만드는 임시 폴더. */
 let dir: string;
@@ -15,9 +15,20 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'stardraft-state-'));
 });
 
+/** 테스트 안에서 연 DB. Windows는 열린 파일이 든 폴더를 지우지 못하므로 지우기 전에 모두 닫는다. */
+const opened: StateDatabase[] = [];
+
 afterEach(() => {
+  for (const db of opened.splice(0)) db.close();
   rmSync(dir, { recursive: true, force: true });
 });
+
+/** `openStateDatabase`로 열고, 테스트가 끝나면 닫히도록 적어 둔다. */
+function openDb(...args: Parameters<typeof openStateDatabase>): StateDatabase {
+  const db = openStateDatabase(...args);
+  opened.push(db);
+  return db;
+}
 
 /** 앞서 쓰던 가짜 계정. */
 const OLD_ACCOUNT: FlowEmployee = { userId: 'old@example.test', name: '옛 사용자', division: '옛 팀', email: 'old@example.test' };
@@ -35,7 +46,7 @@ describe('state.db 연결', () => {
   it('지운 행의 내용이 state.db 파일에 남지 않는다(secure_delete)', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
     db.exec('CREATE TABLE mentions (id INTEGER PRIMARY KEY, body TEXT NOT NULL)');
     /** 행 하나를 넣는 문장. */
     const insert = db.prepare('INSERT INTO mentions (body) VALUES (?)');
@@ -54,7 +65,7 @@ describe('30일이 지난 계정 지우기', () => {
   it('마지막으로 쓴 지 30일이 지난 보관 계정은 기준점·최소 기록까지 기록 전체를 지우고, 지운 글은 state.db와 WAL 어디에도 남지 않는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
     const store = new SqliteStateStore(db);
     await store.setAccount(OLD_ACCOUNT);
     await store.saveDetectedBundles(
@@ -96,7 +107,7 @@ describe('30일이 지난 계정 지우기', () => {
   });
 
   it('움직이는 계정은 오래 써도 지우지 않는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
     await store.saveDetectedBundles([bundle([mention('101')])], '101');
 
@@ -109,7 +120,7 @@ describe('계정별 보관', () => {
   it('다른 계정으로 바꾸면 지금 계정의 기록은 보이지 않게 보관되고, 돌아오면 묶음·최소 기록·기준점·담당 업무 감지 상태가 그대로 돌아온다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
     const [ready] = await store.saveDetectedBundles([bundle([mention('101')], { status: 'ready' })], '101');
     await store.setAssignmentState({ accountId: OLD_ACCOUNT.userId, enabledAt: 1_000, baselineReady: true, baselineAlarmId: '7', initialPostIds: [], pending: [] });
@@ -135,7 +146,7 @@ describe('계정별 보관', () => {
   });
 
   it('두 계정에 같은 멘션 위치와 업무 ID가 있어도 "이미 본 것"과 유일성은 계정 안에서만 걸린다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     /** 같은 업무 ID의 담당 업무. */
     const assignment = { taskId: 'same-task', authorId: 'author@example.test', authorName: '작성자', assignedAt: '20261020090100' };
     await store.setAccount(OLD_ACCOUNT);
@@ -166,7 +177,7 @@ describe('계정별 보관', () => {
   });
 
   it('대기열의 Flow 줄은 계정에 매여 보관되고, 다른 종류의 줄은 계정과 상관없이 남는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
     await store.setGenerationQueue([
       { kind: 'flow', targetId: 1, priority: 'resume' },
@@ -190,7 +201,7 @@ describe('계정별 보관', () => {
   });
 
   it('보관 중인 계정의 처리한 묶음도 최소 기록으로 바꿀 수 있고, 최소 기록은 그 계정에 남는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
     const [ignored] = await store.saveDetectedBundles([bundle([mention('101')], { status: 'ignored', processedAt: 2_000 })], '101');
     await switchTo(store, NEW_ACCOUNT);
@@ -206,7 +217,7 @@ describe('계정별 보관', () => {
   });
 
   it('계정을 넣기 전에 쌓인 기록은 처음 넣는 계정이 이어받는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles([bundle([mention('101')])], '101');
 
     await store.setAccount(OLD_ACCOUNT);
@@ -221,7 +232,7 @@ describe('계정별 보관', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 23으로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 23), '0.1.10');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 23), '0.1.10');
     // 지금 저장 코드는 뒤 형식의 열까지 쓰므로, 형식 23의 줄은 직접 넣는다.
     old.exec(`
       INSERT INTO account (id, user_id, name, division, email) VALUES (1, 'old@example.test', '옛 사용자', '옛 팀', 'old@example.test');
@@ -239,7 +250,7 @@ describe('계정별 보관', () => {
     old.close();
 
     /** 마지막 형식으로 올린 DB. */
-    const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.11');
+    const db = openDb(path, STATE_MIGRATIONS, '0.1.11');
     const store = new SqliteStateStore(db);
     await expect(store.getAccount()).resolves.toEqual(OLD_ACCOUNT);
     await expect(store.getBaselineAlarmId()).resolves.toBe('301');
@@ -266,9 +277,9 @@ describe('계정별 보관', () => {
   it('형식 23에서 올릴 때 계정을 넣은 적 없는 설치본은 채울 줄이 없다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    openStateDatabase(path, STATE_MIGRATIONS.slice(0, 23), '0.1.10').close();
+    openDb(path, STATE_MIGRATIONS.slice(0, 23), '0.1.10').close();
 
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.11'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.11'));
     await expect(store.getAccount()).resolves.toBeNull();
     await expect(store.listBundles()).resolves.toEqual([]);
     await expect(store.getBaselineAlarmId()).resolves.toBeNull();
@@ -333,7 +344,7 @@ describe('멘션 묶음', () => {
   it('새 묶음을 저장하면 ID를 받고 기준점을 옮기며, 다시 열어도 묶음·멘션·내 답이 그대로 읽힌다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
     const store = new SqliteStateStore(db);
 
     /** 저장한 묶음. */
@@ -351,7 +362,7 @@ describe('멘션 묶음', () => {
     db.close();
 
     /** 다시 연 저장소. */
-    const reopened = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const reopened = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     expect(saved.map((item) => item.id)).toEqual([1, 2]);
     expect(await reopened.getBaselineAlarmId()).toBe('103');
     expect(await reopened.listBundles()).toEqual([
@@ -370,7 +381,7 @@ describe('멘션 묶음', () => {
   });
 
   it('저장한 묶음을 다시 저장하면 상태·멘션·내 답을 그 값으로 맞춘다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     /** 처음 저장한 댓글 스레드 묶음. */
     const [first] = await store.saveDetectedBundles(
       [bundle([mention('101', { remarkId: '700' })], { answers: [{ answerId: '9', registeredDateTime: '20261020080000', excluded: false }] })],
@@ -400,7 +411,7 @@ describe('멘션 묶음', () => {
   });
 
   it('다른 묶음에 이미 든 멘션 위치를 저장하면 실패하고, 묶음과 기준점을 바꾸지 않는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles([bundle([mention('101')])], '101');
 
     await expect(store.saveDetectedBundles([bundle([mention('105', { senderName: '다른 이름' })]), bundle([mention('106', { postId: 'p2' })])], '106')).rejects.toThrow();
@@ -410,7 +421,7 @@ describe('멘션 묶음', () => {
   });
 
   it('묶음 ID는 계정을 바꿔도 겹치지 않는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
     await store.saveDetectedBundles([bundle([mention('101')])], '101');
 
@@ -422,7 +433,7 @@ describe('멘션 묶음', () => {
   });
 
   it('다른 계정으로 바꾸면 묶음과 멘션, 기준점이 보이지 않는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
     await store.saveDetectedBundles([bundle([mention('101')], { answers: [{ answerId: '9', registeredDateTime: '20261020080000', excluded: true }] })], '101');
 
@@ -437,7 +448,7 @@ describe('멘션 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 3으로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 3), '0.0.9');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 3), '0.0.9');
     /** 형식 3의 멘션 한 줄을 넣는 문장. */
     const insert = old.prepare(
       `INSERT INTO mention (post_id, remark_id, reply_id, project_id, alarm_id, sender_id, sender_name, registered_date_time, detected_at)
@@ -449,7 +460,7 @@ describe('멘션 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect(
       (await store.listBundles()).map((item) => [item.postId, item.remarkId, item.status, item.mentions.map((each) => [each.alarmId, each.text, each.answered])]),
@@ -462,7 +473,7 @@ describe('멘션 묶음', () => {
   it('묶음에 저장한 맥락(비교 기준)을 다시 열어도 그대로 읽고, 다시 저장하면 새 맥락으로 바꾼다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
     const store = new SqliteStateStore(db);
     /** 처음 조회한 맥락. */
     const context: BundleContext = {
@@ -485,7 +496,7 @@ describe('멘션 묶음', () => {
     db.close();
 
     /** 다시 연 저장소. */
-    const reopened = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const reopened = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     expect((await reopened.listBundles())[0]?.context).toEqual(context);
 
     /** 새로 조회한 맥락. */
@@ -498,7 +509,7 @@ describe('멘션 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 4로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 4), '0.0.9');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 4), '0.0.9');
     old
       .prepare(
         `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at)
@@ -508,7 +519,7 @@ describe('멘션 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await store.listBundles()).map((item) => [item.postTitle, item.context])).toEqual([['가짜 게시물', null]]);
   });
@@ -516,7 +527,7 @@ describe('멘션 묶음', () => {
   it('초안 실행의 결과(초안과 자동 선택의 내력, 실패 사유와 실패한 실행, 저장소 확인 필요 사유, 실행 기록)를 다시 열어도 그대로 읽는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     /** 저장할 초안. */
     const draft: Draft = {
       requirement: { text: '실제 서비스에서 재시도를 몇 번 하는지 알고 싶다.', summary: '재시도 횟수' },
@@ -568,7 +579,7 @@ describe('멘션 묶음', () => {
     );
 
     /** 다시 연 저장소에서 읽은 묶음. */
-    const reopened = await new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
+    const reopened = await new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
 
     expect(reopened.map(({ status, draft: saved, failure, repoCheck, runs }) => ({ status, draft: saved, failure, repoCheck, runs }))).toEqual([
       { status: 'ready', draft, failure: null, repoCheck: null, runs: [run] },
@@ -591,7 +602,7 @@ describe('멘션 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 5로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 5), '0.0.9');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 5), '0.0.9');
     old
       .prepare(
         `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at, context)
@@ -601,7 +612,7 @@ describe('멘션 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await store.listBundles()).map(({ status, draft, failure, repoCheck, runs }) => ({ status, draft, failure, repoCheck, runs }))).toEqual([
       { status: 'repo-check-needed', draft: null, failure: null, repoCheck: null, runs: [] },
@@ -612,7 +623,7 @@ describe('멘션 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 6으로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 6), '0.0.9');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 6), '0.0.9');
     /** 근거 위치 검증 전의 초안. 근거에 `located`가 없다. */
     const draft = {
       requirement: { text: '요구', summary: '요약' },
@@ -634,7 +645,7 @@ describe('멘션 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await store.listBundles()).map((bundle) => bundle.draft)).toEqual([
       { ...draft, evidence: draft.evidence.map((item) => ({ ...item, located: true })), autoSelection: null },
@@ -646,7 +657,7 @@ describe('멘션 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 7로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 7), '0.0.9');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 7), '0.0.9');
     /** 자동 선택 전의 초안. `autoSelection`이 없다. */
     const draft = {
       requirement: { text: '요구', summary: '요약' },
@@ -668,7 +679,7 @@ describe('멘션 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await store.listBundles()).map(({ draft: saved, failure: failed }) => ({ draft: saved, failure: failed }))).toEqual([
       { draft: { ...draft, autoSelection: null }, failure: null },
@@ -680,14 +691,14 @@ describe('멘션 묶음', () => {
   it('저장소 선택 창에서 고른 구성을 다시 열어도 순서 그대로 읽는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles(
       [bundle([mention('101')], { status: 'generating', userRepos: ['/fake/work/web', '/fake/work/api'] }), bundle([mention('102', { postId: '90000012' })])],
       '102',
     );
 
     /** 다시 연 저장소에서 읽은 묶음. */
-    const reopened = await new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
+    const reopened = await new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
 
     expect(reopened.map((item) => item.userRepos)).toEqual([['/fake/work/web', '/fake/work/api'], null]);
   });
@@ -696,7 +707,7 @@ describe('멘션 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 8로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 8), '0.0.9');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 8), '0.0.9');
     old
       .prepare(
         `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at)
@@ -706,7 +717,7 @@ describe('멘션 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await store.listBundles()).map(({ status, userRepos }) => ({ status, userRepos }))).toEqual([{ status: 'generating', userRepos: null }]);
   });
@@ -714,7 +725,7 @@ describe('멘션 묶음', () => {
   it('편집본과 받는 사람에서 뺀 사람을 다시 열어도 그대로 읽는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles(
       [
         bundle([mention('101')], { status: 'ready', editedText: '고친 초안\n\n둘째 문단', removedRecipients: ['other@example.test', 'third@example.test'] }),
@@ -724,7 +735,7 @@ describe('멘션 묶음', () => {
     );
 
     /** 다시 연 저장소에서 읽은 묶음. */
-    const reopened = await new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
+    const reopened = await new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
 
     expect(reopened.map(({ editedText, removedRecipients }) => ({ editedText, removedRecipients }))).toEqual([
       { editedText: '고친 초안\n\n둘째 문단', removedRecipients: ['other@example.test', 'third@example.test'] },
@@ -736,7 +747,7 @@ describe('멘션 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 9로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 9), '0.0.9');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 9), '0.0.9');
     old
       .prepare(
         `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at)
@@ -746,7 +757,7 @@ describe('멘션 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await store.listBundles()).map(({ editedText, removedRecipients }) => ({ editedText, removedRecipients }))).toEqual([
       { editedText: null, removedRecipients: [] },
@@ -755,7 +766,7 @@ describe('멘션 묶음', () => {
   it('덧붙인 지시, 고친 요구, 다시 만드는 중인 재생성을 다시 열어도 그대로 읽는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     /** 지시를 덧붙여 다시 만드는 중인 재생성. 직전 결과와 자동 선택으로 정한 저장소를 든다. */
     const regeneration = {
       path: 'directive' as const,
@@ -775,7 +786,7 @@ describe('멘션 묶음', () => {
     );
 
     /** 다시 연 저장소에서 읽은 묶음. */
-    const reopened = await new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
+    const reopened = await new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
 
     expect(reopened.map(({ directives, fixedRequirement, regeneration }) => ({ directives, fixedRequirement, regeneration }))).toEqual([
       { directives: ['더 짧게', '존댓말로'], fixedRequirement: null, regeneration },
@@ -787,7 +798,7 @@ describe('멘션 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 10으로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 10), '0.0.10');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 10), '0.0.10');
     old
       .prepare(
         `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at)
@@ -797,7 +808,7 @@ describe('멘션 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await store.listBundles()).map(({ directives, fixedRequirement, regeneration }) => ({ directives, fixedRequirement, regeneration }))).toEqual([
       { directives: [], fixedRequirement: null, regeneration: null },
@@ -807,7 +818,7 @@ describe('멘션 묶음', () => {
   it('게시 기록(보내기 전 기록, 올라간 글의 ID, 게시 실패의 사유)을 다시 열어도 그대로 읽는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles(
       [
         bundle([mention('101')], {
@@ -826,7 +837,7 @@ describe('멘션 묶음', () => {
     );
 
     /** 다시 연 저장소에서 읽은 묶음. */
-    const reopened = await new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
+    const reopened = await new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
 
     expect(reopened.map(({ status, posting }) => ({ status, posting }))).toEqual([
       { status: 'posting', posting: { body: '@[보낸 사람](sender@example.test) 답\n\n둘째 문단', sentAt: 5_000, postedId: null, failure: null, answeredMentions: [] } },
@@ -843,7 +854,7 @@ describe('멘션 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 12로 만든 DB. 게시 기록에 사유와 답한 범위가 없다. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 12), '0.0.12');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 12), '0.0.12');
     old
       .prepare(
         `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at, posting)
@@ -859,7 +870,7 @@ describe('멘션 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 연 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await store.listBundles()).map(({ posting }) => posting)).toEqual([
       { body: '답', sentAt: 5_000, postedId: '950000001', failure: null, answeredMentions: [{ postId: '90000011', remarkId: '700', replyId: '801' }] },
@@ -870,7 +881,7 @@ describe('멘션 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 12로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 12), '0.0.12');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 12), '0.0.12');
     old
       .prepare(
         `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at)
@@ -886,7 +897,7 @@ describe('멘션 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const [reopened] = await new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
+    const [reopened] = await new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
 
     expect(reopened?.watchedContext).toBeNull();
     expect(reopened?.mentions.map(({ answered, gone, goneExcluded }) => ({ answered, gone, goneExcluded }))).toEqual([
@@ -897,7 +908,7 @@ describe('멘션 묶음', () => {
   it('사라진 멘션, 사라짐 판정에서 빼기로 기록한 멘션, 변화 감시 내용을 다시 열어도 그대로 읽는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     /** 변화 감시가 조회한 맥락. */
     const watchedContext = {
       fetchedAt: 9_000,
@@ -917,7 +928,7 @@ describe('멘션 묶음', () => {
     );
 
     /** 다시 연 저장소에서 읽은 묶음. */
-    const [reopened] = await new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
+    const [reopened] = await new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0')).listBundles();
 
     expect(reopened?.status).toBe('source-gone');
     expect(reopened?.watchedContext).toEqual(watchedContext);
@@ -931,7 +942,7 @@ describe('멘션 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 11로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 11), '0.0.11');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 11), '0.0.11');
     old
       .prepare(
         `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at)
@@ -941,7 +952,7 @@ describe('멘션 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await store.listBundles()).map(({ status, posting }) => ({ status, posting }))).toEqual([{ status: 'ready', posting: null }]);
   });
@@ -968,7 +979,7 @@ describe('최소 기록', () => {
   it('묶음을 최소 기록으로 바꾸면 묶음·멘션·내 답은 지우고, 다시 열어도 최소 기록과 그 멘션 위치는 남는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles(
       [
         bundle([mention('101')], {
@@ -985,7 +996,7 @@ describe('최소 기록', () => {
     await store.archiveBundles([POSTED_RECORD]);
 
     /** 다시 연 저장소. */
-    const reopened = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const reopened = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     expect((await reopened.listBundles()).map(({ id, postId }) => ({ id, postId }))).toEqual([{ id: 2, postId: '90000012' }]);
     await expect(reopened.listMinimalRecords()).resolves.toEqual([POSTED_RECORD]);
     await expect(reopened.hasMentionLocation({ postId: '90000011', remarkId: '-1', replyId: '-1' })).resolves.toBe(true);
@@ -995,7 +1006,7 @@ describe('최소 기록', () => {
   it('최소 기록으로 바꾼 묶음의 Flow 원문·송신자 이름·초안·게시 본문은 state.db와 WAL 어디에도 남지 않는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
     const store = new SqliteStateStore(db);
     /** 지울 글. 파일에서 찾기 쉽게 길게 둔다. */
     const secret = (label: string) => `${label} ${'q'.repeat(40)}`;
@@ -1021,7 +1032,7 @@ describe('최소 기록', () => {
   });
 
   it('지운 묶음의 ID는 최소 기록으로 바꾼 뒤에도 다시 쓰지 않는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles([bundle([mention('101')], { status: 'ignored', processedAt: 6_000 })], '101');
     await store.archiveBundles([{ ...POSTED_RECORD, status: 'ignored', posted: null }]);
 
@@ -1032,7 +1043,7 @@ describe('최소 기록', () => {
   });
 
   it('다른 계정으로 바꾸면 최소 기록도 보이지 않는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
     await store.saveDetectedBundles([bundle([mention('101')], { status: 'ignored', processedAt: 6_000 })], '101');
     await store.archiveBundles([{ ...POSTED_RECORD, status: 'ignored', posted: null }]);
@@ -1047,7 +1058,7 @@ describe('최소 기록', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 13으로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 13), '0.0.13');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 13), '0.0.13');
     old
       .prepare(
         `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at)
@@ -1057,7 +1068,7 @@ describe('최소 기록', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await store.listBundles()).map(({ status, processedAt }) => ({ status, processedAt }))).toEqual([{ status: 'ignored', processedAt: 6_000 }]);
     await expect(store.listMinimalRecords()).resolves.toEqual([]);
@@ -1068,14 +1079,14 @@ describe('다시 켜기', () => {
   it('카운트다운 중에 앱이 꺼져 준비됨으로 돌린 표시를 다시 열어도 그대로 읽는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles(
       [bundle([mention('101')], { status: 'ready', quitDuringCountdown: true }), bundle([mention('102', { postId: '90000012' })], { status: 'generating' })],
       '102',
     );
 
     /** 다시 연 저장소. */
-    const reopened = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const reopened = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await reopened.listBundles()).map(({ status, quitDuringCountdown }) => ({ status, quitDuringCountdown }))).toEqual([
       { status: 'ready', quitDuringCountdown: true },
@@ -1086,7 +1097,7 @@ describe('다시 켜기', () => {
   it('남긴 초안 대기열을 다시 열어도 순서와 자리 그대로 읽고, 다시 남기면 앞서 남긴 것을 바꾼다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     await expect(store.getGenerationQueue()).resolves.toEqual([]);
 
     await store.setGenerationQueue([
@@ -1095,7 +1106,7 @@ describe('다시 켜기', () => {
       { kind: 'flow', targetId: 2, priority: 'auto' },
     ]);
     /** 다시 연 저장소. */
-    const reopened = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const reopened = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     await expect(reopened.getGenerationQueue()).resolves.toEqual([
       { kind: 'flow', targetId: 3, priority: 'resume' },
       { kind: 'flow', targetId: 1, priority: 'user' },
@@ -1111,7 +1122,7 @@ describe('다시 켜기', () => {
   it('묶음을 지우면 묶음·멘션·내 답을 지우고 최소 기록도 남기지 않으며, 지운 글은 state.db와 WAL 어디에도 남지 않는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
     const store = new SqliteStateStore(db);
     /** 지울 글. 파일에서 찾기 쉽게 길게 둔다. */
     const secret = (label: string) => `${label} ${'q'.repeat(40)}`;
@@ -1143,7 +1154,7 @@ describe('다시 켜기', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 21로 만든 DB. 시험 묶음 표시 열과 시험 멘션 표가 있다. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 21), '0.0.21');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 21), '0.0.21');
     /** 묶음 줄을 넣는 문장. 마지막 값이 시험 묶음 표시다. */
     const insertBundle = old.prepare(
       `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at, trial)
@@ -1171,7 +1182,7 @@ describe('다시 켜기', () => {
     old.close();
 
     /** 마지막 형식으로 올린 DB. */
-    const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
     const store = new SqliteStateStore(db);
 
     expect((await store.listBundles()).map(({ id, postId, status, mentions }) => [id, postId, status, mentions.length])).toEqual([[1, '90000011', 'ready', 1]]);
@@ -1189,7 +1200,7 @@ describe('다시 켜기', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 22로 만든 DB. 대기열 줄은 묶음 ID만 담는다. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 22), '0.0.22');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 22), '0.0.22');
     /** 대기열 한 줄을 넣는 문장. */
     const insertQueued = old.prepare('INSERT INTO draft_queue (position, bundle_id, priority) VALUES (?, ?, ?)');
     insertQueued.run(0, 3, 'resume');
@@ -1198,7 +1209,7 @@ describe('다시 켜기', () => {
     old.close();
 
     /** 마지막 형식으로 올린 DB. */
-    const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
     const store = new SqliteStateStore(db);
 
     await expect(store.getGenerationQueue()).resolves.toEqual([
@@ -1212,7 +1223,7 @@ describe('다시 켜기', () => {
     ]);
     db.close();
     /** 다시 연 저장소. */
-    const reopened = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const reopened = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     await expect(reopened.getGenerationQueue()).resolves.toEqual([
       { kind: 'sentry', targetId: 1, priority: 'resume' },
       { kind: 'flow', targetId: 1, priority: 'auto' },
@@ -1220,7 +1231,7 @@ describe('다시 켜기', () => {
   });
 
   it('저장하지 않은 묶음이 하나라도 있으면 지우지 못하고 아무것도 바꾸지 않는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles([bundle([mention('101')], { status: 'ready' })], '101');
 
     await expect(store.deleteBundles([1, 9])).rejects.toThrow();
@@ -1229,7 +1240,7 @@ describe('다시 켜기', () => {
   });
 
   it('다른 계정으로 바꾸면 남긴 초안 대기열도 보이지 않는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
     await store.setGenerationQueue([{ kind: 'flow', targetId: 1, priority: 'resume' }]);
 
@@ -1242,7 +1253,7 @@ describe('다시 켜기', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 14로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 14), '0.0.14');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 14), '0.0.14');
     old
       .prepare(
         `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at)
@@ -1252,7 +1263,7 @@ describe('다시 켜기', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     expect((await store.listBundles()).map(({ status, quitDuringCountdown }) => ({ status, quitDuringCountdown }))).toEqual([
       { status: 'posting', quitDuringCountdown: false },
@@ -1265,7 +1276,7 @@ describe('수동 요청 묶음', () => {
   it('기준점을 옮기지 않고 저장하며, 다시 열어도 수동 요청 표시가 남고 그 멘션 위치는 다시 감지하지 않을 위치다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     await store.setBaselineAlarmId('200');
 
     /** 저장한 수동 요청 묶음. 기준점 앞의 멘션이다. */
@@ -1273,14 +1284,14 @@ describe('수동 요청 묶음', () => {
 
     expect(saved).toMatchObject({ id: 1, manual: true, mentions: [expect.objectContaining({ alarmId: '101' })] });
     /** 다시 연 저장소. */
-    const reopened = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const reopened = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     expect((await reopened.listBundles()).map(({ id, manual, status }) => ({ id, manual, status }))).toEqual([{ id: 1, manual: true, status: 'generating' }]);
     await expect(reopened.getBaselineAlarmId()).resolves.toBe('200');
     await expect(reopened.hasMentionLocation({ postId: '90000011', remarkId: '-1', replyId: '-1' })).resolves.toBe(true);
   });
 
   it('최소 기록만 남은 멘션이면 그 최소 기록을 지우고 새 묶음을 함께 저장한다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles([bundle([mention('101')], { status: 'ignored', processedAt: 2_000 })], '101');
     await store.archiveBundles([
       { bundleId: 1, postId: '90000011', remarkId: '-1', mentions: [mention('101')], status: 'ignored', processedAt: 2_000, posted: null },
@@ -1296,7 +1307,7 @@ describe('수동 요청 묶음', () => {
   });
 
   it('멘션 위치가 다른 묶음에 이미 있으면 실패하고 최소 기록도 지우지 않는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles(
       [bundle([mention('101')], { status: 'ignored', processedAt: 2_000 }), bundle([mention('102', { postId: '90000012' })], { status: 'ready' })],
       '102',
@@ -1316,7 +1327,7 @@ describe('수동 요청 묶음', () => {
   it('담당 업무 수동 요청 묶음은 주어진 최소 기록을 지우고 업무 처리 기록과 함께 저장하며, 다시 열어도 추정 배정 시각 표시가 남고 같은 업무를 다시 만들지 않는다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
     const store = new SqliteStateStore(db);
     await store.setAccount(OLD_ACCOUNT);
     await store.setBaselineAlarmId('200');
@@ -1341,7 +1352,7 @@ describe('수동 요청 묶음', () => {
 
     expect(saved).toMatchObject({ id: 3, manual: true, assignment: estimated });
     /** 다시 연 저장소. */
-    const reopenedDb = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const reopenedDb = openDb(path, STATE_MIGRATIONS, '0.1.0');
     const reopened = new SqliteStateStore(reopenedDb);
     try {
       expect(await reopened.listBundles()).toMatchObject([{ id: 3, manual: true, status: 'generating', mentions: [], assignment: estimated }]);
@@ -1364,7 +1375,7 @@ describe('수동 요청 묶음', () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
     /** 형식 21로 만든 DB. */
-    const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 21), '0.1.9');
+    const old = openDb(path, STATE_MIGRATIONS.slice(0, 21), '0.1.9');
     old
       .prepare(
         `INSERT INTO mention_bundle (post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at)
@@ -1374,7 +1385,7 @@ describe('수동 요청 묶음', () => {
     old.close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.10'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.10'));
 
     expect((await store.listBundles()).map(({ status, manual }) => ({ status, manual }))).toEqual([{ status: 'ready', manual: false }]);
   });
@@ -1384,7 +1395,7 @@ describe('앱 내 업데이트', () => {
   it('서명 검증에 실패한 버전을 여럿 남기면 다시 열어도 모두 읽고, 같은 버전은 한 번만 남으며, 뺀 버전은 없다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const first = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const first = openDb(path, STATE_MIGRATIONS, '0.1.0');
     /** 처음 연 저장소. */
     const firstStore = new SqliteStateStore(first);
     await firstStore.addSignatureFailedVersion('0.3.0');
@@ -1393,7 +1404,7 @@ describe('앱 내 업데이트', () => {
     first.close();
 
     /** 다시 연 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
     await expect(store.getSignatureFailedVersions()).resolves.toEqual(['0.2.0', '0.3.0']);
 
     await store.removeSignatureFailedVersion('0.2.0');
@@ -1401,7 +1412,7 @@ describe('앱 내 업데이트', () => {
   });
 
   it('다른 계정으로 바꾸거나 계정을 지워도 서명 검증에 실패한 버전은 남는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
     await store.addSignatureFailedVersion('0.2.0');
 
@@ -1414,10 +1425,10 @@ describe('앱 내 업데이트', () => {
   it('형식 16에서 올리면 서명 검증에 실패한 버전이 없다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    openStateDatabase(path, STATE_MIGRATIONS.slice(0, 16), '0.0.16').close();
+    openDb(path, STATE_MIGRATIONS.slice(0, 16), '0.0.16').close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
     await expect(store.getSignatureFailedVersions()).resolves.toEqual([]);
   });
@@ -1425,7 +1436,7 @@ describe('앱 내 업데이트', () => {
   it('업데이트 시도를 남기면 다시 열어도 읽고, 바꾸면 마지막 것만 남으며, 지우면 없다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    const first = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+    const first = openDb(path, STATE_MIGRATIONS, '0.1.0');
     /** 처음 연 저장소. */
     const firstStore = new SqliteStateStore(first);
     await expect(firstStore.getUpdateAttempt()).resolves.toBeNull();
@@ -1434,7 +1445,7 @@ describe('앱 내 업데이트', () => {
     first.close();
 
     /** 다시 연 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.2.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.2.0'));
     await expect(store.getUpdateAttempt()).resolves.toEqual({ fromVersion: '0.1.0', toVersion: '0.2.0', attemptedAt: 1_000, rejected: true });
 
     await store.clearUpdateAttempt();
@@ -1442,7 +1453,7 @@ describe('앱 내 업데이트', () => {
   });
 
   it('다른 계정으로 바꾸거나 계정을 지워도 업데이트 시도는 남는다', async () => {
-    const store = new SqliteStateStore(openStateDatabase(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
+    const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
     await store.setUpdateAttempt({ fromVersion: '0.1.0', toVersion: '0.2.0', attemptedAt: 1_000, rejected: false });
 
@@ -1455,10 +1466,10 @@ describe('앱 내 업데이트', () => {
   it('형식 17에서 올리면 업데이트 시도가 없다', async () => {
     /** `state.db` 경로. */
     const path = join(dir, 'state.db');
-    openStateDatabase(path, STATE_MIGRATIONS.slice(0, 17), '0.1.0').close();
+    openDb(path, STATE_MIGRATIONS.slice(0, 17), '0.1.0').close();
 
     /** 마지막 형식으로 올린 저장소. */
-    const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.2.0'));
+    const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.2.0'));
 
     await expect(store.getUpdateAttempt()).resolves.toBeNull();
   });
@@ -1468,7 +1479,7 @@ it('담당 업무 기준과 별도 감지 사유를 재시작 후 복원하고 �
   /** 실제 데이터베이스 파일. */
   const path = join(dir, 'assignment.db');
   /** 첫 연결과 저장소. */
-  const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+  const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
   const store = new SqliteStateStore(db);
   await store.setAccount(OLD_ACCOUNT);
   await store.setBaselineAlarmId('77');
@@ -1479,7 +1490,7 @@ it('담당 업무 기준과 별도 감지 사유를 재시작 후 복원하고 �
   expect(await store.addAssignmentBundle(assigned, OLD_ACCOUNT.userId)).not.toBeNull();
   db.close();
   /** 다시 연 저장소. */
-  const reopenedDb = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+  const reopenedDb = openDb(path, STATE_MIGRATIONS, '0.1.0');
   const reopened = new SqliteStateStore(reopenedDb);
   try {
     expect(await reopened.getAssignmentState()).toMatchObject({ enabledAt: 1000, baselineReady: false });
@@ -1501,7 +1512,7 @@ it('같은 본문의 기존 멘션 묶음에 담당 업무 사유를 더해 저�
   /** 실제 데이터베이스 파일. */
   const path = join(dir, 'assignment-merge.db');
   /** 첫 연결과 저장소. */
-  const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+  const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
   const store = new SqliteStateStore(db);
   await store.setAccount(OLD_ACCOUNT);
   /** 먼저 감지한 본문 멘션 묶음. */
@@ -1511,7 +1522,7 @@ it('같은 본문의 기존 멘션 묶음에 담당 업무 사유를 더해 저�
   expect(await store.addAssignmentBundle({ ...saved!, assignment }, OLD_ACCOUNT.userId)).toMatchObject({ id: saved!.id, assignment });
   db.close();
   /** 다시 연 저장소. */
-  const reopenedDb = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+  const reopenedDb = openDb(path, STATE_MIGRATIONS, '0.1.0');
   const reopened = new SqliteStateStore(reopenedDb);
   try {
     expect(await reopened.listBundles()).toMatchObject([{ id: saved!.id, status: 'ready', assignment, mentions: [{ alarmId: '101', remarkId: '-1' }] }]);
@@ -1524,7 +1535,7 @@ it('담당 해제 기록과 담당 해제 상태를 재시작 뒤에도 복원�
   /** 실제 데이터베이스 파일. */
   const path = join(dir, 'assignment-removed.db');
   /** 첫 연결과 저장소. */
-  const db = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+  const db = openDb(path, STATE_MIGRATIONS, '0.1.0');
   const store = new SqliteStateStore(db);
   await store.setAccount(OLD_ACCOUNT);
   /** 해제 사유를 따로 둔 배정 자료. */
@@ -1533,7 +1544,7 @@ it('담당 해제 기록과 담당 해제 상태를 재시작 뒤에도 복원�
   const saved = await store.addAssignmentBundle(bundle([], { assignment, status: 'unassigned', processedAt: 5_000 }), OLD_ACCOUNT.userId);
   db.close();
   /** 다시 연 저장소. */
-  const reopenedDb = openStateDatabase(path, STATE_MIGRATIONS, '0.1.0');
+  const reopenedDb = openDb(path, STATE_MIGRATIONS, '0.1.0');
   const reopened = new SqliteStateStore(reopenedDb);
   try {
     expect(await reopened.listBundles()).toMatchObject([{ id: saved!.id, status: 'unassigned', assignment }]);
@@ -1548,7 +1559,7 @@ it('형식 19에서 올리면 이미 있던 최소 기록과 그 멘션 위치·
   /** `state.db` 경로. */
   const path = join(dir, 'state.db');
   /** 형식 19로 만든 DB. */
-  const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 19), '0.0.19');
+  const old = openDb(path, STATE_MIGRATIONS.slice(0, 19), '0.0.19');
   /** 게시됨 최소 기록. */
   const record = {
     bundleId: 1, postId: '90000011', remarkId: '-1', mentions: [{ postId: '90000011', remarkId: '-1', replyId: '-1' }],
@@ -1564,7 +1575,7 @@ it('형식 19에서 올리면 이미 있던 최소 기록과 그 멘션 위치·
   old.close();
 
   /** 마지막 형식으로 올린 저장소. */
-  const store = new SqliteStateStore(openStateDatabase(path, STATE_MIGRATIONS, '0.1.0'));
+  const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
   await expect(store.listMinimalRecords()).resolves.toEqual([record]);
   await expect(store.hasMentionLocation({ postId: '90000011', remarkId: '-1', replyId: '-1' })).resolves.toBe(true);
@@ -1574,7 +1585,7 @@ it('형식 18에서 올리면 이미 있던 묶음은 담당 업무 사유 없�
   /** `state.db` 경로. */
   const path = join(dir, 'state.db');
   /** 담당 업무 저장 구조가 생기기 전 형식 18로 만든 DB. */
-  const old = openStateDatabase(path, STATE_MIGRATIONS.slice(0, 18), '0.1.4');
+  const old = openDb(path, STATE_MIGRATIONS.slice(0, 18), '0.1.4');
   // 지금 저장 코드는 계정 표의 뒤 형식을 쓰므로, 형식 18의 계정 줄은 직접 넣는다.
   old.prepare("INSERT INTO account (id, user_id, name, division, email) VALUES (1, 'old@example.test', '옛 사용자', '옛 팀', 'old@example.test')").run();
   // 담당 업무 기능 전에 감지한 본문 묶음. 지금 저장소는 새 열까지 쓰므로 그 형식의 열만 직접 넣는다.
@@ -1587,7 +1598,7 @@ it('형식 18에서 올리면 이미 있던 묶음은 담당 업무 사유 없�
   old.close();
 
   /** 마지막 형식으로 올린 저장소. */
-  const upgradedDb = openStateDatabase(path, STATE_MIGRATIONS, '0.1.5');
+  const upgradedDb = openDb(path, STATE_MIGRATIONS, '0.1.5');
   const upgraded = new SqliteStateStore(upgradedDb);
   /** 같은 본문에 나중에 더한 배정 자료. */
   const assignment = { taskId: 'upgraded-task', authorId: 'author@example.test', authorName: '작성자', assignedAt: '20261020090100' };
@@ -1601,7 +1612,7 @@ it('형식 18에서 올리면 이미 있던 묶음은 담당 업무 사유 없�
   } finally { upgradedDb.close(); }
 
   /** 다시 연 저장소. */
-  const reopenedDb = openStateDatabase(path, STATE_MIGRATIONS, '0.1.5');
+  const reopenedDb = openDb(path, STATE_MIGRATIONS, '0.1.5');
   const reopened = new SqliteStateStore(reopenedDb);
   try {
     expect(await reopened.listBundles()).toMatchObject([{ status: 'ready', assignment }]);

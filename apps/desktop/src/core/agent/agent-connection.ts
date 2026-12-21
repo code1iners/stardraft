@@ -564,6 +564,14 @@ export class AgentConnection {
     if (outcome.type === 'completed' && isCheckRunPassed(outcome.output)) return { ok: true };
 
     details.errorOutput = checkRunErrorOutput(outcome);
+    // 앱을 켤 때마다 실패해도 로그만으로는 까닭을 가를 수 없어 결과 종류를 남긴다. CLI 출력은 개인 내용이 섞일 수 있어 남기지 않는다.
+    if (outcome.type !== 'cancelled') {
+      this.options.logger.warn('agent.check-run-failed', {
+        agent: this.agent,
+        outcome: outcome.type,
+        ...(outcome.type === 'failed' ? { failureReason: outcome.reason } : {}),
+      });
+    }
     if (outcome.type === 'failed' && outcome.reason === 'not-logged-in') return { ok: false, failure: { step: 'login', reason: 'not-logged-in' } };
     return { ok: false, failure: { step: 'run-check', reason: 'run-failed' } };
   }

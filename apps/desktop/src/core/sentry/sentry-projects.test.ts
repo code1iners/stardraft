@@ -121,6 +121,18 @@ describe('Sentry 프로젝트 등록: 등록할 프로젝트 목록', () => {
     expect(projects.state().candidates).toEqual({ status: 'loaded', incomplete: true, projects: [] });
   });
 
+  it('조직 하나의 목록만 권한이 없으면 토큰 확인 필요를 올리지 않고, 모든 조직이 그러면 올린다', async () => {
+    const { projects, connection, server } = await setup();
+    server.replyNext({ status: 200, body: [] }, { status: 403 });
+    await projects.loadCandidates();
+    expect(projects.state().candidates).toMatchObject({ status: 'loaded', incomplete: true });
+    expect(connection.state().problem).toBeNull();
+
+    server.replyNext({ status: 403 }, { status: 403 });
+    await projects.loadCandidates();
+    expect(connection.state().problem).not.toBeNull();
+  });
+
   it('모든 조직의 목록을 받지 못하면 실패 이유를 알린다', async () => {
     const { projects, server } = await setup();
     server.replyNext({ network: 'error' }, { network: 'error' });

@@ -48,6 +48,7 @@ import {
   WRITING_CHANGE_LABELS,
 } from './review-text';
 import { exportToastText } from './diagnosis-text';
+import { FooterMenu } from './FooterMenu';
 import { useSecondsLeft, type ExportToastState, type FailedToastState, type IgnoreToastState, type StoppedToastState, type ToastKind } from './useReview';
 
 /** 문체 검사에 걸린 문장과 근거 설명 옆에 작게 붙이는 말. */
@@ -975,29 +976,26 @@ interface RegenerateMenuProps {
   disabledChoices: readonly RegenerateChoice[];
 }
 
-/** 준비됨 묶음의 재생성 메뉴. 바닥 줄 위로 펼치고, 항목을 고르면 닫는다. */
+/** 준비됨 묶음의 재생성 메뉴. 바닥 줄 위로 펼치고, 항목을 고르거나 Esc나 바깥을 누르면 닫는다. */
 function RegenerateMenu({ onPick, disabledChoices }: RegenerateMenuProps) {
   return (
-    <details className="menu">
-      <summary className="btn">다시 만들기 ▾</summary>
-      <div className="menu-list" role="menu">
-        {REGENERATE_CHOICES.map(({ choice, label }) => (
-          <button
-            key={choice}
-            type="button"
-            role="menuitem"
-            className="menu-item"
-            disabled={disabledChoices.includes(choice)}
-            onClick={(event) => {
-              event.currentTarget.closest('details')?.removeAttribute('open');
-              onPick(choice);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </details>
+    <FooterMenu label="다시 만들기 ▾">
+      {REGENERATE_CHOICES.map(({ choice, label }) => (
+        <button
+          key={choice}
+          type="button"
+          role="menuitem"
+          className="menu-item"
+          disabled={disabledChoices.includes(choice)}
+          onClick={(event) => {
+            event.currentTarget.closest('details')?.removeAttribute('open');
+            onPick(choice);
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </FooterMenu>
   );
 }
 

@@ -36,6 +36,7 @@ import {
   type RediagnoseChoice,
 } from './diagnosis-text';
 import { circledNumber, formatTime } from './review-text';
+import { FooterMenu } from './FooterMenu';
 
 /** 진단 하나를 그리는 화면에 넘기는 값. */
 interface DiagnosisProps {
@@ -1036,7 +1037,7 @@ interface RediagnoseMenuProps {
   onPick: (choice: RediagnoseChoice) => void;
 }
 
-/** 검토 대기 보고서의 [다시 진단 ▾] 메뉴. 바닥 줄 위로 펼치고, 항목을 고르면 닫는다. */
+/** 검토 대기 보고서의 [다시 진단 ▾] 메뉴. 바닥 줄 위로 펼치고, 항목을 고르거나 Esc나 바깥을 누르면 닫는다. */
 function RediagnoseMenu({ onPick }: RediagnoseMenuProps) {
   /** 항목을 눌렀다. 메뉴를 닫고 고른 경로를 알린다. */
   const handlePick = (event: MouseEvent<HTMLButtonElement>, choice: RediagnoseChoice) => {
@@ -1045,22 +1046,19 @@ function RediagnoseMenu({ onPick }: RediagnoseMenuProps) {
   };
 
   return (
-    <details className="menu">
-      <summary className="btn">다시 진단 ▾</summary>
-      <div className="menu-list" role="menu">
-        {REDIAGNOSE_CHOICES.map(({ choice, label }) => (
-          <button
-            key={choice}
-            type="button"
-            role="menuitem"
-            className="menu-item"
-            onClick={(event) => handlePick(event, choice)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </details>
+    <FooterMenu label="다시 진단 ▾">
+      {REDIAGNOSE_CHOICES.map(({ choice, label }) => (
+        <button
+          key={choice}
+          type="button"
+          role="menuitem"
+          className="menu-item"
+          onClick={(event) => handlePick(event, choice)}
+        >
+          {label}
+        </button>
+      ))}
+    </FooterMenu>
   );
 }
 

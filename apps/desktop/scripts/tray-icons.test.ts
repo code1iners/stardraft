@@ -21,12 +21,12 @@ describe('배포 트레이 프레임', () => {
           expect(metadata.width).toBe(16 * image.scaleFactor);
           expect(metadata.height).toBe(metadata.width);
           expect(data[3]).toBe(0);
+          /** 보이는 픽셀에 쓰인 색. 픽셀마다 단언하면 기기가 바쁠 때 제한 시간을 넘기므로 색을 모아 한 번 단언한다. */
+          const colors = new Set<string>();
           for (let offset = 0; offset < data.length; offset += 4) {
-            if (data[offset + 3] === 0) continue;
-            expect(data[offset]).toBe(name === 'dark' ? 255 : 0);
-            expect(data[offset + 1]).toBe(data[offset]);
-            expect(data[offset + 2]).toBe(data[offset]);
+            if (data[offset + 3] !== 0) colors.add(data.subarray(offset, offset + 3).join());
           }
+          expect([...colors]).toEqual([name === 'dark' ? '255,255,255' : '0,0,0']);
         }
       }
       /** 같은 채움 형태의 반투명·불투명 프레임. */

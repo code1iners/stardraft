@@ -573,6 +573,26 @@ describe('에이전트 연결 확인: 작동 확인', () => {
     expect(connection.state().details.errorOutput).toBe('60초 안에 끝나지 않았습니다.');
   });
 
+  it('작동 확인이 실패하면 어떻게 끝났는지(결과 종류, 실패 이유)를 로그에 남기고 CLI 출력은 남기지 않는다', async () => {
+    /** 로그에 쓴 줄. */
+    const lines: string[] = [];
+    const { runner, connection, cliPath } = setupLoggedIn({ logger: createLogger([{ write: (line) => lines.push(line) }], new FakeClock()) });
+    /** 가짜 사용량 한도 문구. */
+    const text = 'Claude usage limit reached. Your limit will reset at 3pm.';
+    answerCheckRun(
+      runner,
+      cliPath,
+      exited(1, claudeStream(fakeClaudeEvent.init(), fakeClaudeEvent.apiError('rate_limit', text), fakeClaudeEvent.result({ is_error: true, result: text }))),
+    );
+
+    await connection.check();
+
+    /** 작동 확인 실패 한 줄. */
+    const entry = lines.map((line) => JSON.parse(line)).find((fields) => fields.event === 'agent.check-run-failed');
+    expect(entry).toMatchObject({ agent: 'claude-code', outcome: 'failed', failureReason: expect.any(String) });
+    expect(lines.join('')).not.toContain(text);
+  });
+
   it('스키마에 맞지 않는 결과면 작동 확인에서 멈춘다', async () => {
     const { runner, connection, cliPath } = setupLoggedIn();
     answerCheckRun(runner, cliPath, exited(0, claudeStream(fakeClaudeEvent.init(), fakeClaudeEvent.result({ result: '그냥 쓴 글' }))));

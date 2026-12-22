@@ -1,6 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppEvent, AppSnapshot, BundleSnapshot, DiagnosisSnapshot, ManualCheckRowSnapshot, ManualCheckSnapshot, PostStopSnapshot, ReviewSnapshot } from '../../shared/ipc';
+import {
+  REGENERATION_TEXT_MAX_LENGTH,
+  type AppEvent,
+  type AppSnapshot,
+  type BundleSnapshot,
+  type DiagnosisSnapshot,
+  type ManualCheckRowSnapshot,
+  type ManualCheckSnapshot,
+  type PostStopSnapshot,
+  type ReviewSnapshot,
+} from '../../shared/ipc';
 import { BundleSections, DiscardEditConfirm, DirectiveForm, RequirementEditor, ThreadList, ToastStack } from './BundleDetail';
 import { DiagnosisFooter, DiagnosisHead, DiagnosisTabPanel, EvidenceItems, ExportedPath, ReadyFooterView, RediagnosisForm, RediagnosisNotice } from './DiagnosisDetail';
 import { DraftsSection } from './DraftsSection';
@@ -954,6 +964,8 @@ describe('재생성', () => {
   it('지시를 덧붙이는 칸은 앞서 덧붙인 지시를 함께 넘긴다고 보이고, 편집한 초안이 있으면 버린다고 알린다. 빈 지시로는 다시 만들 수 없다', () => {
     /** 처음 지시를 덧붙이는 칸. */
     const first = renderToStaticMarkup(<DirectiveForm bundleId={4} directives={[]} edited={false} onClose={() => {}} />);
+    // main이 받지 않는 길이를 쓰면 보낸 글이 사라지므로 칸에서 막는다.
+    expect(first).toContain(`maxLength="${REGENERATION_TEXT_MAX_LENGTH}"`);
     /** 지시를 덧붙인 적이 있고 초안을 편집한 묶음의 칸. */
     const again = renderToStaticMarkup(<DirectiveForm bundleId={4} directives={['더 짧게', '존댓말로']} edited onClose={() => {}} />);
 
@@ -970,6 +982,7 @@ describe('재생성', () => {
   it('요구를 고치는 칸은 지금 요구를 채워 두고 "이 요구로 다시 만들기"를 두며, 덧붙인 지시가 지워진다고 알린다', () => {
     /** 지시를 덧붙인 적이 있는 묶음의 요구 칸. */
     const html = renderToStaticMarkup(<RequirementEditor bundleId={4} requirement="재시도 횟수를 알고 싶다." directiveCount={2} edited={false} onClose={() => {}} />);
+    expect(html).toContain(`maxLength="${REGENERATION_TEXT_MAX_LENGTH}"`);
     /** 초안을 편집한 묶음의 요구 칸. */
     const edited = renderToStaticMarkup(<RequirementEditor bundleId={4} requirement="재시도 횟수를 알고 싶다." directiveCount={0} edited onClose={() => {}} />);
 
@@ -2433,6 +2446,7 @@ describe('펼친 창: 진단', () => {
         /^ 지시 앞서 덧붙인 지시도 함께 넘깁니다\. 더 짧게 캐시를 먼저 의심해 줘 새 보고서가 나오면 지금 보고서를 바꿉니다\. 남기려면 먼저 내보내세요\. 취소 다시 진단 $/,
       );
       expect(markup).toContain('<textarea');
+      expect(markup).toContain(`maxLength="${REGENERATION_TEXT_MAX_LENGTH}"`);
       expect(markup.indexOf('<textarea')).toBeGreaterThan(markup.indexOf('캐시를 먼저 의심해 줘'));
       expect(markup).not.toContain('type="checkbox"');
       expect(text).not.toContain('재현도 다시 하기');

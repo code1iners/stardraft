@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type ReactNode } from 'react';
-import type { DiagnosisAttachmentSnapshot, DiagnosisReportSnapshot, DiagnosisSnapshot } from '../../shared/ipc';
+import { REGENERATION_TEXT_MAX_LENGTH, type DiagnosisAttachmentSnapshot, type DiagnosisReportSnapshot, type DiagnosisSnapshot } from '../../shared/ipc';
 import { StateTag } from './ReviewList';
 import { tabId, tabPanelId, UnderlineTabs } from './UnderlineTabs';
 import {
@@ -1005,6 +1005,7 @@ export function RediagnosisForm({ diagnosisId, directives, reproductionAllowed, 
         className="text-input regen-input"
         value={text}
         placeholder={DIRECTIVE_FORM_TEXT.placeholder}
+        maxLength={REGENERATION_TEXT_MAX_LENGTH}
         autoFocus
         onChange={handleChange}
       />

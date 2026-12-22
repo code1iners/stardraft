@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { REGENERATION_TEXT_MAX_LENGTH } from '../../shared/ipc';
 import type {
   BundleSnapshot,
   BundleStatusSnapshot,
@@ -1077,6 +1078,7 @@ export function DirectiveForm({ bundleId, directives, edited, onClose }: Directi
         className="text-input regen-input"
         value={text}
         placeholder="예: 더 짧게 써 주세요."
+        maxLength={REGENERATION_TEXT_MAX_LENGTH}
         autoFocus
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value)}
       />
@@ -1147,6 +1149,7 @@ export function RequirementEditor({ bundleId, requirement, directiveCount, edite
         className="text-input regen-input"
         aria-label="고친 요구"
         value={text}
+        maxLength={REGENERATION_TEXT_MAX_LENGTH}
         autoFocus
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value)}
       />

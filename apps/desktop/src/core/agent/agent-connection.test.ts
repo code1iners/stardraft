@@ -201,6 +201,39 @@ describe('에이전트 연결 확인: 찾기', () => {
     expect(runner.requests.filter(isShellRequest)).toHaveLength(1);
   });
 
+  it('로그인 셸을 못 읽은 채 연결됐으면 다음 실행 직전에 다시 읽어, 그 뒤 실행부터 사용자 PATH를 쓴다', async () => {
+    const cliPath = installCli('.local/bin');
+    const { runner, connection } = setup();
+    // 재부팅 직후처럼 첫 읽기만 제한 시간을 넘긴다.
+    runner.respondWhen(isShellRequest, { kind: 'timed-out', stdout: '', stderr: '' });
+    answerHealthyCli(runner, cliPath);
+    await connection.check();
+    expect(connection.state().details.pathSource).toBe('app');
+
+    runner.respondWhen(isShellRequest, exited(0, shellOutput([cliPath], SHELL_PATH)));
+    // 병렬 작업 여럿이 한꺼번에 시작해도 셸은 한 번만 띄운다.
+    await expect(Promise.all([connection.confirmForRun(), connection.confirmForRun()])).resolves.toEqual([true, true]);
+    await connection.confirmForRun();
+
+    expect(connection.processEnv()?.PATH).toBe(SHELL_PATH);
+    expect(connection.state()).toMatchObject({ progress: { status: 'connected' }, details: { pathSource: 'login-shell', cliCommand: 'claude' } });
+    expect(runner.requests.filter(isShellRequest)).toHaveLength(2);
+  });
+
+  it('로그인 셸이 늘 멈추면 세 번까지만 다시 읽고, 그 뒤에는 앱이 받은 PATH로 바로 실행한다', async () => {
+    const cliPath = installCli('.local/bin');
+    const { runner, connection } = setup();
+    runner.respondWhen(isShellRequest, { kind: 'timed-out', stdout: '', stderr: '' });
+    answerHealthyCli(runner, cliPath);
+    await connection.check();
+
+    for (let run = 0; run < 5; run += 1) await expect(connection.confirmForRun()).resolves.toBe(true);
+    await connection.check();
+
+    expect(runner.requests.filter(isShellRequest)).toHaveLength(4);
+    expect(connection.processEnv()?.PATH).toBe(`${join(home, '.local/bin')}:/usr/bin:/bin`);
+  });
+
   it('저장한 경로가 사라졌으면 다시 찾아 새 경로를 저장한다', async () => {
     const cliPath = installCli('.local/bin');
     const { runner, settingsStore, connection } = setup();

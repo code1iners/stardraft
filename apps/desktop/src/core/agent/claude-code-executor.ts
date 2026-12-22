@@ -18,7 +18,7 @@ import { CLAUDE_MAX_TURNS } from './claude-cli';
 import { withoutAgentApiKeys } from './cli-discovery';
 import { asRecord, failedOutcome, numberOrNull, parseJsonObject } from './executor-output';
 import type { ProcessInput, ProcessResult } from './process-runner';
-import { readingFileStep, searchingStep } from './progress-steps';
+import { readingFileStep, runningCommandStep, searchingStep } from './progress-steps';
 import { copySecretPatterns, ENV_FILE_PATTERNS, PERSONAL_SECRET_PATHS, reproductionEnv } from './reproduction-boundary';
 import { withDefaultSecretPatterns } from './secret-patterns';
 
@@ -362,6 +362,8 @@ class ClaudeStreamReader {
       step = readingFileStep(input.file_path);
     } else if ((use.name === 'Grep' || use.name === 'Glob') && typeof input.pattern === 'string') {
       step = searchingStep(input.pattern);
+    } else if (use.name === 'Bash' && typeof input.command === 'string') {
+      step = runningCommandStep(input.command);
     }
     if (step === null) return;
     this.lastStep = step;

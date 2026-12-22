@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { EXTRA_INSTRUCTIONS_MAX_LENGTH, SECRET_PATTERN_MAX_LENGTH, type AppSnapshot, type DraftSettingsSnapshot } from '../../shared/ipc';
 import { InlineConfirm } from './InlineConfirm';
 import { ManualCheckButton, ManualCheckModal } from './ManualCheck';
+import { useSaveOnWindowClose } from './useSaveOnWindowClose';
 
 /** "초안" 칸에 넘기는 값. */
 interface DraftsSectionProps {
@@ -56,6 +57,7 @@ export function ExtraInstructionsField({ draftSettings }: DraftSettingsFieldProp
     setSent(typed);
     void window.stardraft.send({ type: 'set-extra-instructions', text: typed });
   };
+  useSaveOnWindowClose(handleBlur);
 
   return (
     <div className="field">

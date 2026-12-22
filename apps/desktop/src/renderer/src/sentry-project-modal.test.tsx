@@ -107,6 +107,18 @@ describe('Sentry 프로젝트 편집 모달', () => {
 
     expect(html).toMatch(/<option value="qa" selected=""/);
   });
+
+  it('고를 환경을 받지 못했으면 까닭과 [다시 불러오기]를 환경 칸에 보인다', () => {
+    /** 받지 못한 상태의 편집 창 글자. */
+    const failed = textOf(markup({ editing: REGISTERED, candidates: { status: 'failed', reason: 'network' } }));
+
+    expect(failed).toMatch(/환경 모든 환경 production 연결할 수 없어 프로젝트 목록을 불러오지 못했습니다\. 인터넷 연결을 확인해 주세요\. 다시 불러오기 레벨/);
+    // 이 프로젝트의 조직만 받지 못한 때도 알리고, 이 프로젝트가 목록에 있으면 알리지 않는다.
+    expect(textOf(markup({ editing: REGISTERED, candidates: { ...LOADED, projects: [], incomplete: true } }))).toMatch(
+      /환경 모든 환경 production 일부 조직의 프로젝트 목록은 불러오지 못했습니다\. 다시 불러오기 레벨/,
+    );
+    expect(textOf(markup({ editing: REGISTERED, candidates: { ...LOADED, incomplete: true } }))).not.toContain('다시 불러오기');
+  });
 });
 
 describe('Sentry 프로젝트 모달: 재현 묶음', () => {

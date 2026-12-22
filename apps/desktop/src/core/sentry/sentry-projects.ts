@@ -348,7 +348,11 @@ export class SentryProjects {
         });
       }
     }
-    for (const failure of failures) this.options.connection.reportApiFailure(token, failure);
+    /** 모든 조직이 `403`인지 여부. 조직 하나만 그러면 토큰이 아니라 그 조직에 권한이 없는 것이다. */
+    const allForbidden = failures.length === organizations.length && failures.every((failure) => failure.kind === 'forbidden');
+    for (const failure of failures) {
+      if (failure.kind !== 'forbidden' || allForbidden) this.options.connection.reportApiFailure(token, failure);
+    }
     /** 이 조회의 첫 실패. */
     const first = failures[0];
     if (first && failures.length === organizations.length) {

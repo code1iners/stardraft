@@ -157,7 +157,11 @@ export class AssignmentDetection {
         dropCandidate();
         continue;
       }
-      if (!task.workerIds.some((id) => isSameFlowUser(id, account.userId))) continue;
+      // 담당자에 내가 없으면 다시 조회해도 같다. 다시 지정되면 새 알림이 온다.
+      if (!task.workerIds.some((id) => isSameFlowUser(id, account.userId))) {
+        dropCandidate();
+        continue;
+      }
       // 진행·피드백·보류처럼 요청이 아닌 범주도 다시 조회해도 같으므로, 완료와 함께 새 알림이 올 때까지 후보에서 뺀다.
       if (task.completion !== 'active') {
         dropCandidate();

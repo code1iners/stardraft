@@ -119,6 +119,7 @@ describe('최신 버전 다운로드 (/download/<os>)', () => {
       const response = await latestDownloadResponse(source, 'mac');
       expect(response.status).toBe(502);
       expect(response.headers.get('Cache-Control')).toBe('no-store');
+      expect(await response.text()).toContain(`https://github.com/${OWNER}/stardraft/releases`);
     }
   });
 });

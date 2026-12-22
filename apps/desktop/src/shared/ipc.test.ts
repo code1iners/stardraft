@@ -341,6 +341,16 @@ describe('렌더러가 보낸 명령 검사', () => {
     }
   });
 
+  it('쓰던 지시를 기억하는 명령은 묶음이나 진단의 ID와 상한 안의 글을 받고, 빈 글도 받는다', () => {
+    /** 온전한 명령. */
+    const command = { type: 'keep-unsent-directive', target: 'bundle', id: 3, text: '더 짧게' };
+    expect(parseAppCommand(command)).toEqual(command);
+    expect(parseAppCommand({ ...command, target: 'diagnosis', text: '' })).toEqual({ ...command, target: 'diagnosis', text: '' });
+    expect(parseAppCommand({ ...command, target: 'other' })).toBeNull();
+    expect(parseAppCommand({ ...command, id: 0 })).toBeNull();
+    expect(parseAppCommand({ ...command, text: '가'.repeat(REGENERATION_TEXT_MAX_LENGTH + 1) })).toBeNull();
+  });
+
   it('펼쳐 보기·접어 보기 명령은 보고 있던 묶음 ID나 null을 받는다', () => {
     expect(parseAppCommand({ type: 'expand-review', bundleId: 3 })).toEqual({ type: 'expand-review', bundleId: 3 });
     expect(parseAppCommand({ type: 'collapse-review', bundleId: null })).toEqual({ type: 'collapse-review', bundleId: null });

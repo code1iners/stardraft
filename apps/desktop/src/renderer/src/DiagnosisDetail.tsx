@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type ReactNode } from 'react';
-import type { DiagnosisAttachmentSnapshot, DiagnosisReportSnapshot, DiagnosisSnapshot } from '../../shared/ipc';
+import { REGENERATION_TEXT_MAX_LENGTH, type DiagnosisAttachmentSnapshot, type DiagnosisReportSnapshot, type DiagnosisSnapshot } from '../../shared/ipc';
 import { StateTag } from './ReviewList';
 import { tabId, tabPanelId, UnderlineTabs } from './UnderlineTabs';
 import {
@@ -36,6 +36,8 @@ import {
   type RediagnoseChoice,
 } from './diagnosis-text';
 import { circledNumber, formatTime } from './review-text';
+import { FooterMenu } from './FooterMenu';
+import { useUnsentDirective } from './useUnsentDirective';
 
 /** 진단 하나를 그리는 화면에 넘기는 값. */
 interface DiagnosisProps {
@@ -375,7 +377,7 @@ function DiagnosisFolds({ diagnosis, report }: DiagnosisReportProps) {
   return (
     <>
       <FoldSection title="요약" initiallyOpen>
-        <p>{report.summary}</p>
+        <p className="report-text">{report.summary}</p>
       </FoldSection>
       <FoldSection title="재현" detail={reproductionText(report.reproduction)} initiallyOpen>
         <ReproductionBody report={report} />
@@ -461,7 +463,7 @@ interface ReportSectionProps {
 function SummarySection({ report }: ReportSectionProps) {
   return (
     <Section title="요약">
-      <p>{report.summary}</p>
+      <p className="report-text">{report.summary}</p>
     </Section>
   );
 }
@@ -499,7 +501,7 @@ function ReproductionBody({ report }: ReportSectionProps) {
   }
   return (
     <>
-      {report.reproduction.method && <p>{report.reproduction.method}</p>}
+      {report.reproduction.method && <p className="report-text">{report.reproduction.method}</p>}
       {report.reproduction.result !== 'success' && report.reproduction.steps.length > 0 && <p className="small muted">시도한 것</p>}
       <TextList items={report.reproduction.steps} ordered />
       {report.omittedAttachments > 0 && <p className="small muted">{omittedAttachmentsText(report.omittedAttachments)}</p>}
@@ -769,6 +771,8 @@ interface DiagnosisFooterProps extends DiagnosisProps {
   windowKind?: DiagnosisWindowKind;
   /** 지시 입력을 열고 닫는 상태. 알림 줄의 [지시를 덧붙여 다시 진단]과 같은 것을 넘긴다. 없으면 이 바닥 줄이 스스로 기억한다. */
   directivePane?: DirectivePane;
+  /** 완료 명령을 보냈다. 작은 창이 다음 항목으로 넘어갈 때 쓴다. */
+  onCompleted?: () => void;
 }
 
 /**
@@ -778,12 +782,13 @@ interface DiagnosisFooterProps extends DiagnosisProps {
  * 다시 진단하는 중은 안내와 [취소]다(내보내기와 완료는 먼저 취소해야 한다).
  * 대기와 진행 중은 안내와 [취소], 진단 실패는 [완료]와 [다시 시도], 완료함은 안내만 둔다.
  */
-export function DiagnosisFooter({ diagnosis, windowKind = 'expanded', directivePane }: DiagnosisFooterProps) {
+export function DiagnosisFooter({ diagnosis, windowKind = 'expanded', directivePane, onCompleted }: DiagnosisFooterProps) {
   /** 이 진단에 취소·다시 시도·완료·연장 답 명령을 보낸다. */
   const send = (
     type: 'cancel-diagnosis' | 'retry-diagnosis' | 'retry-diagnosis-without-reproduction' | 'complete-diagnosis' | 'continue-diagnosis' | 'stop-diagnosis',
   ) => {
     void window.stardraft.send({ type, diagnosisId: diagnosis.id });
+    if (type === 'complete-diagnosis') onCompleted?.();
   };
   /** 진행 중인 재현하는 진단의 시간 연장 상태. 연장을 묻거나 마무리를 기다리는 중이 아니면 없다. */
   const extension = diagnosis.progress?.status === 'running' ? diagnosis.progress.extension : undefined;
@@ -966,7 +971,7 @@ interface RediagnosisFormProps {
  */
 export function RediagnosisForm({ diagnosisId, directives, reproductionAllowed, previousReproductionSucceeded, onClose }: RediagnosisFormProps) {
   /** 쓰고 있는 지시. */
-  const [text, setText] = useState('');
+  const { text, change, forget } = useUnsentDirective('diagnosis', diagnosisId);
   /** "재현도 다시 하기". */
   const [reproduce, setReproduce] = useState(!previousReproductionSucceeded);
   /** 지시를 덧붙여 다시 진단한다. 재현을 허용하지 않은 저장소에서는 재현 선택이 쓰이지 않는다. */
@@ -974,10 +979,16 @@ export function RediagnosisForm({ diagnosisId, directives, reproductionAllowed, 
     event.preventDefault();
     if (text.trim() === '') return;
     void window.stardraft.send({ type: 'rediagnose-with-directive', diagnosisId, directive: text, reproduce: reproductionAllowed && reproduce });
+    forget();
+    onClose();
+  };
+  /** 지시를 그만둔다. 쓰던 글도 버린다. */
+  const handleCancel = () => {
+    forget();
     onClose();
   };
   /** 지시 글이 바뀌었다. */
-  const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value);
+  const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => change(event.target.value);
   /** "재현도 다시 하기"를 켜거나 껐다. */
   const handleReproduceChange = (event: ChangeEvent<HTMLInputElement>) => setReproduce(event.target.checked);
 
@@ -1001,6 +1012,7 @@ export function RediagnosisForm({ diagnosisId, directives, reproductionAllowed, 
         className="text-input regen-input"
         value={text}
         placeholder={DIRECTIVE_FORM_TEXT.placeholder}
+        maxLength={REGENERATION_TEXT_MAX_LENGTH}
         autoFocus
         onChange={handleChange}
       />
@@ -1015,7 +1027,7 @@ export function RediagnosisForm({ diagnosisId, directives, reproductionAllowed, 
       )}
       <p className="small muted">{DIRECTIVE_FORM_TEXT.replaceNote}</p>
       <div className="regen-actions">
-        <button type="button" className="btn" onClick={onClose}>
+        <button type="button" className="btn" onClick={handleCancel}>
           취소
         </button>
         <span className="spacer" />
@@ -1033,7 +1045,7 @@ interface RediagnoseMenuProps {
   onPick: (choice: RediagnoseChoice) => void;
 }
 
-/** 검토 대기 보고서의 [다시 진단 ▾] 메뉴. 바닥 줄 위로 펼치고, 항목을 고르면 닫는다. */
+/** 검토 대기 보고서의 [다시 진단 ▾] 메뉴. 바닥 줄 위로 펼치고, 항목을 고르거나 Esc나 바깥을 누르면 닫는다. */
 function RediagnoseMenu({ onPick }: RediagnoseMenuProps) {
   /** 항목을 눌렀다. 메뉴를 닫고 고른 경로를 알린다. */
   const handlePick = (event: MouseEvent<HTMLButtonElement>, choice: RediagnoseChoice) => {
@@ -1042,22 +1054,19 @@ function RediagnoseMenu({ onPick }: RediagnoseMenuProps) {
   };
 
   return (
-    <details className="menu">
-      <summary className="btn">다시 진단 ▾</summary>
-      <div className="menu-list" role="menu">
-        {REDIAGNOSE_CHOICES.map(({ choice, label }) => (
-          <button
-            key={choice}
-            type="button"
-            role="menuitem"
-            className="menu-item"
-            onClick={(event) => handlePick(event, choice)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </details>
+    <FooterMenu label="다시 진단 ▾">
+      {REDIAGNOSE_CHOICES.map(({ choice, label }) => (
+        <button
+          key={choice}
+          type="button"
+          role="menuitem"
+          className="menu-item"
+          onClick={(event) => handlePick(event, choice)}
+        >
+          {label}
+        </button>
+      ))}
+    </FooterMenu>
   );
 }
 

@@ -34,7 +34,7 @@ export function menuKeyAction(key: string, current: number, enabled: readonly bo
 interface PopoverMenuProps {
   /** 최근 멘션 확인 상태. 항목이 막혔는지는 여기서 읽는다. */
   manualCheck: ManualCheckSnapshot;
-  /** "펼쳐 보기"를 쓸 수 있는지 여부. 펼칠 묶음이 없으면 항목을 두지 않는다. */
+  /** "펼쳐 보기"를 쓸 수 있는지 여부. 펼칠 묶음도 진단도 없으면 항목을 두지 않는다. */
   canExpand: boolean;
   /** "펼쳐 보기"를 골랐다. */
   onExpand: () => void;

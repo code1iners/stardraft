@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { REGENERATION_TEXT_MAX_LENGTH } from '../../shared/ipc';
 import type {
   BundleSnapshot,
   BundleStatusSnapshot,
@@ -48,6 +49,8 @@ import {
   WRITING_CHANGE_LABELS,
 } from './review-text';
 import { exportToastText } from './diagnosis-text';
+import { FooterMenu } from './FooterMenu';
+import { useUnsentDirective } from './useUnsentDirective';
 import { useSecondsLeft, type ExportToastState, type FailedToastState, type IgnoreToastState, type StoppedToastState, type ToastKind } from './useReview';
 
 /** 문체 검사에 걸린 문장과 근거 설명 옆에 작게 붙이는 말. */
@@ -407,6 +410,10 @@ function DraftEditor({ bundleId, draft, onCite }: DraftEditorProps) {
 
   /** 근거 번호가 붙은 글 자리에 편집기를 연다. 고치지 않고 벗어나면 다시 번호가 붙은 글이 된다. */
   const handleOpen = () => setEditing(true);
+  /** 근거 번호가 붙은 글을 눌렀다. 끌어서 고른 글이 있으면 복사하려는 것이므로 편집기를 열지 않는다. */
+  const handleBodyClick = () => {
+    if (window.getSelection()?.isCollapsed ?? true) handleOpen();
+  };
   /** 고친 텍스트를 편집본으로 저장한다. 원래 초안과 같아지면 main이 편집본을 지운다. */
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     setTyped(event.target.value);
@@ -433,8 +440,8 @@ function DraftEditor({ bundleId, draft, onCite }: DraftEditorProps) {
           onBlur={() => setEditing(false)}
         />
       ) : draft.canEdit ? (
-        // 근거 번호가 붙은 글은 입력 칸이 아니다. 글을 누르거나 아래 [초안 고치기]를 누를 때만 편집기를 연다.
-        <div className="draft-editor annotated" onClick={handleOpen}>
+        // 근거 번호가 붙은 글은 입력 칸이 아니다. 글을 누르거나(끌어서 고를 때는 빼고) 아래 [초안 고치기]를 누를 때만 편집기를 연다.
+        <div className="draft-editor annotated" onClick={handleBodyClick}>
           <DraftBody draft={draft} onCite={onCite} />
         </div>
       ) : draft.edited ? (
@@ -792,7 +799,8 @@ export function BundleFooter({ bundle, onIgnore, onRestore, onCancel, onRetry, o
     else sendRegeneration(bundle.id, choice);
   };
 
-  if (openPane === 'directive') {
+  // 쓰는 사이 담당에서 빠지는 등 다시 만들 수 없게 되면 main이 지시를 받지 않으므로 칸을 닫는다. 쓰던 글은 main에 남는다.
+  if (openPane === 'directive' && bundle.draft?.canRegenerate) {
     return (
       <footer className="review-foot stacked">
         <DirectiveForm bundleId={bundle.id} directives={bundle.directives} edited={bundle.draft?.edited === true} onClose={closePane} />
@@ -975,29 +983,26 @@ interface RegenerateMenuProps {
   disabledChoices: readonly RegenerateChoice[];
 }
 
-/** 준비됨 묶음의 재생성 메뉴. 바닥 줄 위로 펼치고, 항목을 고르면 닫는다. */
+/** 준비됨 묶음의 재생성 메뉴. 바닥 줄 위로 펼치고, 항목을 고르거나 Esc나 바깥을 누르면 닫는다. */
 function RegenerateMenu({ onPick, disabledChoices }: RegenerateMenuProps) {
   return (
-    <details className="menu">
-      <summary className="btn">다시 만들기 ▾</summary>
-      <div className="menu-list" role="menu">
-        {REGENERATE_CHOICES.map(({ choice, label }) => (
-          <button
-            key={choice}
-            type="button"
-            role="menuitem"
-            className="menu-item"
-            disabled={disabledChoices.includes(choice)}
-            onClick={(event) => {
-              event.currentTarget.closest('details')?.removeAttribute('open');
-              onPick(choice);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </details>
+    <FooterMenu label="다시 만들기 ▾">
+      {REGENERATE_CHOICES.map(({ choice, label }) => (
+        <button
+          key={choice}
+          type="button"
+          role="menuitem"
+          className="menu-item"
+          disabled={disabledChoices.includes(choice)}
+          onClick={(event) => {
+            event.currentTarget.closest('details')?.removeAttribute('open');
+            onPick(choice);
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </FooterMenu>
   );
 }
 
@@ -1046,12 +1051,18 @@ interface DirectiveFormProps {
  */
 export function DirectiveForm({ bundleId, directives, edited, onClose }: DirectiveFormProps) {
   /** 쓰고 있는 지시. */
-  const [text, setText] = useState('');
+  const { text, change, forget } = useUnsentDirective('bundle', bundleId);
   /** 지시를 덧붙여 다시 만든다. */
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (text.trim() === '') return;
     void window.stardraft.send({ type: 'regenerate-with-directive', bundleId, directive: text });
+    forget();
+    onClose();
+  };
+  /** 지시를 그만둔다. 쓰던 글도 버린다. */
+  const handleCancel = () => {
+    forget();
     onClose();
   };
 
@@ -1075,12 +1086,13 @@ export function DirectiveForm({ bundleId, directives, edited, onClose }: Directi
         className="text-input regen-input"
         value={text}
         placeholder="예: 더 짧게 써 주세요."
+        maxLength={REGENERATION_TEXT_MAX_LENGTH}
         autoFocus
-        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value)}
+        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => change(event.target.value)}
       />
       {edited && <p className="small warning-text">{DISCARD_EDIT_NOTE}</p>}
       <div className="regen-actions">
-        <button type="button" className="btn" onClick={onClose}>
+        <button type="button" className="btn" onClick={handleCancel}>
           취소
         </button>
         <span className="spacer" />
@@ -1145,6 +1157,7 @@ export function RequirementEditor({ bundleId, requirement, directiveCount, edite
         className="text-input regen-input"
         aria-label="고친 요구"
         value={text}
+        maxLength={REGENERATION_TEXT_MAX_LENGTH}
         autoFocus
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value)}
       />

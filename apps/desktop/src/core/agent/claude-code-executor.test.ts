@@ -610,6 +610,28 @@ describe('Claude Code 실행기: 진행 단계', () => {
     ]);
   });
 
+  it('재현하며 셸 명령을 띄우면 "명령 실행 중: 명령"으로 알린다', async () => {
+    const { runner, executor } = setup();
+    answerCli(
+      runner,
+      exited(
+        0,
+        stream(
+          fakeClaudeEvent.init(),
+          fakeClaudeEvent.toolUse('/fake/work/repo-a/src/RetryConfig.kt', 'toolu_1'),
+          fakeClaudeEvent.tools({ name: 'Bash', input: { command: 'pnpm test \\\n  retry', description: '가짜 설명' } }),
+          fakeClaudeEvent.result({ structured_output: {} }),
+        ),
+      ),
+    );
+    /** 알린 진행 단계. */
+    const progress: ExecutorProgress[] = [];
+
+    await executor.run(draftRequest({ onProgress: (step) => progress.push(step) }));
+
+    expect(progress.map(({ step }) => step)).toEqual(['파일 읽는 중: RetryConfig.kt', '명령 실행 중: pnpm test \\ retry']);
+  });
+
   it('여러 줄짜리 검색어는 한 줄로 줄여 알린다', async () => {
     const { runner, executor } = setup();
     answerCli(

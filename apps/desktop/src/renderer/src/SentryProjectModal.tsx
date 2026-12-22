@@ -187,16 +187,7 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
                 </option>
               ))}
             </select>
-            {candidates.status === 'failed' && (
-              <p className="field-error" role="alert">
-                {CANDIDATES_FAILURE_TEXT[candidates.reason]}{' '}
-                {candidates.reason !== 'no-token' && (
-                  <button type="button" className="btn link" onClick={() => void window.stardraft.send({ type: 'load-sentry-candidates' })}>
-                    다시 불러오기
-                  </button>
-                )}
-              </p>
-            )}
+            <CandidatesFailureNote candidates={candidates} />
             {candidates.status === 'loaded' && candidates.incomplete && (
               <p className="field-note muted">일부 조직의 프로젝트 목록은 불러오지 못했습니다.</p>
             )}
@@ -222,6 +213,13 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
             </option>
           ))}
         </select>
+        {/* 고를 환경은 프로젝트 목록에서 온다. 추가 창은 프로젝트 칸이 이미 알린다. */}
+        {editing && <CandidatesFailureNote candidates={candidates} />}
+        {editing && candidates.status === 'loaded' && candidates.incomplete && !candidates.projects.some((project) => project.projectId === editing.projectId) && (
+          <p className="field-note muted">
+            일부 조직의 프로젝트 목록은 불러오지 못했습니다. <ReloadCandidatesButton />
+          </p>
+        )}
       </div>
 
       <fieldset className="field plain-fieldset" disabled={saving}>
@@ -303,6 +301,28 @@ export function SentryProjectModal({ editing, registeredIds, candidates, reprodu
         </button>
       </div>
     </ModalDialog>
+  );
+}
+
+/** 프로젝트 목록을 받지 못한 까닭과 [다시 불러오기]. 받지 못한 것이 아니면 그리지 않는다. */
+function CandidatesFailureNote({ candidates }: Pick<SentryProjectModalProps, 'candidates'>) {
+  if (candidates.status !== 'failed') return null;
+  return (
+    <p className="field-error" role="alert">
+      {CANDIDATES_FAILURE_TEXT[candidates.reason]}{' '}
+      {candidates.reason !== 'no-token' && (
+        <ReloadCandidatesButton />
+      )}
+    </p>
+  );
+}
+
+/** 프로젝트 목록을 다시 받는 버튼. */
+function ReloadCandidatesButton() {
+  return (
+    <button type="button" className="btn link" onClick={() => void window.stardraft.send({ type: 'load-sentry-candidates' })}>
+      다시 불러오기
+    </button>
   );
 }
 

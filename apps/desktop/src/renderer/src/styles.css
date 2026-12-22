@@ -1468,9 +1468,13 @@ p.mention-text {
   margin-top: 6px;
 }
 
-/* 에이전트가 이해한 요구와 초안. 읽고 복사할 수 있게 글자를 고를 수 있다. */
+/* 에이전트가 이해한 요구, 초안, 진단 보고서, 근거. 읽고 복사할 수 있게 글자를 고를 수 있다. */
 .section-body p.requirement-text,
-.draft-text {
+.draft-text,
+.report-text,
+.cause-text,
+.diagnosis-list,
+.evidence-item p {
   user-select: text;
 }
 
@@ -1870,6 +1874,35 @@ button.cite:hover {
   background: var(--side);
 }
 
+/* 글자를 크게 키우면 작은 창이 원래 너비(380px)보다 좁게 놓인다. 버튼이 창 밖으로 밀리지 않게 줄을 바꾼다. */
+@media (max-width: 379px) {
+  .review-foot,
+  .modal-actions,
+  .regen-actions {
+    flex-wrap: wrap;
+  }
+
+  .modal-actions .btn,
+  .regen-actions .btn {
+    height: auto;
+    min-height: 28px;
+    white-space: normal;
+  }
+}
+
+/* 글자를 키워 창이 낮아지면 모달 안 목록이 눌려 보이지 않으므로, 목록 대신 모달을 통째로 스크롤한다. */
+@media (max-height: 360px) {
+  .modal {
+    max-height: calc(100% - 24px);
+    overflow-y: auto;
+  }
+
+  .modal .repo-choices,
+  .modal .manual-check-choices {
+    flex: none;
+  }
+}
+
 /* 저장소 대기의 노란 바닥 줄. 펼친 창은 [무시], 글, 나머지 버튼이 한 줄에 놓인다. */
 .review-foot.warn {
   background: var(--warn-bg);
@@ -2001,10 +2034,10 @@ textarea.regen-input {
   pointer-events: auto;
 }
 
-.toast span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* 작은 창에서도 까닭과 파일 이름이 다 보이게 줄을 바꾼다. */
+.toast > span:not(.visually-hidden) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .toast .btn.link {

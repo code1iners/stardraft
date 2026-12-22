@@ -2005,10 +2005,10 @@ textarea.regen-input {
   pointer-events: auto;
 }
 
-.toast span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* 작은 창에서도 까닭과 파일 이름이 다 보이게 줄을 바꾼다. */
+.toast > span:not(.visually-hidden) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .toast .btn.link {

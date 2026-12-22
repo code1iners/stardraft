@@ -2,6 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from 'react';
 import type { AppFolder, AppSnapshot, EditorSnapshot, UpdateSnapshot } from '../../shared/ipc';
 import { UPDATE_BUTTONS } from './UpdatePrompts';
 import { updateFieldView } from './update-text';
+import { useSaveOnWindowClose } from './useSaveOnWindowClose';
 
 /** 선택 상자에서 "처음 열 때 고르기"의 값. */
 const UNCHOSEN_VALUE = '';
@@ -70,6 +71,7 @@ export function EditorField({ editor, platform }: EditorFieldProps) {
     if (command.trim() === '' || command === savedCommand) return;
     void window.stardraft.send({ type: 'set-editor', choice: { kind: 'command', command } });
   };
+  useSaveOnWindowClose(handleSave);
   /** Enter를 치면 저장한다. */
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') handleSave();

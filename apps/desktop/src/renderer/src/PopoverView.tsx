@@ -102,7 +102,7 @@ interface QueueItem {
 /**
  * 작은 창의 대기열 보기. 처리되지 않은 묶음을 가장 오래된 미처리 멘션 순으로, 그 뒤에 완료하지 않은 진단을 감지한 순서로 하나씩 보인다.
  * 진단도 초안과 같은 차례(`2 / 6`)에 들어가고, 머리에 `진단` 태그가 붙는다.
- * 머리에 대기열 위치, ‹ › 이동, 상태 태그, ⋯ 메뉴("최근 멘션 확인"·"펼쳐 보기")가 있고, 무시하면 다음 묶음으로 넘어간다.
+ * 머리에 대기열 위치, ‹ › 이동, 상태 태그, ⋯ 메뉴("최근 멘션 확인"·"펼쳐 보기")가 있고, 무시하거나 진단을 완료하면 다음 항목으로 넘어간다.
  */
 function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: CompactReviewProps) {
   /** 묶음과 진단 상태, 열린 저장소 선택 창. */
@@ -145,6 +145,14 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
   /** 이동한 칸을 보인다. */
   const selectItem = (item: QueueItem) => (item.kind === 'draft' ? select(item.id) : setDiagnosisId(item.id));
 
+  /** 진단을 완료했다. 완료한 진단은 대기열에서 빠져 ‹ ›로 떠날 수 없으므로, 초안을 게시하거나 무시할 때처럼 다음 칸으로 넘어간다. */
+  const handleCompleted = (id: number) => {
+    /** 넘어갈 칸. */
+    const next = itemAfterLeaving(items, { kind: 'diagnosis', id });
+    if (next) selectItem(next);
+    else setDiagnosisId(null);
+  };
+
   /** 펼친 창을 연다. 작은 창은 main이 닫는다. */
   const handleExpand = () => {
     void window.stardraft.send({ type: 'expand-review', bundleId: selected?.id ?? null, diagnosisId: shownDiagnosis?.id ?? null });
@@ -168,7 +176,7 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
             onExpand={handleExpand}
           />
           <DiagnosisBody diagnosis={shownDiagnosis} windowKind="compact" directivePane={directivePane} />
-          <DiagnosisFooter diagnosis={shownDiagnosis} windowKind="compact" directivePane={directivePane} />
+          <DiagnosisFooter diagnosis={shownDiagnosis} windowKind="compact" directivePane={directivePane} onCompleted={() => handleCompleted(shownDiagnosis.id)} />
         </>
       ) : selected ? (
         <>
@@ -256,6 +264,13 @@ export function queueKeyTarget(press: QueueKeyPress, items: readonly QueueItem[]
   /** 보이는 칸의 대기열 위치. */
   const index = items.findIndex((item) => item.kind === current.kind && item.id === current.id);
   return index >= 0 ? items[index + step] : undefined;
+}
+
+/** 대기열에서 빠지는 칸을 떠날 때 넘어갈 칸. 바로 뒤, 없으면 바로 앞이다. 그 칸뿐이면 `null`. */
+export function itemAfterLeaving(items: readonly QueueItem[], leaving: QueueItem): QueueItem | null {
+  /** 떠나는 칸의 대기열 위치. */
+  const index = items.findIndex((item) => item.kind === leaving.kind && item.id === leaving.id);
+  return items[index + 1] ?? items[index - 1] ?? null;
 }
 
 /** 작은 창 머리에 넘기는 값. */

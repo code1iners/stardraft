@@ -769,6 +769,8 @@ interface DiagnosisFooterProps extends DiagnosisProps {
   windowKind?: DiagnosisWindowKind;
   /** 지시 입력을 열고 닫는 상태. 알림 줄의 [지시를 덧붙여 다시 진단]과 같은 것을 넘긴다. 없으면 이 바닥 줄이 스스로 기억한다. */
   directivePane?: DirectivePane;
+  /** 완료 명령을 보냈다. 작은 창이 다음 항목으로 넘어갈 때 쓴다. */
+  onCompleted?: () => void;
 }
 
 /**
@@ -778,12 +780,13 @@ interface DiagnosisFooterProps extends DiagnosisProps {
  * 다시 진단하는 중은 안내와 [취소]다(내보내기와 완료는 먼저 취소해야 한다).
  * 대기와 진행 중은 안내와 [취소], 진단 실패는 [완료]와 [다시 시도], 완료함은 안내만 둔다.
  */
-export function DiagnosisFooter({ diagnosis, windowKind = 'expanded', directivePane }: DiagnosisFooterProps) {
+export function DiagnosisFooter({ diagnosis, windowKind = 'expanded', directivePane, onCompleted }: DiagnosisFooterProps) {
   /** 이 진단에 취소·다시 시도·완료·연장 답 명령을 보낸다. */
   const send = (
     type: 'cancel-diagnosis' | 'retry-diagnosis' | 'retry-diagnosis-without-reproduction' | 'complete-diagnosis' | 'continue-diagnosis' | 'stop-diagnosis',
   ) => {
     void window.stardraft.send({ type, diagnosisId: diagnosis.id });
+    if (type === 'complete-diagnosis') onCompleted?.();
   };
   /** 진행 중인 재현하는 진단의 시간 연장 상태. 연장을 묻거나 마무리를 기다리는 중이 아니면 없다. */
   const extension = diagnosis.progress?.status === 'running' ? diagnosis.progress.extension : undefined;

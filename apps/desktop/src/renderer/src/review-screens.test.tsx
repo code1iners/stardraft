@@ -5,7 +5,7 @@ import { BundleSections, DiscardEditConfirm, DirectiveForm, RequirementEditor, T
 import { DiagnosisFooter, DiagnosisHead, DiagnosisTabPanel, EvidenceItems, ExportedPath, ReadyFooterView, RediagnosisForm, RediagnosisNotice } from './DiagnosisDetail';
 import { DraftsSection } from './DraftsSection';
 import { ManualCheckModal } from './ManualCheck';
-import { PopoverContent, queueKeyTarget } from './PopoverView';
+import { PopoverContent, itemAfterLeaving, queueKeyTarget } from './PopoverView';
 import { PopoverMenu, menuKeyAction } from './PopoverMenu';
 import { ReviewContent } from './ReviewView';
 import { exportToastOf, nextBundleAfter, resolveSelection } from './useReview';
@@ -321,6 +321,12 @@ describe('작은 창 대기열 ← → 이동', () => {
       expect(queueKeyTarget(press('ArrowRight', { [modifier]: true }), QUEUE, middle)).toBeUndefined();
     }
     expect(queueKeyTarget(press('ArrowRight', { typing: true }), QUEUE, middle)).toBeUndefined();
+  });
+
+  it('진단을 완료해 대기열에서 빠지면 바로 뒤 항목으로, 뒤에 없으면 바로 앞 항목으로 넘어가고, 그것뿐이면 없다', () => {
+    expect(itemAfterLeaving([...QUEUE, { kind: 'diagnosis', id: 4 }], { kind: 'diagnosis', id: 3 })).toEqual({ kind: 'diagnosis', id: 4 });
+    expect(itemAfterLeaving(QUEUE, { kind: 'diagnosis', id: 3 })).toEqual({ kind: 'draft', id: 11 });
+    expect(itemAfterLeaving([{ kind: 'diagnosis', id: 3 }], { kind: 'diagnosis', id: 3 })).toBeNull();
   });
 
   it('화살표가 아닌 키는 무시한다', () => {

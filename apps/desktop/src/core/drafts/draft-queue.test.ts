@@ -2748,8 +2748,8 @@ it.each(['existing', 'self', 'completed', 'unknown', 'unassigned', 'comment'] as
   await settle();
   expect(bundles.state()).toEqual([]);
   expect(executor.requests).toEqual([]);
-  // 다시 조회해도 같은 상태 범주는 보류하지 않고 새 알림이 올 때까지 후보에서 뺀다.
-  if (kind === 'unknown') expect((await stateStore.getAssignmentState())?.pending).toEqual([]);
+  // 다시 조회해도 같은 상태 범주와 담당자에 내가 없는 업무는 보류하지 않고 새 알림이 올 때까지 후보에서 뺀다.
+  if (kind === 'unknown' || kind === 'unassigned') expect((await stateStore.getAssignmentState())?.pending).toEqual([]);
 });
 
 it.each([

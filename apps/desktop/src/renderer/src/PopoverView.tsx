@@ -206,7 +206,7 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
             <span className="popover-logo" aria-hidden="true" />
             <strong>{snapshot.appName}</strong>
             <span className="spacer" />
-            <PopoverMenu manualCheck={snapshot.manualCheck} canExpand={bundles.length > 0} onExpand={handleExpand} />
+            <PopoverMenu manualCheck={snapshot.manualCheck} canExpand={bundles.length > 0 || diagnoses.length > 0} onExpand={handleExpand} />
             <SettingsButton />
           </header>
           <EmptyDetection snapshot={snapshot} />

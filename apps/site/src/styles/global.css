@@ -1635,5 +1635,5 @@ table.states th {
   margin-top: 8px;
   font-size: 12px;
   text-align: center;
-  color: color-mix(in srgb, var(--muted) 80%, transparent);
+  color: var(--muted);
 }

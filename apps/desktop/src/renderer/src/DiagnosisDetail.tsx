@@ -37,6 +37,7 @@ import {
 } from './diagnosis-text';
 import { circledNumber, formatTime } from './review-text';
 import { FooterMenu } from './FooterMenu';
+import { useUnsentDirective } from './useUnsentDirective';
 
 /** 진단 하나를 그리는 화면에 넘기는 값. */
 interface DiagnosisProps {
@@ -970,7 +971,7 @@ interface RediagnosisFormProps {
  */
 export function RediagnosisForm({ diagnosisId, directives, reproductionAllowed, previousReproductionSucceeded, onClose }: RediagnosisFormProps) {
   /** 쓰고 있는 지시. */
-  const [text, setText] = useState('');
+  const { text, change, forget } = useUnsentDirective('diagnosis', diagnosisId);
   /** "재현도 다시 하기". */
   const [reproduce, setReproduce] = useState(!previousReproductionSucceeded);
   /** 지시를 덧붙여 다시 진단한다. 재현을 허용하지 않은 저장소에서는 재현 선택이 쓰이지 않는다. */
@@ -978,10 +979,16 @@ export function RediagnosisForm({ diagnosisId, directives, reproductionAllowed, 
     event.preventDefault();
     if (text.trim() === '') return;
     void window.stardraft.send({ type: 'rediagnose-with-directive', diagnosisId, directive: text, reproduce: reproductionAllowed && reproduce });
+    forget();
+    onClose();
+  };
+  /** 지시를 그만둔다. 쓰던 글도 버린다. */
+  const handleCancel = () => {
+    forget();
     onClose();
   };
   /** 지시 글이 바뀌었다. */
-  const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value);
+  const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => change(event.target.value);
   /** "재현도 다시 하기"를 켜거나 껐다. */
   const handleReproduceChange = (event: ChangeEvent<HTMLInputElement>) => setReproduce(event.target.checked);
 
@@ -1020,7 +1027,7 @@ export function RediagnosisForm({ diagnosisId, directives, reproductionAllowed, 
       )}
       <p className="small muted">{DIRECTIVE_FORM_TEXT.replaceNote}</p>
       <div className="regen-actions">
-        <button type="button" className="btn" onClick={onClose}>
+        <button type="button" className="btn" onClick={handleCancel}>
           취소
         </button>
         <span className="spacer" />

@@ -1166,6 +1166,12 @@ export interface ReviewSnapshot {
   repoPicker: RepoPickerSnapshot | null;
 }
 
+/** 지시를 덧붙이는 대상. 다시 만들 묶음이나 다시 진단할 진단이다. */
+export type UnsentDirectiveTarget = 'bundle' | 'diagnosis';
+
+/** 대상마다 ID로 찾는, 쓰다가 보내지 않은 지시. */
+export type UnsentDirectives = Record<UnsentDirectiveTarget, Record<number, string>>;
+
 /** 에디터에서 열기에 쓸 에디터. 찾은 에디터를 고르거나, `{file}`·`{line}` 자리를 넣은 명령 한 줄을 직접 지정한다. */
 export type EditorChoiceSnapshot = { kind: 'app'; appId: string } | { kind: 'command'; command: string };
 
@@ -1292,6 +1298,8 @@ export interface AppSnapshot {
   editor: EditorSnapshot;
   /** 멘션 묶음과 창마다 영역 펼침 상태. */
   review: ReviewSnapshot;
+  /** 쓰다가 보내지 않은 지시. 지시 칸을 열 때만 읽으므로 바뀌어도 알리지 않는다. */
+  unsentDirectives: UnsentDirectives;
   /** 최근 멘션 확인. */
   manualCheck: ManualCheckSnapshot;
   /** 설정 "초안" 칸의 추가 지침과 비밀 파일 패턴. */
@@ -1513,6 +1521,8 @@ export type AppCommand =
   | { type: 'expand-review'; bundleId: number | null; diagnosisId?: number | null }
   /** 펼친 창을 닫고 작은 창을 연다. 보고 있던 묶음을 고른 채로 연다. */
   | { type: 'collapse-review'; bundleId: number | null; diagnosisId?: number | null }
+  /** 쓰던 지시를 앱이 켜져 있는 동안 기억한다. 빈 글이면 잊는다. */
+  | { type: 'keep-unsent-directive'; target: UnsentDirectiveTarget; id: number; text: string }
   /** 창의 영역을 접거나 편다. */
   | { type: 'set-review-section'; window: ReviewWindow; section: ReviewSection; open: boolean }
   /** [게시]. 준비됨 묶음의 5초 카운트다운을 시작한다. 게시할 수 없는 묶음이면 main이 무시한다. 게시 본문은 main이 묶음에서 만든다. */
@@ -1854,6 +1864,13 @@ export function parseAppCommand(value: unknown): AppCommand | null {
       if (candidate.diagnosisId === undefined || candidate.diagnosisId === null) return { type: candidate.type, bundleId: candidate.bundleId };
       return isDiagnosisIdInput(candidate.diagnosisId) ? { type: candidate.type, bundleId: candidate.bundleId, diagnosisId: candidate.diagnosisId } : null;
     }
+    case 'keep-unsent-directive':
+      return (candidate.target === 'bundle' || candidate.target === 'diagnosis') &&
+        isBundleIdInput(candidate.id) &&
+        typeof candidate.text === 'string' &&
+        candidate.text.length <= REGENERATION_TEXT_MAX_LENGTH
+        ? { type: 'keep-unsent-directive', target: candidate.target, id: candidate.id, text: candidate.text }
+        : null;
     case 'set-review-section':
       return isReviewWindow(candidate.window) && isReviewSection(candidate.section) && typeof candidate.open === 'boolean'
         ? { type: 'set-review-section', window: candidate.window, section: candidate.section, open: candidate.open }

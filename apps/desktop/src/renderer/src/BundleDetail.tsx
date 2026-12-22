@@ -50,6 +50,7 @@ import {
 } from './review-text';
 import { exportToastText } from './diagnosis-text';
 import { FooterMenu } from './FooterMenu';
+import { useUnsentDirective } from './useUnsentDirective';
 import { useSecondsLeft, type ExportToastState, type FailedToastState, type IgnoreToastState, type StoppedToastState, type ToastKind } from './useReview';
 
 /** 문체 검사에 걸린 문장과 근거 설명 옆에 작게 붙이는 말. */
@@ -798,7 +799,8 @@ export function BundleFooter({ bundle, onIgnore, onRestore, onCancel, onRetry, o
     else sendRegeneration(bundle.id, choice);
   };
 
-  if (openPane === 'directive') {
+  // 쓰는 사이 담당에서 빠지는 등 다시 만들 수 없게 되면 main이 지시를 받지 않으므로 칸을 닫는다. 쓰던 글은 main에 남는다.
+  if (openPane === 'directive' && bundle.draft?.canRegenerate) {
     return (
       <footer className="review-foot stacked">
         <DirectiveForm bundleId={bundle.id} directives={bundle.directives} edited={bundle.draft?.edited === true} onClose={closePane} />
@@ -1049,12 +1051,18 @@ interface DirectiveFormProps {
  */
 export function DirectiveForm({ bundleId, directives, edited, onClose }: DirectiveFormProps) {
   /** 쓰고 있는 지시. */
-  const [text, setText] = useState('');
+  const { text, change, forget } = useUnsentDirective('bundle', bundleId);
   /** 지시를 덧붙여 다시 만든다. */
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (text.trim() === '') return;
     void window.stardraft.send({ type: 'regenerate-with-directive', bundleId, directive: text });
+    forget();
+    onClose();
+  };
+  /** 지시를 그만둔다. 쓰던 글도 버린다. */
+  const handleCancel = () => {
+    forget();
     onClose();
   };
 
@@ -1080,11 +1088,11 @@ export function DirectiveForm({ bundleId, directives, edited, onClose }: Directi
         placeholder="예: 더 짧게 써 주세요."
         maxLength={REGENERATION_TEXT_MAX_LENGTH}
         autoFocus
-        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value)}
+        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => change(event.target.value)}
       />
       {edited && <p className="small warning-text">{DISCARD_EDIT_NOTE}</p>}
       <div className="regen-actions">
-        <button type="button" className="btn" onClick={onClose}>
+        <button type="button" className="btn" onClick={handleCancel}>
           취소
         </button>
         <span className="spacer" />

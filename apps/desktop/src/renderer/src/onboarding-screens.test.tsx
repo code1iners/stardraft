@@ -73,6 +73,7 @@ function snapshot(onboarding: OnboardingSnapshot, overrides: Partial<AppSnapshot
       diagnoses: [],
       repoPicker: null,
     },
+    unsentDirectives: { bundle: {}, diagnosis: {} },
     manualCheck: { canOpen: false, sheet: null },
     draftSettings: { extraInstructions: '', defaultSecretPatterns: ['.env'], extraSecretPatterns: [] },
     parallelWork: { count: 1, running: 0 },

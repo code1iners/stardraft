@@ -131,6 +131,7 @@ function snapshot(bundles: BundleSnapshot[], overrides: Partial<AppSnapshot> = {
     launchAtLogin: true,
     editor: { choice: null, installed: [], picker: null },
     review: { bundles, diagnoses: [], sections: SECTIONS, repoPicker: null },
+    unsentDirectives: { bundle: {}, diagnosis: {} },
     manualCheck: { canOpen: true, sheet: null },
     draftSettings: { extraInstructions: '', defaultSecretPatterns: ['.env'], extraSecretPatterns: [] },
     parallelWork: { count: 1, running: 0 },

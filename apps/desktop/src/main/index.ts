@@ -63,6 +63,7 @@ import { ReviewSections } from './review-sections';
 import { hardenRenderers } from './security';
 import { systemClock } from './system-clock';
 import { AppTray, type TrayView } from './tray';
+import { UnsentDirectiveStore } from './unsent-directives';
 import { electronUpdateFeed } from './update-feed';
 
 /** 트레이 아이콘. 변수로 붙잡아 두지 않으면 가비지 컬렉션으로 사라진다. */
@@ -617,6 +618,7 @@ function start(): void {
       posting: bundlePosting,
       repoPicker,
       reviewSections: new ReviewSections(),
+      unsentDirectives: new UnsentDirectiveStore(),
       editorOpener,
       manualCheck,
       draftSettings,

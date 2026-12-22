@@ -62,6 +62,7 @@ import type { AppWindows } from './app-windows';
 import { siteSectionUrl } from './download-site';
 import { isAppRendererUrl } from './renderer-page';
 import type { ReviewSections } from './review-sections';
+import type { UnsentDirectiveStore } from './unsent-directives';
 import { flowUrlOf, manualCheckSnapshot, reviewSnapshot, type ProjectLookup } from './review-snapshot';
 
 /** IPC가 부르는 main의 일. */
@@ -106,6 +107,8 @@ export interface IpcServices {
   repoPicker: RepoPicker;
   /** 작은 창과 펼친 창의 영역 펼침 상태. */
   reviewSections: ReviewSections;
+  /** 쓰다가 보내지 않은 지시. */
+  unsentDirectives: UnsentDirectiveStore;
   /** 근거의 "에디터에서 열기"와 설정 "일반"의 에디터. */
   editorOpener: EditorOpener;
   /** 최근 멘션 확인 시트. */
@@ -315,6 +318,7 @@ function currentSnapshot(services: IpcServices): AppSnapshot {
     launchAtLogin: launchAtLogin.enabled(),
     editor: editorSnapshot(services.editorOpener.state()),
     review: currentReviewSnapshot(services),
+    unsentDirectives: services.unsentDirectives.state(),
     manualCheck: currentManualCheckSnapshot(services),
     draftSettings: draftSettingsSnapshot(services.draftSettings.state()),
     parallelWork: parallelWorkSnapshot(services),
@@ -343,6 +347,7 @@ async function runCommand(services: IpcServices, command: AppCommand): Promise<v
     posting,
     repoPicker,
     reviewSections,
+    unsentDirectives,
     editorOpener,
     manualCheck,
     draftSettings,
@@ -602,6 +607,9 @@ async function runCommand(services: IpcServices, command: AppCommand): Promise<v
       return;
     case 'collapse-review':
       await windows.collapseReview(command.bundleId, command.diagnosisId ?? null);
+      return;
+    case 'keep-unsent-directive':
+      unsentDirectives.keep(command.target, command.id, command.text);
       return;
     case 'set-review-section':
       reviewSections.set(command.window, command.section, command.open);

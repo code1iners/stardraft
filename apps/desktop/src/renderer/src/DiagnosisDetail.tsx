@@ -375,7 +375,7 @@ function DiagnosisFolds({ diagnosis, report }: DiagnosisReportProps) {
   return (
     <>
       <FoldSection title="요약" initiallyOpen>
-        <p>{report.summary}</p>
+        <p className="report-text">{report.summary}</p>
       </FoldSection>
       <FoldSection title="재현" detail={reproductionText(report.reproduction)} initiallyOpen>
         <ReproductionBody report={report} />
@@ -461,7 +461,7 @@ interface ReportSectionProps {
 function SummarySection({ report }: ReportSectionProps) {
   return (
     <Section title="요약">
-      <p>{report.summary}</p>
+      <p className="report-text">{report.summary}</p>
     </Section>
   );
 }
@@ -499,7 +499,7 @@ function ReproductionBody({ report }: ReportSectionProps) {
   }
   return (
     <>
-      {report.reproduction.method && <p>{report.reproduction.method}</p>}
+      {report.reproduction.method && <p className="report-text">{report.reproduction.method}</p>}
       {report.reproduction.result !== 'success' && report.reproduction.steps.length > 0 && <p className="small muted">시도한 것</p>}
       <TextList items={report.reproduction.steps} ordered />
       {report.omittedAttachments > 0 && <p className="small muted">{omittedAttachmentsText(report.omittedAttachments)}</p>}

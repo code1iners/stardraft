@@ -408,6 +408,10 @@ function DraftEditor({ bundleId, draft, onCite }: DraftEditorProps) {
 
   /** 근거 번호가 붙은 글 자리에 편집기를 연다. 고치지 않고 벗어나면 다시 번호가 붙은 글이 된다. */
   const handleOpen = () => setEditing(true);
+  /** 근거 번호가 붙은 글을 눌렀다. 끌어서 고른 글이 있으면 복사하려는 것이므로 편집기를 열지 않는다. */
+  const handleBodyClick = () => {
+    if (window.getSelection()?.isCollapsed ?? true) handleOpen();
+  };
   /** 고친 텍스트를 편집본으로 저장한다. 원래 초안과 같아지면 main이 편집본을 지운다. */
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     setTyped(event.target.value);
@@ -434,8 +438,8 @@ function DraftEditor({ bundleId, draft, onCite }: DraftEditorProps) {
           onBlur={() => setEditing(false)}
         />
       ) : draft.canEdit ? (
-        // 근거 번호가 붙은 글은 입력 칸이 아니다. 글을 누르거나 아래 [초안 고치기]를 누를 때만 편집기를 연다.
-        <div className="draft-editor annotated" onClick={handleOpen}>
+        // 근거 번호가 붙은 글은 입력 칸이 아니다. 글을 누르거나(끌어서 고를 때는 빼고) 아래 [초안 고치기]를 누를 때만 편집기를 연다.
+        <div className="draft-editor annotated" onClick={handleBodyClick}>
           <DraftBody draft={draft} onCite={onCite} />
         </div>
       ) : draft.edited ? (

@@ -27,6 +27,12 @@ import { suspectsGlobalFailure } from './run-failures';
 /** 버전 확인, 로그인 확인, 모델 목록 명령의 제한 시간(밀리초). */
 const CLI_COMMAND_TIMEOUT_MS = 10_000;
 
+/**
+ * 로그인 셸을 읽지 못했을 때 다시 읽어 보는 최대 횟수. 재부팅 직후처럼 PC가 바빠 한때 못 읽은 것은 되살리고,
+ * rc 파일이 늘 멈추는 사용자가 실행마다 제한 시간만큼 기다리지는 않게 한다.
+ */
+const LOGIN_SHELL_RETRIES = 3;
+
 /** 에이전트 연결 확인의 네 단계. 화면의 연결선 네 마디다. 넷째 `run-check`는 점검 실행(화면 이름 "작동 확인")이다. */
 export type AgentCheckStep = 'find' | 'version' | 'login' | 'run-check';
 
@@ -156,7 +162,7 @@ type FindResult =
  * 에이전트 하나의 연결 확인. CLI를 찾고, 버전, 로그인, 작동 확인(점검 실행)을 차례로 확인한다. 에이전트마다 다른 것은 `AgentCli`가 정한다.
  * 앱을 시작할 때와 설정 "에이전트" 칸을 열 때 돌고, 실행이 전역 실패를 의심하게 끝나거나 CLI 버전이 바뀐 것을 알아채면 다시 돈다.
  * 찾은 절대 경로는 `settings.json`에 두고, 그 경로가 사라졌거나 다시 찾을 때만 다시 찾는다.
- * 로그인 셸에서 읽은 PATH는 자식 프로세스 환경에 쓰려고 들고 있는다.
+ * 로그인 셸에서 읽은 PATH는 자식 프로세스 환경에 쓰려고 들고 있는다. 읽지 못했으면 다음 확인이나 실행 직전에 몇 번 더 읽어 본다.
  */
 export class AgentConnection {
   /** 이 에이전트의 실행기. 점검 실행과 선택·초안 실행이 이 연결 확인이 찾은 CLI와 환경으로 돈다. */
@@ -169,6 +175,10 @@ export class AgentConnection {
   private readonly listeners = new Set<(state: AgentConnectionState) => void>();
   /** 마지막으로 읽은 자식 프로세스 PATH. 로그인 셸은 필요할 때만 다시 띄운다. */
   private childPath: ChildPath | null = null;
+  /** 로그인 셸을 더 읽어 볼 수 있는 횟수. 셸부터 새로 찾을 때 다시 채운다. */
+  private shellRetriesLeft = LOGIN_SHELL_RETRIES;
+  /** 진행 중인 로그인 셸 다시 읽기. 병렬 작업이 한꺼번에 시작해도 셸을 한 번만 띄운다. */
+  private shellRetry: Promise<void> | null = null;
   /** 마지막 확인이 찾은 CLI 경로. 실행기가 이 경로로 띄운다. */
   private cliPath: string | null = null;
   /** 마지막으로 끝난 찾기 단계가 CLI를 찾았는지 여부. */
@@ -271,6 +281,7 @@ export class AgentConnection {
     const version = result.kind === 'exited' && result.exitCode === 0 ? parseCliVersion(result.stdout) : null;
     if (version === confirmed) {
       this.lastVersion = version;
+      await this.retryLoginShell();
       return true;
     }
 
@@ -426,9 +437,14 @@ export class AgentConnection {
       cliPath = saved;
     }
 
-    // 저장한 경로를 그대로 쓰면 로그인 셸은 처음 한 번만 띄운다. 다시 찾을 때는 설치 뒤 바뀐 PATH를 읽으려고 다시 띄운다.
+    // 저장한 경로를 그대로 쓰면 로그인 셸은 처음 읽을 때까지만 띄운다. 다시 찾을 때는 설치 뒤 바뀐 PATH를 읽으려고 다시 띄운다.
+    if (cliPath !== null) await this.retryLoginShell();
     /** 자식 프로세스 PATH. */
-    const childPath = cliPath !== null && this.childPath ? this.childPath : await this.readChildPath();
+    let childPath = cliPath === null ? null : this.childPath;
+    if (childPath === null) {
+      this.shellRetriesLeft = LOGIN_SHELL_RETRIES;
+      childPath = await this.readChildPath();
+    }
     if (cliPath === null) cliPath = await this.searchCli(childPath, details);
 
     details.pathSource = childPath.source;
@@ -441,8 +457,7 @@ export class AgentConnection {
         ? { ...childPath, path: prependPathEntry(childPath.path, parentDir(cliPath, this.options.platform), this.options.platform) }
         : childPath;
     details.cliPath = cliPath;
-    details.cliCommand = await this.terminalCommandFor(cliPath, childPath);
-    details.updateCommand = this.cli.updateCommand(await realpath(cliPath).catch(() => cliPath), details.cliCommand);
+    Object.assign(details, await this.commandsFor(cliPath, childPath));
     return { ok: true, cliPath, childPath: usedPath, changed: cliPath !== saved };
   }
 
@@ -489,6 +504,45 @@ export class AgentConnection {
       ...(read.kind === 'failed' ? { detail: read.detail } : {}),
     });
     return appPath;
+  }
+
+  /**
+   * 로그인 셸을 읽지 못해 앱이 받은 PATH를 쓰고 있으면 다시 읽는다. 읽으면 그 뒤에 띄우는 자식 프로세스부터 사용자 PATH를 쓴다.
+   * 앱이 받은 PATH에는 node나 Homebrew 폴더가 없어, 그대로 두면 에이전트가 저장소의 도구와 MCP 서버를 띄우지 못한다.
+   */
+  private async retryLoginShell(): Promise<void> {
+    if (this.options.platform === 'win32' || this.childPath?.source !== 'app') return;
+    if (this.shellRetry === null) {
+      if (this.shellRetriesLeft === 0) return;
+      this.shellRetriesLeft -= 1;
+      this.shellRetry = this.rereadChildPath(this.childPath).finally(() => {
+        this.shellRetry = null;
+      });
+    }
+    await this.shellRetry;
+  }
+
+  /** 로그인 셸을 다시 읽어 `previous`를 바꾼다. 읽는 사이에 다른 확인이 PATH를 새로 정했으면 버린다. */
+  private async rereadChildPath(previous: ChildPath): Promise<void> {
+    /** 다시 읽은 PATH. */
+    const childPath = await this.readChildPath();
+    if (childPath.source !== 'login-shell' || this.childPath !== previous) return;
+    this.childPath = childPath;
+    this.options.logger.info('agent.login-shell-recovered', { agent: this.agent });
+
+    // "자세히"의 PATH 출처와 명령 카드도 새 PATH에 맞춘다.
+    if (this.cliPath === null) return;
+    /** 새 PATH에 맞춘 명령. */
+    const commands = await this.commandsFor(this.cliPath, childPath);
+    if (this.childPath !== childPath) return;
+    this.setState({ ...this.current, details: { ...this.current.details, pathSource: childPath.source, ...commands } });
+  }
+
+  /** 명령 카드에 쓸 명령. PATH에 따라 이름만으로 부를 수 있는지가 달라진다. */
+  private async commandsFor(cliPath: string, childPath: ChildPath): Promise<Pick<AgentCheckDetails, 'cliCommand' | 'updateCommand'>> {
+    /** 터미널에서 이 CLI를 부르는 말. */
+    const cliCommand = await this.terminalCommandFor(cliPath, childPath);
+    return { cliCommand, updateCommand: this.cli.updateCommand(await realpath(cliPath).catch(() => cliPath), cliCommand) };
   }
 
   /** 터미널에서 이 CLI를 부르는 말. 터미널에서 이름만 쳤을 때 같은 파일이 실행되면 이름을 쓴다. */

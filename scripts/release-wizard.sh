@@ -376,7 +376,7 @@ enable_immutable_releases() {
   open_url "https://github.com/$target/settings"
   step "General 페이지의 Releases 부분에서 release immutability(변경할 수 없는 Release) 항목을 켜세요."
   note "항목 이름이나 위치가 다르면 GitHub 문서(immutable releases)에서 지금 위치를 확인하세요. 이 마법사는 화면 이름을 확인하지 못했습니다."
-  require "$target에서 immutable releases를 켰나요?"
+  require "${target}에서 immutable releases를 켰나요?"
 }
 
 # publish_release VERSION은 초안 Release의 노트를 쓰게 하고, 확인을 받아 공개한다.
@@ -384,7 +384,7 @@ publish_release() {
   local version="$1"
   # 이어서 하는 경우 이미 공개한 Release는 건너뛴다.
   if [[ "$(gh release view "v$version" --repo "$(repo)" --json isDraft --jq '.isDraft')" != "true" ]]; then
-    note "v$version은 이미 공개돼 있습니다."
+    note "v${version}은 이미 공개돼 있습니다."
     return 0
   fi
   open_url "https://github.com/$(repo)/releases/edit/v$version"
@@ -394,7 +394,7 @@ publish_release() {
   say "저장된 노트:"
   gh release view "v$version" --repo "$(repo)" --json body --jq '.body' | sed 's/^/    /'
   warn "공개하면 immutable releases 때문에 파일과 태그를 다시 바꿀 수 없습니다. 멈추는 방법은 사전 릴리스로 바꾸는 것뿐입니다."
-  require "v$version을 공개할까요?"
+  require "v${version}을 공개할까요?"
   run gh release edit "v$version" --repo "$(repo)" --draft=false --latest
 }
 
@@ -403,7 +403,7 @@ push_tag_and_check() {
   # 버전, 초안 Release에 실제로 있는 파일 이름.
   local version="$1" actual
   require_synced_main
-  [[ "$(app_version)" == "$version" ]] || stop_here "apps/desktop/package.json의 version이 $version이 아닙니다."
+  [[ "$(app_version)" == "$version" ]] || stop_here "apps/desktop/package.json의 version이 ${version}이 아닙니다."
   # 공개 키 목록이 비어 있으면 태그 워크플로가 서명을 검증하지 못해 Release를 만들지 않는다.
   grep -qE "^export const UPDATE_PUBLIC_KEYS: readonly string\[\] = \[\];" "$PUBLIC_KEYS_FILE" && stop_here "공개 키 목록이 비어 있습니다. 4단계를 먼저 하세요."
   warn "태그를 푸시하면 태그 워크플로가 빌드하고 서명해 초안 Release를 만듭니다."
@@ -412,7 +412,7 @@ push_tag_and_check() {
   run git push origin "v$version"
   wait_for_run release.yml "v$version" || stop_here "태그 워크플로가 실패했습니다. 로그의 오류를 고친 뒤, 버전을 올려 새 태그를 달거나 태그를 지우고 다시 다세요."
   actual=$(gh release view "v$version" --repo "$(repo)" --json isDraft,assets --jq 'select(.isDraft) | .assets[].name' | LC_ALL=C sort)
-  say "초안 Release v$version의 파일:"
+  say "초안 Release v${version}의 파일:"
   printf '%s\n' "$actual" | sed 's/^/    /'
   [[ "$actual" == "$(release_assets "$version")" ]] || stop_here "초안 Release의 파일이 다섯 파일(dmg, zip, latest-mac.yml, exe, latest.yml)과 다릅니다."
   ok "다섯 파일이 모두 있고 다른 파일은 없습니다."
@@ -472,7 +472,7 @@ stage_1() {
   local login
   login=$(gh api user --jq '.login')
   say "로그인한 계정: ${BOLD}$login${RESET}"
-  require "이 개인 계정에 공개 저장소 $REPO_NAME을 만들고 출시합니까?"
+  require "이 개인 계정에 공개 저장소 ${REPO_NAME}을 만들고 출시합니까?"
   write_env GITHUB_OWNER "$login"
   OWNER="$login"
   pause "Enter를 누르면 다음 스테이지로"
@@ -557,7 +557,7 @@ stage_2() {
   done
   ((checks > 0)) || result="실패"
   if [[ "$result" == "통과" ]] && ! run gh pr checks "$branch" --repo "$(repo)" --watch --interval 10; then result="실패"; fi
-  record "PR CI" "$result" "시험 PR $branch, 검사 $checks개"
+  record "PR CI" "$result" "시험 PR $branch, 검사 ${checks}개"
   run gh pr close "$branch" --repo "$(repo)" --delete-branch
   run git switch main
   # 빈 커밋 하나뿐인 시험 브랜치라 병합 여부와 상관없이 지운다.
@@ -691,7 +691,7 @@ stage_6() {
   local test_repo latest
   test_repo="$OWNER/$RELEASE_TEST_REPO"
   if ! gh repo view "$test_repo" >/dev/null 2>&1; then
-    require "공개 시험 저장소 $test_repo를 만들까요? 시험이 끝나면 지워도 됩니다."
+    require "공개 시험 저장소 ${test_repo}를 만들까요? 시험이 끝나면 지워도 됩니다."
     run gh repo create "$test_repo" --public --add-readme --description "Release 동작 시험용. 지워도 됩니다."
   fi
   enable_immutable_releases "$test_repo"
@@ -751,7 +751,7 @@ stage_8() {
   ask RELEASE_DMG_PATH "받은 DMG 경로(Enter면 ~/Downloads/Stardraft-$version-arm64.dmg):"
   [[ -n "$RELEASE_DMG_PATH" ]] || RELEASE_DMG_PATH="$HOME/Downloads/Stardraft-$version-arm64.dmg"
   dmg="${RELEASE_DMG_PATH/#\~/$HOME}"
-  [[ -f "$dmg" ]] || stop_here "$dmg가 없습니다."
+  [[ -f "$dmg" ]] || stop_here "${dmg}가 없습니다."
   # 받은 파일이 Release의 파일과 같은가요? GitHub가 파일마다 sha256 digest를 준다.
   expected=$(gh release view "v$version" --repo "$(repo)" --json assets --jq ".assets[] | select(.name == \"Stardraft-$version-arm64.dmg\") | .digest" | sed 's/^sha256://')
   actual=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
@@ -834,8 +834,8 @@ stage_12() {
       MAC_SETTINGS_SHOT) dest="$SCREENSHOT_DIR/mac-settings.png"; ask MAC_SETTINGS_SHOT "그래도 열기 위치 스크린숏 경로:"; source="$MAC_SETTINGS_SHOT" ;;
     esac
     source="${source/#\~/$HOME}"
-    [[ -f "$source" ]] || stop_here "$source가 없습니다."
-    file "$source" | grep -q 'PNG image' || stop_here "$source가 PNG가 아닙니다."
+    [[ -f "$source" ]] || stop_here "${source}가 없습니다."
+    file "$source" | grep -q 'PNG image' || stop_here "${source}가 PNG가 아닙니다."
     write_env "$name" "$source"
     mkdir -p "$SCREENSHOT_DIR"
     run cp "$source" "$dest"
@@ -886,16 +886,16 @@ stage_14() {
   # 공개할 버전, /download/<os>의 상태와 리디렉트 주소.
   local version location
   version=$(_existing RELEASE_FIRST_VERSION || app_version)
-  say "자기 Mac에서 설치와 점검을 마쳤으면 v$version을 공개합니다."
+  say "자기 Mac에서 설치와 점검을 마쳤으면 v${version}을 공개합니다."
   publish_release "$version"
-  [[ "$(gh api "repos/$(repo)/releases/latest" --jq '.tag_name')" == "v$version" ]] || stop_here "releases/latest가 v$version이 아닙니다."
-  ok "releases/latest가 v$version입니다."
+  [[ "$(gh api "repos/$(repo)/releases/latest" --jq '.tag_name')" == "v$version" ]] || stop_here "releases/latest가 v${version}이 아닙니다."
+  ok "releases/latest가 v${version}입니다."
   say "사이트의 /api/releases는 CDN에 5분 캐시됩니다. 새 값이 안 보이면 몇 분 뒤 다시 확인하세요."
   while :; do
     curl -sS "$SITE_URL/api/releases" | grep -q "\"$version\"" && break
-    confirm "/api/releases에 $version이 아직 없습니다. 다시 확인할까요?" || stop_here "/api/releases에 $version이 없습니다."
+    confirm "/api/releases에 ${version}이 아직 없습니다. 다시 확인할까요?" || stop_here "/api/releases에 ${version}이 없습니다."
   done
-  ok "/api/releases에 $version이 있습니다."
+  ok "/api/releases에 ${version}이 있습니다."
   for os in mac windows; do
     location=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$SITE_URL/download/$os" || true)
     say "/download/$os → $location"
@@ -967,14 +967,14 @@ stage_15() {
   write_env RELEASE_LATEST_VERSION "$second"
 
   substage "(선택) 표준 계정과 ~/Applications에서 위치 확인"
-  say "설치한 v$first보다 새 v$second이 공개됐으니 지금 위치 확인 판정을 볼 수 있습니다(13단계)."
+  say "설치한 v${first}보다 새 v${second}이 공개됐으니 지금 위치 확인 판정을 볼 수 있습니다(13단계)."
   location_check
 
   substage "받는 중과 다시 시작 확인 화면"
   step "설치한 앱의 설정 > 일반에서 업데이트 칸의 ${BOLD}지금 확인${RESET}을 누릅니다(켜고 1분 뒤에도 저절로 확인)."
   step "오른쪽 클릭 메뉴의 \"$second 받는 중… n%\"와 설정의 진행 막대를 봅니다."
   ask_result "받는 중 표시"
-  step "준비되면 작은 창 띠 \"새 버전 $second이(가) 준비됐습니다\"의 ${BOLD}다시 시작${RESET}을 누릅니다."
+  step "준비되면 작은 창 띠 \"새 버전 ${second}이(가) 준비됐습니다\"의 ${BOLD}다시 시작${RESET}을 누릅니다."
   step "작은 창에 \"${second}(으)로 다시 시작합니다\" 확인 화면과 Keychain 예시 화면(항상 허용 강조)이 뜨는지 봅니다. ${BOLD}다시 시작${RESET}."
   ask_result "다시 시작 확인 화면"
   step "다시 켜지며 'Stardraft Safe Storage' 사용을 묻습니다. Mac 로그인 암호를 넣고 ${BOLD}항상 허용${RESET}."
@@ -1029,7 +1029,7 @@ stage_15() {
     step "설정(다시 시도)과 작은 창 띠(닫기)에 보이고, 다시 시작 메뉴가 생기지 않는지 봅니다."
     ask_result "$label"
     if [[ "$(gh release view "v$version" --repo "$(repo)" --json isPrerelease --jq '.isPrerelease')" != "true" ]]; then
-      warn "v$version을 사전 릴리스로 바꿔 멈춥니다."
+      warn "v${version}을 사전 릴리스로 바꿔 멈춥니다."
       require "바꿀까요?"
       run gh release edit "v$version" --repo "$(repo)" --prerelease
     fi
@@ -1041,7 +1041,7 @@ stage_15() {
     else
       record "사전 릴리스 전환 뒤 /download/mac이 이전 버전" "실패" "$location"
     fi
-    step "앱의 설정 > 일반에서 ${BOLD}지금 확인${RESET}(또는 ${BOLD}다시 시도${RESET}). v$version을 더 찾지 않고 \"최신 버전입니다\"가 되나요?"
+    step "앱의 설정 > 일반에서 ${BOLD}지금 확인${RESET}(또는 ${BOLD}다시 시도${RESET}). v${version}을 더 찾지 않고 \"최신 버전입니다\"가 되나요?"
     ask_result "사전 릴리스 전환 뒤 앱의 업데이트 확인이 이전 버전"
   done
   note "다음 정식 버전은 지금 apps/desktop/package.json의 버전($(app_version))보다 높게 냅니다."
@@ -1075,8 +1075,8 @@ stage_16() {
     grep -q '"alarms"' <<<"$body" || stop_here "알림 목록을 읽지 못했습니다. 키를 확인하세요."
     group=$( (grep -o 'PROBE-GROUP' <<<"$body" || true) | wc -l | tr -d ' ')
     dm=$( (grep -o 'PROBE-DM' <<<"$body" || true) | wc -l | tr -d ' ')
-    say "${filter:-필터 없음}: PROBE-GROUP $group건, PROBE-DM $dm건"
-    record "채팅 멘션 알림 목록 포함(${filter:-필터 없음})" "관찰" "PROBE-GROUP $group건, PROBE-DM $dm건"
+    say "${filter:-필터 없음}: PROBE-GROUP ${group}건, PROBE-DM ${dm}건"
+    record "채팅 멘션 알림 목록 포함(${filter:-필터 없음})" "관찰" "PROBE-GROUP ${group}건, PROBE-DM ${dm}건"
   done
   flow_key=""
   note "채팅 멘션은 범위 밖입니다. 결과를 스펙의 범위 밖 항목에 적고, 다시 다루려면 새 작업으로 시작합니다."

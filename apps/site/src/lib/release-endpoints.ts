@@ -1,4 +1,4 @@
-import { INSTALLER_OSES, installerFileName, type InstallerFile, type InstallerOs, type ReleasesPayload, type ReleaseSummary } from './releases';
+import { INSTALLER_OSES, installerFileName, releaseListUrl, type InstallerFile, type InstallerOs, type ReleasesPayload, type ReleaseSummary } from './releases';
 
 /** Release를 읽어 올 GitHub 저장소와 그 요청에 쓰는 것. */
 export type ReleaseSource = {
@@ -104,9 +104,10 @@ function unknownOsResponse(): Promise<Response> {
   return Promise.resolve(textError(404, '이 OS용 설치 파일은 없습니다.'));
 }
 
-/** 설치 파일을 찾다가 GitHub가 답하지 않았을 때. */
-function downloadUnavailable(message: string): Response {
-  return textError(502, `설치 파일을 찾지 못했습니다. 잠시 뒤 다시 시도하세요. (${message})`);
+/** 설치 파일을 찾다가 GitHub가 답하지 않았을 때. API 한도에 걸려도 Release 목록 화면은 열리므로 직접 받을 주소를 함께 알린다. */
+function downloadUnavailable({ owner }: ReleaseSource): (message: string) => Response {
+  return (message) =>
+    textError(502, `설치 파일을 찾지 못했습니다. 잠시 뒤 다시 시도하거나 GitHub Release 목록에서 받으세요. (${message})\n${releaseListUrl(owner)}`);
 }
 
 /** GitHub 실패를 응답으로 바꾼다. */
@@ -134,7 +135,7 @@ export function latestDownloadResponse(source: ReleaseSource, osParam: string | 
       if (!installer) return textError(404, '아직 공개된 설치 파일이 없습니다.');
       return redirectTo(installer.browser_download_url);
     },
-    downloadUnavailable,
+    downloadUnavailable(source),
   );
 }
 
@@ -157,7 +158,7 @@ export function versionDownloadResponse(source: ReleaseSource, version: string |
       if (!installer) return textError(404, `v${version}의 공개된 설치 파일이 없습니다.`);
       return redirectTo(installer.browser_download_url);
     },
-    downloadUnavailable,
+    downloadUnavailable(source),
   );
 }
 

@@ -13,6 +13,7 @@ import { FAKE_ME, FakeFlowApi } from './fakes/fake-flow-api';
 import { MemorySettingsStore } from './fakes/memory-settings-store';
 import { MemoryStateStore } from './fakes/memory-state-store';
 import { RecordingNotifier } from './fakes/recording-notifier';
+import { settle } from './fakes/settle';
 import { collectBundleContext } from './flow/bundle-context';
 import { MentionJudge } from './flow/mention-judgement';
 import { createLogger } from './logging/logger';
@@ -43,14 +44,6 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
-
-/** 가짜 시계가 부른 일과 가짜 포트의 응답, 근거 위치 확인 같은 파일 작업이 끝나도록 기다린다. */
-async function settle(): Promise<void> {
-  for (let round = 0; round < 3; round += 1) {
-    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
 
 /**
  * `done`이 참이 될 때까지 대기 중인 비동기 일을 돌린다. 실제 SQLite에 여러 묶음을 차례로 저장하는 테스트가

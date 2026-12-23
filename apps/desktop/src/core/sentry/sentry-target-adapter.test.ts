@@ -9,6 +9,7 @@ import { FakeSentryApi } from '../fakes/fake-sentry-api';
 import { MemorySentryTokenStore } from '../fakes/memory-sentry-token-store';
 import { MemorySettingsStore } from '../fakes/memory-settings-store';
 import { RecordingNotifier } from '../fakes/recording-notifier';
+import { settle } from '../fakes/settle';
 import type { QueuedTarget } from '../generation/generation-run';
 import { GenerationQueue } from '../generation/generation-queue';
 import type { TargetAdapter } from '../generation/target-adapter';
@@ -161,17 +162,6 @@ class PassingFlowAdapter implements TargetAdapter {
     return true;
   }
   async addRuns(): Promise<void> {}
-}
-
-/**
- * 가짜 시계와 포트의 응답이 모두 끝나도록 대기 중인 비동기 일을 돌린다. 근거 검사와 폴더 확인은 파일 시스템을 거치는데,
- * 부하가 큰 PC에서는 그 일이 즉시 큐만 돌려서는 끝나지 않으므로 사이사이 실제 시간도 조금 기다린다.
- */
-async function settle(): Promise<void> {
-  for (let round = 0; round < 8; round += 1) {
-    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
 }
 
 /** 조건이 참이 될 때까지 기다린 뒤 한 번 더 가라앉힌다. 사본 만들기처럼 실제 파일 작업이 낀 시험은 고정 시간으로 기다리면 부하 때 모자란다. */

@@ -15,6 +15,9 @@ import { AgentConnection, type AgentCheckProgress, type AgentConnectionOptions }
 import { isExecutableFileOnDisk, LOGIN_SHELL_MARKERS } from './cli-discovery';
 import type { ProcessRequest } from './process-runner';
 
+/** macOS를 흉내 내는 시험. 경로와 PATH를 POSIX 규칙으로 다뤄, 임시 폴더가 `C:\…`인 Windows에서는 돌지 않는다. */
+const macIt = it.skipIf(process.platform === 'win32');
+
 /** 테스트마다 만드는 임시 홈 폴더. */
 let home: string;
 
@@ -128,7 +131,7 @@ function answerHealthyCli(runner: FakeProcessRunner, cliPath: string, version = 
 }
 
 describe('에이전트 연결 확인: 찾기', () => {
-  it('macOS는 로그인 셸의 command -v로 CLI를 찾아 절대 경로를 설정에 저장한다', async () => {
+  macIt('macOS는 로그인 셸의 command -v로 CLI를 찾아 절대 경로를 설정에 저장한다', async () => {
     const cliPath = installCli('.local/bin');
     const { runner, settingsStore, connection, progress } = setup();
     runner.respondWhen(isShellRequest, exited(0, shellOutput([cliPath], SHELL_PATH)));
@@ -151,7 +154,7 @@ describe('에이전트 연결 확인: 찾기', () => {
     expect(shellRequest?.args[1]).toContain('printenv PATH');
   });
 
-  it('command -v가 별칭 정의를 찍으면 로그인 셸 PATH에서 CLI를 찾는다', async () => {
+  macIt('command -v가 별칭 정의를 찍으면 로그인 셸 PATH에서 CLI를 찾는다', async () => {
     const cliPath = installCli('tools/bin');
     const { runner, connection } = setup();
     runner.respondWhen(isShellRequest, exited(0, shellOutput(["alias claude='claude --verbose'"], `/usr/bin:${join(home, 'tools/bin')}`)));
@@ -163,7 +166,7 @@ describe('에이전트 연결 확인: 찾기', () => {
     expect(connection.state().progress).toEqual({ status: 'connected' });
   });
 
-  it('로그인 셸이 5초 안에 끝나지 않으면 알려진 설치 위치에서 찾고, 앱 PATH 앞에 CLI 폴더를 붙여 쓴다', async () => {
+  macIt('로그인 셸이 5초 안에 끝나지 않으면 알려진 설치 위치에서 찾고, 앱 PATH 앞에 CLI 폴더를 붙여 쓴다', async () => {
     const cliPath = installCli('.local/bin');
     const { runner, connection } = setup();
     runner.respondWhen(isShellRequest, { kind: 'timed-out', stdout: 'rc 파일이 입력을 기다림', stderr: '' });
@@ -175,7 +178,7 @@ describe('에이전트 연결 확인: 찾기', () => {
     expect(connection.processEnv()?.PATH).toBe(`${join(home, '.local/bin')}:/usr/bin:/bin`);
   });
 
-  it('어디에도 없으면 찾기에서 멈추고 찾아본 설치 위치를 남긴다', async () => {
+  macIt('어디에도 없으면 찾기에서 멈추고 찾아본 설치 위치를 남긴다', async () => {
     const { runner, settingsStore, connection } = setup();
     runner.respondWhen(isShellRequest, exited(1, shellOutput([], SHELL_PATH)));
 
@@ -201,7 +204,7 @@ describe('에이전트 연결 확인: 찾기', () => {
     expect(runner.requests.filter(isShellRequest)).toHaveLength(1);
   });
 
-  it('로그인 셸을 못 읽은 채 연결됐으면 다음 실행 직전에 다시 읽어, 그 뒤 실행부터 사용자 PATH를 쓴다', async () => {
+  macIt('로그인 셸을 못 읽은 채 연결됐으면 다음 실행 직전에 다시 읽어, 그 뒤 실행부터 사용자 PATH를 쓴다', async () => {
     const cliPath = installCli('.local/bin');
     const { runner, connection } = setup();
     // 재부팅 직후처럼 첫 읽기만 제한 시간을 넘긴다.
@@ -220,7 +223,7 @@ describe('에이전트 연결 확인: 찾기', () => {
     expect(runner.requests.filter(isShellRequest)).toHaveLength(2);
   });
 
-  it('로그인 셸이 늘 멈추면 세 번까지만 다시 읽고, 그 뒤에는 앱이 받은 PATH로 바로 실행한다', async () => {
+  macIt('로그인 셸이 늘 멈추면 세 번까지만 다시 읽고, 그 뒤에는 앱이 받은 PATH로 바로 실행한다', async () => {
     const cliPath = installCli('.local/bin');
     const { runner, connection } = setup();
     runner.respondWhen(isShellRequest, { kind: 'timed-out', stdout: '', stderr: '' });
@@ -234,7 +237,7 @@ describe('에이전트 연결 확인: 찾기', () => {
     expect(connection.processEnv()?.PATH).toBe(`${join(home, '.local/bin')}:/usr/bin:/bin`);
   });
 
-  it('저장한 경로가 사라졌으면 다시 찾아 새 경로를 저장한다', async () => {
+  macIt('저장한 경로가 사라졌으면 다시 찾아 새 경로를 저장한다', async () => {
     const cliPath = installCli('.local/bin');
     const { runner, settingsStore, connection } = setup();
     settingsStore.settings.agentCliPaths = { 'claude-code': join(home, 'removed/claude') };
@@ -246,7 +249,7 @@ describe('에이전트 연결 확인: 찾기', () => {
     expect(settingsStore.settings.agentCliPaths['claude-code']).toBe(cliPath);
   });
 
-  it('다시 찾기는 저장한 경로가 있어도 로그인 셸부터 다시 찾는다', async () => {
+  macIt('다시 찾기는 저장한 경로가 있어도 로그인 셸부터 다시 찾는다', async () => {
     const oldPath = installCli('old');
     const newPath = installCli('.local/bin');
     const { runner, settingsStore, connection } = setup();
@@ -262,7 +265,7 @@ describe('에이전트 연결 확인: 찾기', () => {
     expect(settingsStore.settings.agentCliPaths['claude-code']).toBe(newPath);
   });
 
-  it('확인 중에 다시 찾기를 누르면 앞 확인의 결과는 버리고 새 확인의 결과를 보인다', async () => {
+  macIt('확인 중에 다시 찾기를 누르면 앞 확인의 결과는 버리고 새 확인의 결과를 보인다', async () => {
     const oldPath = installCli('old');
     const newPath = installCli('.local/bin');
     const { runner, settingsStore, connection } = setup();
@@ -306,7 +309,7 @@ describe('에이전트 연결 확인: 찾기', () => {
     expect(connection.state().details.cliCommand).toBe(`'${cliPath}'`);
   });
 
-  it('직접 지정한 파일을 실행할 수 없으면 저장하지 않고 찾기에서 멈춘다', async () => {
+  macIt('직접 지정한 파일을 실행할 수 없으면 저장하지 않고 찾기에서 멈춘다', async () => {
     const notExecutable = join(home, 'notes.txt');
     writeFileSync(notExecutable, 'not a cli');
     const { settingsStore, connection } = setup();
@@ -361,7 +364,7 @@ describe('에이전트 연결 확인: 버전', () => {
     return { ...context, cliPath };
   }
 
-  it('필수 플래그를 지원하지 않는 낮은 버전이면 업데이트 필요로 멈춘다', async () => {
+  macIt('필수 플래그를 지원하지 않는 낮은 버전이면 업데이트 필요로 멈춘다', async () => {
     const { runner, connection, cliPath } = setupFound();
     // 2.1.258에는 --restricted는 있지만 --permission-prompts가 없다.
     answerHealthyCli(runner, cliPath, '2.1.258 (Claude Code)');
@@ -373,7 +376,7 @@ describe('에이전트 연결 확인: 버전', () => {
     expect(runner.requests.some((request) => request.args.includes('auth'))).toBe(false);
   });
 
-  it('필수 플래그를 모두 처음 지원하는 2.1.259면 통과한다', async () => {
+  macIt('필수 플래그를 모두 처음 지원하는 2.1.259면 통과한다', async () => {
     const { runner, connection, cliPath } = setupFound();
     answerHealthyCli(runner, cliPath, '2.1.259 (Claude Code)');
 
@@ -382,7 +385,7 @@ describe('에이전트 연결 확인: 버전', () => {
     expect(connection.state().progress).toEqual({ status: 'connected' });
   });
 
-  it('Homebrew cask 설치본은 업데이트 명령으로 brew 명령을 보인다', async () => {
+  macIt('Homebrew cask 설치본은 업데이트 명령으로 brew 명령을 보인다', async () => {
     const realCli = installCli('homebrew/Caskroom/claude-code@latest/2.1.250');
     mkdirSync(join(home, 'homebrew/bin'), { recursive: true });
     const linkPath = join(home, 'homebrew/bin/claude');
@@ -397,7 +400,7 @@ describe('에이전트 연결 확인: 버전', () => {
     expect(connection.state().details).toMatchObject({ cliPath: linkPath, updateCommand: 'brew upgrade --cask claude-code@latest' });
   });
 
-  it('버전 명령이 실패하면 오류 원문을 남기고 버전에서 멈춘다', async () => {
+  macIt('버전 명령이 실패하면 오류 원문을 남기고 버전에서 멈춘다', async () => {
     const { runner, connection, cliPath } = setupFound();
     runner.respond(cliPath, ['--version'], exited(127, '', 'env: node: No such file or directory'));
 
@@ -418,7 +421,7 @@ describe('에이전트 연결 확인: 로그인', () => {
     return { ...context, cliPath };
   }
 
-  it('로그인 상태를 실제 실행과 같은 환경(API 키 변수 제외, 로그인 셸 PATH, --restricted)으로 확인한다', async () => {
+  macIt('로그인 상태를 실제 실행과 같은 환경(API 키 변수 제외, 로그인 셸 PATH, --restricted)으로 확인한다', async () => {
     const { runner, connection, cliPath } = setupVersioned();
     runner.respond(cliPath, ['--restricted', 'auth', 'status'], exited(0, LOGGED_IN));
     answerCheckRun(runner, cliPath, exited(0, claudeSuccessStream({ ok: true })));
@@ -432,7 +435,7 @@ describe('에이전트 연결 확인: 로그인', () => {
     expect(authRequest?.cwd).toBe(home);
   });
 
-  it('로그인되어 있지 않으면(종료 코드 1) 로그인 필요로 멈춘다', async () => {
+  macIt('로그인되어 있지 않으면(종료 코드 1) 로그인 필요로 멈춘다', async () => {
     const { runner, connection, cliPath } = setupVersioned();
     runner.respond(cliPath, ['--restricted', 'auth', 'status'], exited(1, NOT_LOGGED_IN));
     runner.respond(cliPath, ['auth', 'status'], exited(1, NOT_LOGGED_IN));
@@ -443,7 +446,7 @@ describe('에이전트 연결 확인: 로그인', () => {
     expect(connection.state().details.authMethod).toBe('none');
   });
 
-  it('apiKeyHelper로만 인증하면 지원하지 않는 방식으로 멈춘다', async () => {
+  macIt('apiKeyHelper로만 인증하면 지원하지 않는 방식으로 멈춘다', async () => {
     const { runner, connection, cliPath } = setupVersioned();
     // --restricted는 사용자 설정의 apiKeyHelper를 무시하므로 로그인되지 않은 것으로 나온다.
     runner.respond(cliPath, ['--restricted', 'auth', 'status'], exited(1, NOT_LOGGED_IN));
@@ -455,7 +458,7 @@ describe('에이전트 연결 확인: 로그인', () => {
     expect(connection.state().details.authMethod).toBe('api_key_helper');
   });
 
-  it('로그인 상태 출력을 읽지 못하면 오류 원문을 남기고 로그인에서 멈춘다', async () => {
+  macIt('로그인 상태 출력을 읽지 못하면 오류 원문을 남기고 로그인에서 멈춘다', async () => {
     const { runner, connection, cliPath } = setupVersioned();
     runner.respond(cliPath, ['--restricted', 'auth', 'status'], exited(1, '', "error: unknown command 'auth'"));
 
@@ -482,7 +485,7 @@ function checkRunRequest(runner: FakeProcessRunner, cliPath: string): ProcessReq
 }
 
 describe('에이전트 연결 확인: 작동 확인', () => {
-  it('로그인까지 통과하면 실행 계약의 플래그 묶음으로 최소 스키마 실행을 한 번 돌리고, ok를 받으면 연결됨이 된다', async () => {
+  macIt('로그인까지 통과하면 실행 계약의 플래그 묶음으로 최소 스키마 실행을 한 번 돌리고, ok를 받으면 연결됨이 된다', async () => {
     const { runner, connection, cliPath } = setupLoggedIn();
     answerCheckRun(runner, cliPath, exited(0, claudeSuccessStream({ ok: true })));
 
@@ -502,7 +505,7 @@ describe('에이전트 연결 확인: 작동 확인', () => {
     expect(request?.stdin).not.toBe('');
   });
 
-  it('연결되면 Claude Code 모델 목록은 앱에 넣어 둔 계열 별칭(Fable, Opus, Sonnet)이다', async () => {
+  macIt('연결되면 Claude Code 모델 목록은 앱에 넣어 둔 계열 별칭(Fable, Opus, Sonnet)이다', async () => {
     const { runner, connection, cliPath } = setupLoggedIn();
     answerCheckRun(runner, cliPath, exited(0, claudeSuccessStream({ ok: true })));
 
@@ -515,7 +518,7 @@ describe('에이전트 연결 확인: 작동 확인', () => {
     ]);
   });
 
-  it('작동 확인은 앱이 구성한 환경(API 키 변수 제외, 로그인 셸 PATH)으로 돈다', async () => {
+  macIt('작동 확인은 앱이 구성한 환경(API 키 변수 제외, 로그인 셸 PATH)으로 돈다', async () => {
     const { runner, connection, cliPath } = setupLoggedIn();
     answerCheckRun(runner, cliPath, exited(0, claudeSuccessStream({ ok: true })));
 
@@ -524,7 +527,7 @@ describe('에이전트 연결 확인: 작동 확인', () => {
     expect(checkRunRequest(runner, cliPath)?.env).toEqual({ PATH: SHELL_PATH, HOME: home, LANG: 'ko_KR.UTF-8' });
   });
 
-  it('작동 확인은 고른 모델과 상관없이 기본 모델로 돌고, 추가 비밀 파일 패턴은 넣는다', async () => {
+  macIt('작동 확인은 고른 모델과 상관없이 기본 모델로 돌고, 추가 비밀 파일 패턴은 넣는다', async () => {
     // 모델 하나의 문제(사용량 한도 등)로 연결이 끊기면 모델 선택 상자도 사라져 되돌릴 수 없으므로 모델은 넘기지 않는다.
     const { runner, connection, cliPath } = setupLoggedIn({}, { agentModels: { 'claude-code': 'opus' }, extraSecretPatterns: ['*.secret'] });
     answerCheckRun(runner, cliPath, exited(0, claudeSuccessStream({ ok: true })));
@@ -536,7 +539,7 @@ describe('에이전트 연결 확인: 작동 확인', () => {
     expect(args[args.indexOf('--settings') + 1]).toContain('Read(//**/*.secret)');
   });
 
-  it('작동 확인이 오류로 끝나면 작동 확인에서 멈추고 CLI가 알려 준 문장을 자세히에 남긴다', async () => {
+  macIt('작동 확인이 오류로 끝나면 작동 확인에서 멈추고 CLI가 알려 준 문장을 자세히에 남긴다', async () => {
     const { runner, connection, cliPath } = setupLoggedIn();
     /** 가짜 사용량 한도 문구. */
     const text = 'Claude usage limit reached. Your limit will reset at 3pm.';
@@ -552,7 +555,7 @@ describe('에이전트 연결 확인: 작동 확인', () => {
     expect(connection.state().details.errorOutput).toBe(text);
   });
 
-  it('작동 확인에서 로그인이 만료된 것이 드러나면 로그인 필요로 멈춘다', async () => {
+  macIt('작동 확인에서 로그인이 만료된 것이 드러나면 로그인 필요로 멈춘다', async () => {
     const { runner, connection, cliPath } = setupLoggedIn();
     answerCheckRun(runner, cliPath, exited(1, claudeNotLoggedInStream()));
 
@@ -562,7 +565,7 @@ describe('에이전트 연결 확인: 작동 확인', () => {
     expect(connection.state().details.errorOutput).toBe('Not logged in · Please run /login');
   });
 
-  it('작동 확인이 제한 시간(60초)을 넘기면 작동 확인에서 멈춘다', async () => {
+  macIt('작동 확인이 제한 시간(60초)을 넘기면 작동 확인에서 멈춘다', async () => {
     const { runner, connection, cliPath } = setupLoggedIn();
     answerCheckRun(runner, cliPath, { kind: 'timed-out', stdout: claudeStream(fakeClaudeEvent.init()), stderr: '' });
 
@@ -573,7 +576,7 @@ describe('에이전트 연결 확인: 작동 확인', () => {
     expect(connection.state().details.errorOutput).toBe('60초 안에 끝나지 않았습니다.');
   });
 
-  it('작동 확인이 실패하면 어떻게 끝났는지(결과 종류, 실패 이유)를 로그에 남기고 CLI 출력은 남기지 않는다', async () => {
+  macIt('작동 확인이 실패하면 어떻게 끝났는지(결과 종류, 실패 이유)를 로그에 남기고 CLI 출력은 남기지 않는다', async () => {
     /** 로그에 쓴 줄. */
     const lines: string[] = [];
     const { runner, connection, cliPath } = setupLoggedIn({ logger: createLogger([{ write: (line) => lines.push(line) }], new FakeClock()) });
@@ -593,7 +596,7 @@ describe('에이전트 연결 확인: 작동 확인', () => {
     expect(lines.join('')).not.toContain(text);
   });
 
-  it('스키마에 맞지 않는 결과면 작동 확인에서 멈춘다', async () => {
+  macIt('스키마에 맞지 않는 결과면 작동 확인에서 멈춘다', async () => {
     const { runner, connection, cliPath } = setupLoggedIn();
     answerCheckRun(runner, cliPath, exited(0, claudeStream(fakeClaudeEvent.init(), fakeClaudeEvent.result({ result: '그냥 쓴 글' }))));
 
@@ -604,7 +607,7 @@ describe('에이전트 연결 확인: 작동 확인', () => {
 });
 
 describe('에이전트 전역 문제', () => {
-  it('감지를 시작한 뒤 CLI가 없으면 CLI 없음 전역 문제가 생기고, 다시 확인해 연결되면 사라진다', async () => {
+  macIt('감지를 시작한 뒤 CLI가 없으면 CLI 없음 전역 문제가 생기고, 다시 확인해 연결되면 사라진다', async () => {
     const { runner, connection, problems, notifier } = setup({}, { detectionStarted: true });
     runner.respondWhen(isShellRequest, exited(0, shellOutput([], SHELL_PATH)));
 
@@ -621,7 +624,7 @@ describe('에이전트 전역 문제', () => {
     expect(problems.current()).toBeNull();
   });
 
-  it.each([
+  macIt.each([
     ['로그인 필요', exited(1, NOT_LOGGED_IN), 'not-logged-in'],
     ['apiKeyHelper', exited(0, API_KEY_HELPER), 'not-logged-in'],
   ] as const)('로그인 단계에서 멈추면(%s) 미로그인 전역 문제다', async (_label, unrestrictedReply, reason) => {
@@ -637,7 +640,7 @@ describe('에이전트 전역 문제', () => {
     expect(problems.current()?.problem).toEqual({ cause: 'agent', agent: 'claude-code', reason });
   });
 
-  it('필수 플래그를 지원하지 않는 버전이면 CLI 업데이트 필요 전역 문제다', async () => {
+  macIt('필수 플래그를 지원하지 않는 버전이면 CLI 업데이트 필요 전역 문제다', async () => {
     const cliPath = installCli('.local/bin');
     const { runner, connection, problems } = setup({}, { detectionStarted: true });
     runner.respondWhen(isShellRequest, exited(0, shellOutput([cliPath], SHELL_PATH)));
@@ -684,7 +687,7 @@ function cliCommandOf(request: ProcessRequest): string {
 }
 
 describe('실행 직전 확인', () => {
-  it('CLI 버전이 작동 확인 때와 같으면 버전만 읽고 실행해도 된다고 답한다. 로그인 확인과 작동 확인은 다시 하지 않는다', async () => {
+  macIt('CLI 버전이 작동 확인 때와 같으면 버전만 읽고 실행해도 된다고 답한다. 로그인 확인과 작동 확인은 다시 하지 않는다', async () => {
     const { runner, connection } = await setupConnected();
     /** 연결 확인까지 받은 요청 수. */
     const before = runner.requests.length;
@@ -694,7 +697,7 @@ describe('실행 직전 확인', () => {
     expect(runner.requests.slice(before).map(cliCommandOf)).toEqual(['--version']);
   });
 
-  it('CLI 버전이 바뀌었으면 로그인 확인과 작동 확인을 먼저 돌리고, 통과하면 실행해도 된다고 답한다', async () => {
+  macIt('CLI 버전이 바뀌었으면 로그인 확인과 작동 확인을 먼저 돌리고, 통과하면 실행해도 된다고 답한다', async () => {
     const { runner, connection, cliPath } = await setupConnected();
     runner.respond(cliPath, ['--version'], exited(0, '2.1.310 (Claude Code)\n'));
     answerCheckRun(runner, cliPath, exited(0, claudeSuccessStream({ ok: true }, '2.1.310')));
@@ -710,7 +713,7 @@ describe('실행 직전 확인', () => {
     expect(connection.state().details.version).toBe('2.1.310');
   });
 
-  it('바뀐 버전에서 작동 확인이 실패하면 실행하면 안 된다고 답하고, 점검 실행 실패 전역 문제를 한 번 알린다', async () => {
+  macIt('바뀐 버전에서 작동 확인이 실패하면 실행하면 안 된다고 답하고, 점검 실행 실패 전역 문제를 한 번 알린다', async () => {
     const { runner, connection, cliPath, problems, notifier } = await setupConnected();
     runner.respond(cliPath, ['--version'], exited(0, '2.1.310 (Claude Code)\n'));
     answerCheckRun(runner, cliPath, exited(1, '', 'error: something broke'));
@@ -722,7 +725,7 @@ describe('실행 직전 확인', () => {
     expect(notifier.sent).toHaveLength(1);
   });
 
-  it('CLI가 필수 플래그를 지원하지 않는 낮은 버전으로 바뀌었으면 실행하면 안 된다고 답하고, CLI 업데이트 필요 전역 문제로 알린다', async () => {
+  macIt('CLI가 필수 플래그를 지원하지 않는 낮은 버전으로 바뀌었으면 실행하면 안 된다고 답하고, CLI 업데이트 필요 전역 문제로 알린다', async () => {
     const { runner, connection, cliPath, problems } = await setupConnected();
     runner.respond(cliPath, ['--version'], exited(0, '2.1.250 (Claude Code)\n'));
 
@@ -732,7 +735,7 @@ describe('실행 직전 확인', () => {
     expect(problems.current()?.problem).toEqual({ cause: 'agent', agent: 'claude-code', reason: 'update-required' });
   });
 
-  it('CLI가 지워져 버전을 읽지 못하면 연결 확인을 처음부터 다시 돌려 CLI 없음 전역 문제로 알리고, 실행하면 안 된다고 답한다', async () => {
+  macIt('CLI가 지워져 버전을 읽지 못하면 연결 확인을 처음부터 다시 돌려 CLI 없음 전역 문제로 알리고, 실행하면 안 된다고 답한다', async () => {
     const { runner, connection, cliPath, problems } = await setupConnected();
     rmSync(cliPath);
     runner.respond(cliPath, ['--version'], { kind: 'spawn-failed', message: `spawn ${cliPath} ENOENT` });
@@ -743,7 +746,7 @@ describe('실행 직전 확인', () => {
     expect(problems.current()?.problem).toEqual({ cause: 'agent', agent: 'claude-code', reason: 'cli-missing' });
   });
 
-  it('연결 확인이 돌고 있으면 끝나기를 기다렸다가 그 결과로 답한다', async () => {
+  macIt('연결 확인이 돌고 있으면 끝나기를 기다렸다가 그 결과로 답한다', async () => {
     const { runner, connection, cliPath } = await setupConnected();
     /** 로그인 확인의 대답을 늦추는 장치. */
     let releaseLogin: () => void = () => {};
@@ -799,7 +802,7 @@ describe('작동 확인을 다시 도는 때', () => {
     return runner.requests.filter((request) => request.args.join(' ') === '--restricted auth status').length;
   }
 
-  it('다시 확인하는 동안에도 앞 확인이 연결이었으면 실패하기 전까지 연결로 본다', async () => {
+  macIt('다시 확인하는 동안에도 앞 확인이 연결이었으면 실패하기 전까지 연결로 본다', async () => {
     const { runner, connection, cliPath } = await setupConnected();
     /** 버전 대답을 늦추는 장치. */
     let releaseVersion: () => void = () => {};
@@ -821,7 +824,7 @@ describe('작동 확인을 다시 도는 때', () => {
     expect(connection.isConnected()).toBe(false);
   });
 
-  it('연결 확인이 찾은 CLI와 환경으로 초안 실행을 띄운다', async () => {
+  macIt('연결 확인이 찾은 CLI와 환경으로 초안 실행을 띄운다', async () => {
     const { runner, connection, cliPath } = await setupConnected();
     runner.respondWhen(isRunRequest(cliPath), exited(0, claudeSuccessStream({ requirement: '가짜 요구' })));
 
@@ -831,7 +834,7 @@ describe('작동 확인을 다시 도는 때', () => {
     expect(runner.requests.at(-1)).toMatchObject({ command: cliPath, cwd: home, env: { PATH: SHELL_PATH, HOME: home, LANG: 'ko_KR.UTF-8' } });
   });
 
-  it('실행이 미로그인으로 끝나면 전역 실패를 의심해 연결 확인을 처음부터 다시 돌린다', async () => {
+  macIt('실행이 미로그인으로 끝나면 전역 실패를 의심해 연결 확인을 처음부터 다시 돌린다', async () => {
     const { runner, connection, cliPath, problems } = await setupConnected();
     runner.respondWhen(isRunRequest(cliPath), exited(1, claudeNotLoggedInStream()));
     runner.respond(cliPath, ['--restricted', 'auth', 'status'], exited(1, NOT_LOGGED_IN));
@@ -845,7 +848,7 @@ describe('작동 확인을 다시 도는 때', () => {
     expect(problems.current()?.problem).toEqual({ cause: 'agent', agent: 'claude-code', reason: 'not-logged-in' });
   });
 
-  it('실행이 결과 메시지 없이 끝나면(지원하지 않는 플래그 등) 연결 확인을 다시 돌린다', async () => {
+  macIt('실행이 결과 메시지 없이 끝나면(지원하지 않는 플래그 등) 연결 확인을 다시 돌린다', async () => {
     const { runner, connection, cliPath } = await setupConnected();
     runner.respondWhen(isRunRequest(cliPath), exited(1, '', "error: unknown option '--permission-prompts'"));
 
@@ -856,7 +859,7 @@ describe('작동 확인을 다시 도는 때', () => {
     expect(connection.state().progress).toEqual({ status: 'failed', failure: { step: 'run-check', reason: 'run-failed' } });
   });
 
-  it('실행에서 본 CLI 버전이 작동 확인 때와 다르면 작동 확인을 다시 돈다', async () => {
+  macIt('실행에서 본 CLI 버전이 작동 확인 때와 다르면 작동 확인을 다시 돈다', async () => {
     const { runner, connection, cliPath } = await setupConnected();
     runner.respond(cliPath, ['--version'], exited(0, '2.1.310 (Claude Code)\n'));
     runner.respondWhen(isRunRequest(cliPath), exited(0, claudeSuccessStream({ ok: true }, '2.1.310')));
@@ -869,7 +872,7 @@ describe('작동 확인을 다시 도는 때', () => {
     expect(connection.state().progress).toEqual({ status: 'connected' });
   });
 
-  it('같은 버전으로 성공하거나 일시적 실패(과부하)로 끝나면 다시 확인하지 않는다', async () => {
+  macIt('같은 버전으로 성공하거나 일시적 실패(과부하)로 끝나면 다시 확인하지 않는다', async () => {
     const { runner, connection, cliPath } = await setupConnected();
     runner.respondWhen(isRunRequest(cliPath), exited(0, claudeSuccessStream({ requirement: '가짜 요구' })));
     await connection.executor.run(draftRun());
@@ -932,7 +935,7 @@ describe('에이전트 연결 확인: Codex', () => {
     return { ...context, linkPath, realPath };
   }
 
-  it('로그인 셸의 command -v로 codex를 찾고, 버전·로그인(codex login status)·작동 확인을 거쳐 연결됨이 된다. 찾은 링크 경로를 저장한다', async () => {
+  macIt('로그인 셸의 command -v로 codex를 찾고, 버전·로그인(codex login status)·작동 확인을 거쳐 연결됨이 된다. 찾은 링크 경로를 저장한다', async () => {
     const { runner, settingsStore, connection, progress, linkPath } = setupCodex();
 
     await connection.check();
@@ -950,7 +953,7 @@ describe('에이전트 연결 확인: Codex', () => {
     expect(runner.requests.find((request) => request.args.join(' ') === 'login status')?.env).toEqual({ PATH: SHELL_PATH, HOME: home, LANG: 'ko_KR.UTF-8' });
   });
 
-  it('작동 확인은 Codex 권한 프로필 묶음으로, 링크를 푼 실제 경로를 띄워 앱 전용 빈 폴더에서 돈다(git 저장소가 아니라 --skip-git-repo-check)', async () => {
+  macIt('작동 확인은 Codex 권한 프로필 묶음으로, 링크를 푼 실제 경로를 띄워 앱 전용 빈 폴더에서 돈다(git 저장소가 아니라 --skip-git-repo-check)', async () => {
     const { runner, connection, realPath } = setupCodex();
 
     await connection.check();
@@ -975,7 +978,7 @@ describe('에이전트 연결 확인: Codex', () => {
     expect(request?.env).toEqual({ PATH: SHELL_PATH, HOME: home, LANG: 'ko_KR.UTF-8' });
   });
 
-  it('설치를 찾았는지(cliFound)는 마지막으로 끝난 찾기 단계의 결과이고, 다시 확인하는 동안에도 앞 확인의 값을 둔다', async () => {
+  macIt('설치를 찾았는지(cliFound)는 마지막으로 끝난 찾기 단계의 결과이고, 다시 확인하는 동안에도 앞 확인의 값을 둔다', async () => {
     const { runner, connection, linkPath } = setupCodex();
     expect(connection.state().cliFound).toBe(false);
     await connection.check();
@@ -993,7 +996,7 @@ describe('에이전트 연결 확인: Codex', () => {
     expect(runner.requests.length).toBeGreaterThan(0);
   });
 
-  it('모델 목록은 연결 확인 때 codex debug models에서 visibility가 list인 모델을 우선순위대로 읽는다', async () => {
+  macIt('모델 목록은 연결 확인 때 codex debug models에서 visibility가 list인 모델을 우선순위대로 읽는다', async () => {
     const { connection } = setupCodex();
     expect(connection.models()).toEqual([]);
 
@@ -1005,7 +1008,7 @@ describe('에이전트 연결 확인: Codex', () => {
     ]);
   });
 
-  it.each([
+  macIt.each([
     ['명령이 실패함', exited(1, '', 'error: unrecognized subcommand')],
     ['출력 형식이 바뀜', exited(0, '{"catalog":[]}\n')],
     ['JSON이 아님', exited(0, 'not json\n')],
@@ -1019,7 +1022,7 @@ describe('에이전트 연결 확인: Codex', () => {
     expect(connection.models()).toEqual([]);
   });
 
-  it('로그인되어 있지 않으면(실측: codex login status가 표준 오류로 "Not logged in", 종료 코드 1) 로그인 필요로 멈춘다', async () => {
+  macIt('로그인되어 있지 않으면(실측: codex login status가 표준 오류로 "Not logged in", 종료 코드 1) 로그인 필요로 멈춘다', async () => {
     const { runner, connection, linkPath, realPath } = setupCodex();
     runner.respond(linkPath, ['login', 'status'], exited(1, '', fakeCodexLoginStatus.notLoggedIn));
 
@@ -1029,7 +1032,7 @@ describe('에이전트 연결 확인: Codex', () => {
     expect(runner.requests.some(isCodexRun(realPath))).toBe(false);
   });
 
-  it('API 키로 로그인되어 있으면 연결하고 로그인 방식을 자세히에 남긴다', async () => {
+  macIt('API 키로 로그인되어 있으면 연결하고 로그인 방식을 자세히에 남긴다', async () => {
     const { runner, connection, linkPath } = setupCodex();
     runner.respond(linkPath, ['login', 'status'], exited(0, '', fakeCodexLoginStatus.apiKey));
 
@@ -1038,7 +1041,7 @@ describe('에이전트 연결 확인: Codex', () => {
     expect(connection.state()).toMatchObject({ progress: { status: 'connected' }, details: { authMethod: 'api-key' } });
   });
 
-  it('로그인 상태 출력을 읽지 못하면 오류 원문을 남기고 로그인에서 멈춘다', async () => {
+  macIt('로그인 상태 출력을 읽지 못하면 오류 원문을 남기고 로그인에서 멈춘다', async () => {
     const { runner, connection, linkPath } = setupCodex();
     runner.respond(linkPath, ['login', 'status'], exited(1, '', 'Error checking login status: fake failure'));
 
@@ -1048,7 +1051,7 @@ describe('에이전트 연결 확인: Codex', () => {
     expect(connection.state().details.errorOutput).toBe('Error checking login status: fake failure');
   });
 
-  it('작동 확인에서 로그인이 만료된 것이 드러나면(401) 로그인 필요로 멈춘다', async () => {
+  macIt('작동 확인에서 로그인이 만료된 것이 드러나면(401) 로그인 필요로 멈춘다', async () => {
     const { runner, connection, realPath } = setupCodex();
     runner.respondWhen(isCodexRun(realPath), exited(1, codexNotLoggedInStream()));
 
@@ -1057,7 +1060,7 @@ describe('에이전트 연결 확인: Codex', () => {
     expect(connection.state().progress).toEqual({ status: 'failed', failure: { step: 'login', reason: 'not-logged-in' } });
   });
 
-  it('필수 플래그·설정 키를 지원하는지 실측하지 않은 낮은 버전이면 업데이트 필요로 멈추고, Homebrew cask 설치본은 brew 명령을 보인다', async () => {
+  macIt('필수 플래그·설정 키를 지원하는지 실측하지 않은 낮은 버전이면 업데이트 필요로 멈추고, Homebrew cask 설치본은 brew 명령을 보인다', async () => {
     const { runner, connection, linkPath } = setupCodex();
     runner.respond(linkPath, ['--version'], exited(0, 'codex-cli 0.161.0\n'));
 
@@ -1067,7 +1070,7 @@ describe('에이전트 연결 확인: Codex', () => {
     expect(connection.state().details).toMatchObject({ version: '0.161.0', requiredVersion: '0.162.1', updateCommand: 'brew upgrade --cask codex' });
   });
 
-  it('npm 설치본(JS 래퍼)은 npm 명령, 그 밖의 설치본은 codex update를 업데이트 명령으로 보인다', async () => {
+  macIt('npm 설치본(JS 래퍼)은 npm 명령, 그 밖의 설치본은 codex update를 업데이트 명령으로 보인다', async () => {
     // npm 전역 설치는 bin/codex가 @openai/codex/bin/codex.js를 가리키는 링크다.
     const wrapper = installCli('npm-global/lib/node_modules/@openai/codex/bin', 'codex.js');
     mkdirSync(join(home, 'npm-global/bin'), { recursive: true });

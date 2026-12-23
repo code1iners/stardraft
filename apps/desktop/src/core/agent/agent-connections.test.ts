@@ -16,6 +16,9 @@ import { AgentConnections } from './agent-connections';
 import { isExecutableFileOnDisk, LOGIN_SHELL_MARKERS } from './cli-discovery';
 import type { ProcessRequest } from './process-runner';
 
+/** macOS를 흉내 내는 시험. 경로와 PATH를 POSIX 규칙으로 다뤄, 임시 폴더가 `C:\…`인 Windows에서는 돌지 않는다. */
+const macIt = it.skipIf(process.platform === 'win32');
+
 /** 테스트마다 만드는 임시 홈 폴더. */
 let home: string;
 
@@ -117,7 +120,7 @@ function touchesCodex(request: ProcessRequest): boolean {
 }
 
 describe('에이전트 연결 후보', () => {
-  it('macOS는 Claude Code와 Codex를 모두 확인해, 연결된 에이전트를 후보 순서대로 알려 준다', async () => {
+  macIt('macOS는 Claude Code와 Codex를 모두 확인해, 연결된 에이전트를 후보 순서대로 알려 준다', async () => {
     const { connections } = setup();
 
     await connections.checkAll();
@@ -137,7 +140,7 @@ describe('에이전트 연결 후보', () => {
     expect(runner.requests.some(touchesCodex)).toBe(false);
   });
 
-  it('모델 목록은 에이전트별 연결 확인이 읽은 것이고, 후보가 아닌 에이전트는 비어 있다', async () => {
+  macIt('모델 목록은 에이전트별 연결 확인이 읽은 것이고, 후보가 아닌 에이전트는 비어 있다', async () => {
     const { connections } = setup();
 
     await connections.checkAll();
@@ -148,7 +151,7 @@ describe('에이전트 연결 후보', () => {
     expect(setup({ platform: 'win32' }).connections.models('codex')).toEqual([]);
   });
 
-  it('필수 설정의 에이전트 연결은 하나라도 연결되면 연결됨, 확인 중인 에이전트가 있으면 확인 중, 모두 실패하면 연결 안 됨이다', async () => {
+  macIt('필수 설정의 에이전트 연결은 하나라도 연결되면 연결됨, 확인 중인 에이전트가 있으면 확인 중, 모두 실패하면 연결 안 됨이다', async () => {
     const { connections, clis } = setup();
     expect(connections.setupStatus()).toBe('checking');
 
@@ -163,7 +166,7 @@ describe('에이전트 연결 후보', () => {
 });
 
 describe('여러 에이전트의 전역 문제', () => {
-  it('감지를 시작한 뒤 Codex가 설치되어 있지 않아도 Claude Code가 연결되어 있으면 전역 문제를 띄우지 않는다', async () => {
+  macIt('감지를 시작한 뒤 Codex가 설치되어 있지 않아도 Claude Code가 연결되어 있으면 전역 문제를 띄우지 않는다', async () => {
     const { connections, problems, notifier, uninstall } = setup({ settings: { detectionStarted: true } });
     uninstall('codex');
 
@@ -174,7 +177,7 @@ describe('여러 에이전트의 전역 문제', () => {
     expect(notifier.sent).toEqual([]);
   });
 
-  it('고른 기본 에이전트(Codex)의 로그인이 풀려도 Claude Code가 연결되어 있으면 대기열은 Claude Code로 이어 가므로 전역 문제를 띄우지 않는다', async () => {
+  macIt('고른 기본 에이전트(Codex)의 로그인이 풀려도 Claude Code가 연결되어 있으면 대기열은 Claude Code로 이어 가므로 전역 문제를 띄우지 않는다', async () => {
     const { connections, problems, clis } = setup({ settings: { detectionStarted: true, defaultAgent: 'codex' } });
     await connections.checkAll();
     clis.codex.loggedIn = false;
@@ -185,7 +188,7 @@ describe('여러 에이전트의 전역 문제', () => {
     expect(problems.current()).toBeNull();
   });
 
-  it('연결된 에이전트가 하나도 없으면 전역 문제를 띄우고, 설치된 에이전트의 문제를 설치되지 않은 에이전트의 CLI 없음보다 먼저 보인다', async () => {
+  macIt('연결된 에이전트가 하나도 없으면 전역 문제를 띄우고, 설치된 에이전트의 문제를 설치되지 않은 에이전트의 CLI 없음보다 먼저 보인다', async () => {
     const { connections, problems, notifier, clis, uninstall } = setup({ settings: { detectionStarted: true } });
     uninstall('claude-code');
     clis.codex.loggedIn = false;
@@ -196,7 +199,7 @@ describe('여러 에이전트의 전역 문제', () => {
     expect(notifier.sent).toHaveLength(1);
   });
 
-  it('둘 다 설치되어 있는데 모두 실패하면 저장한 기본 에이전트의 문제를 보인다', async () => {
+  macIt('둘 다 설치되어 있는데 모두 실패하면 저장한 기본 에이전트의 문제를 보인다', async () => {
     const { connections, problems, clis } = setup({ settings: { detectionStarted: true, defaultAgent: 'codex' } });
     clis['claude-code'].loggedIn = false;
     clis.codex.loggedIn = false;
@@ -216,7 +219,7 @@ describe('여러 에이전트의 전역 문제', () => {
     expect(problems.current()?.problem).toEqual({ cause: 'agent', agent: 'claude-code', reason: 'cli-missing' });
   });
 
-  it('하나라도 다시 연결되면 전역 문제가 사라진다', async () => {
+  macIt('하나라도 다시 연결되면 전역 문제가 사라진다', async () => {
     const { connections, problems, clis } = setup({ settings: { detectionStarted: true } });
     clis['claude-code'].loggedIn = false;
     clis.codex.loggedIn = false;

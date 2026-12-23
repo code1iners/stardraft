@@ -68,7 +68,7 @@ describe('재현 사본', () => {
     expect(readFileSync(target, 'utf8')).toBe('FAKE_SHARED=1\n');
   });
 
-  it('실행마다 사본 폴더 아래 다른 경로에 만들고, 실제 경로(링크를 푼 것)를 돌려준다', async () => {
+  it.skipIf(process.platform === 'win32')('실행마다 사본 폴더 아래 다른 경로에 만들고, 실제 경로(링크를 푼 것)를 돌려준다', async () => {
     const copies = new ReproductionCopies({ root, clone: copyClone, logger });
 
     const first = await copies.create(source);

@@ -266,7 +266,7 @@ describe('Claude Code 실행기: 재현 경계', () => {
     expect(request?.args).not.toContain('--bare');
   });
 
-  it('셸 명령을 OS 샌드박스 안에 가두고, 쓰기는 사본으로, 네트워크와 localhost는 열고, .env 계열만 사본에서 푼다. 다른 비밀 패턴은 사본과 원본 경로 모두에서 막는다', async () => {
+  it.skipIf(process.platform === 'win32')('셸 명령을 OS 샌드박스 안에 가두고, 쓰기는 사본으로, 네트워크와 localhost는 열고, .env 계열만 사본에서 푼다. 다른 비밀 패턴은 사본과 원본 경로 모두에서 막는다', async () => {
     const { runner, executor } = setup();
     answerCli(runner, exited(0, stream(fakeClaudeEvent.init(), fakeClaudeEvent.result({ structured_output: {} }))));
 
@@ -493,7 +493,7 @@ const FAKE_MCP: ReproductionMcp = {
 };
 
 describe('Claude Code 실행기: 재현에 MCP 싣기', () => {
-  it('실을 서버의 정의를 사본 밖 임시 파일(0600)로 --mcp-config에 넘기고, 평문 값은 명령줄 인자에 없다. 파일은 실행이 끝나면 지운다', async () => {
+  it.skipIf(process.platform === 'win32')('실을 서버의 정의를 사본 밖 임시 파일(0600)로 --mcp-config에 넘기고, 평문 값은 명령줄 인자에 없다. 파일은 실행이 끝나면 지운다', async () => {
     const { runner, executor } = setup();
     /** 실행 중에 본 정의 파일의 내용과 권한. */
     let seen: { content: unknown; mode: number } | null = null;

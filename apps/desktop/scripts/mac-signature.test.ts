@@ -28,7 +28,7 @@ function signContext(electronPlatformName: string) {
 }
 
 describe('afterSign 훅', () => {
-  it('macOS 빌드는 최상위 .app만 기존 엔타이틀먼트·플래그를 지킨 채 명시 DR로 다시 서명한다', async () => {
+  it.skipIf(process.platform === 'win32')('macOS 빌드는 최상위 .app만 기존 엔타이틀먼트·플래그를 지킨 채 명시 DR로 다시 서명한다', async () => {
     const { calls, run } = fakeCodesign();
 
     await createAfterSign(IDENTIFIER, run)(signContext('darwin'));
@@ -47,7 +47,7 @@ describe('afterSign 훅', () => {
     ]);
   });
 
-  it('다시 서명한 뒤 중첩 코드까지 서명 검증을 하고 최상위 DR을 읽어 본다', async () => {
+  it.skipIf(process.platform === 'win32')('다시 서명한 뒤 중첩 코드까지 서명 검증을 하고 최상위 DR을 읽어 본다', async () => {
     const { calls, run } = fakeCodesign();
 
     await createAfterSign(IDENTIFIER, run)(signContext('darwin'));
@@ -97,7 +97,7 @@ describe('macOS 빌드 산출물 검사', () => {
   /** 검사할 빌드. */
   const build = { releaseDir: '/release', productName: 'Stardraft', version: '0.1.0', identifier: IDENTIFIER };
 
-  it('만든 .app과, zip을 ditto로 푼 .app을 같은 기준으로 검사하고 결과를 돌려준다', async () => {
+  it.skipIf(process.platform === 'win32')('만든 .app과, zip을 ditto로 푼 .app을 같은 기준으로 검사하고 결과를 돌려준다', async () => {
     const { calls, run } = fakeCodesign();
 
     const report = await verifyMacBuild({ ...build, run });

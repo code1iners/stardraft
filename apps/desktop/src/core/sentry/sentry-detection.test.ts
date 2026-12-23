@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeClock } from '../fakes/fake-clock';
 import { FakeSentryApi } from '../fakes/fake-sentry-api';
 import { MemorySentryTokenStore } from '../fakes/memory-sentry-token-store';
@@ -339,8 +339,8 @@ describe('Sentry 감지: 주기와 실패', () => {
     expect(await store.getCheckpoint('12')).toBe(NOW);
 
     clock.advance(SENTRY_POLL_INTERVAL_MS);
-    await settle();
-    expect(summary(diagnoses)).toEqual(['201:new:queued', '101:new:queued']);
+    // 진단을 만들 때 저장소 폴더를 실제 디스크에서 확인한다. 느린 기기에서는 `settle`보다 오래 걸려 결과가 나올 때까지 기다린다.
+    await vi.waitFor(() => expect(summary(diagnoses)).toEqual(['201:new:queued', '101:new:queued']));
   });
 
   it('재발 조회나 재발 활동 읽기가 실패해도 그 프로젝트의 체크포인트는 옮기지 않는다', async () => {

@@ -123,7 +123,7 @@ const DEFAULT_DENY_RULES = [
 ];
 
 describe('Codex 실행기: 인수 묶음', () => {
-  it('실행 계약의 필수 플래그 묶음을 그대로 쓰고, 링크를 푼 실제 경로로 띄워 그 파일만 프로필에서 읽기 허용한다. 첫 저장소는 -C와 cwd, 나머지는 workspace_roots다', async () => {
+  it.skipIf(process.platform === 'win32')('실행 계약의 필수 플래그 묶음을 그대로 쓰고, 링크를 푼 실제 경로로 띄워 그 파일만 프로필에서 읽기 허용한다. 첫 저장소는 -C와 cwd, 나머지는 workspace_roots다', async () => {
     const { runner, executor } = setup();
     /** 실행하는 동안 스키마 파일에 쓰여 있던 내용. 실행이 끝나면 파일을 지운다. */
     let schemaFileContent: unknown = null;
@@ -608,7 +608,7 @@ describe('Codex 실행기: 실패', () => {
 });
 
 describe('Codex 실행기: 실제 경로', () => {
-  it('실행할 때마다 링크를 다시 풀어, CLI가 새 버전 폴더로 바뀌면 새 실제 경로로 띄우고 그 파일을 읽기 허용한다', async () => {
+  it.skipIf(process.platform === 'win32')('실행할 때마다 링크를 다시 풀어, CLI가 새 버전 폴더로 바뀌면 새 실제 경로로 띄우고 그 파일을 읽기 허용한다', async () => {
     const { runner, executor } = setup();
     /** 새 버전의 실제 파일. */
     const newCli = installFakeCli('0.164.0');

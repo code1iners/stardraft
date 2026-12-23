@@ -990,7 +990,7 @@ async function copiesLeft(root: string): Promise<string[]> {
 }
 
 describe('Sentry 어댑터: 재현하는 진단', () => {
-  it('재현 허용이 켜진 Sentry 프로젝트의 진단은 원본의 사본에서 재현 경계로 돈다. 사본에는 .git이 없고 루트와 하위 폴더의 .env가 원본 그대로 들어 있다', async () => {
+  it.skipIf(process.platform === 'win32')('재현 허용이 켜진 Sentry 프로젝트의 진단은 원본의 사본에서 재현 경계로 돈다. 사본에는 .git이 없고 루트와 하위 폴더의 .env가 원본 그대로 들어 있다', async () => {
     const env = await setup({ reproduction: { enabled: true } });
     mkdirSync(join(env.repo, '.git'));
     writeFileSync(join(env.repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');

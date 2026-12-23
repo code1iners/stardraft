@@ -179,7 +179,7 @@ describe('다운로드 사이트 페이지', () => {
 
     expect(text).toContain('Flow 개인 API 키');
     expect(text).toContain('에이전트 준비');
-    expect(text).toContain('Claude Code Stardraft에서는 현재 macOS만 지원');
+    expect(text).toContain('Claude Code Stardraft에서는 macOS와 Windows 지원');
     expect(text).toContain('Codex Stardraft에서는 현재 macOS만 지원');
     expect(section('prerequisites')).toContain('href="https://code.claude.com/docs/ko/quickstart"');
     expect(section('prerequisites')).toContain('href="https://learn.chatgpt.com/docs/codex/cli"');

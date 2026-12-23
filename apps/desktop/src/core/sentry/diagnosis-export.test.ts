@@ -342,6 +342,20 @@ describe('보고서 마크다운', () => {
     expect(dateOnly).not.toContain('앞서 내보낸 파일');
   });
 
+  it('완료한 뒤 재발한 오류면 제목 바로 아래에 완료한 날짜와 앞선 보고서 경로를 적는다. 파일이 없으면 날짜만, 재발이 아니면 줄이 없다', () => {
+    /** 앞선 진단별 마크다운. */
+    const of = (priorDiagnosis: DiagnosisReport['priorDiagnosis']) => reportMarkdown(diagnosis(), { ...report(), priorDiagnosis }, 'x', []);
+    /** 2026-11-20 15:30(PC 시간대). */
+    const completedAt = new Date(2026, 10, 20, 15, 30).getTime();
+
+    expect(of({ kind: 'completed', completedAt, exportPath: '/내보냄/old.md' })).toMatch(
+      /^# [^\n]+\n\n> 이 오류는 앞서 진단하고 완료한 뒤\(2026-11-20\) 재발했다\. 앞선 보고서: `\/내보냄\/old\.md`\n> Stardraft가/,
+    );
+    expect(of({ kind: 'completed', completedAt, exportPath: null })).toMatch(/^# [^\n]+\n\n> 이 오류는 앞서 진단하고 완료한 뒤\(2026-11-20\) 재발했다\.\n> Stardraft가/);
+    expect(of({ kind: 'in-review' })).not.toContain('재발했다');
+    expect(of(null)).not.toContain('재발했다');
+  });
+
   it('"시도한 것"은 재현이 실패·불가일 때만 넣고, 성공이면 재현 순서만 넣는다', () => {
     /** 재현 결과별 마크다운. */
     const of = (reproduction: Partial<DiagnosisReport['reproduction']>) => reportMarkdown(diagnosis(), report(reproduction), 'x', []);

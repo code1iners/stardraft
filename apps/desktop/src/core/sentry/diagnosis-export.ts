@@ -210,13 +210,23 @@ function priorDiagnosisFacts(prior: DiagnosisReport['priorDiagnosis']): (readonl
 /** 커밋 해시를 줄여 보일 글자 수. 전체 해시는 실행 정보에 있다. */
 const SHORT_HASH_LENGTH = 7;
 
+/**
+ * 머리말의 재발 줄. 완료한 뒤 재발한 오류면 앞선 해법이 통하지 않았다는 것을 받은 에이전트가 먼저 알게 한다.
+ * 앞선 보고서의 내용은 싣지 않고 완료한 날짜와 파일 경로만 적는다. 그 밖에는 줄이 없다.
+ */
+function recurrenceLines(prior: DiagnosisReport['priorDiagnosis']): string[] {
+  if (prior?.kind !== 'completed') return [];
+  return [`> 이 오류는 앞서 진단하고 완료한 뒤(${dateOf(prior.completedAt)}) 재발했다.${prior.exportPath === null ? '' : ` 앞선 보고서: \`${prior.exportPath}\``}`];
+}
+
 /** 머리말. 이 문서가 무엇이고 어느 커밋을 읽었는지, 원인이 아직 확인할 가설이라는 것을 받은 에이전트가 먼저 알게 한다. */
-function preamble({ issue, issueId }: SentryDiagnosis, { cause, reproduction, run }: DiagnosisReport, shortHash: string | null): string {
+function preamble({ issue, issueId }: SentryDiagnosis, { cause, reproduction, run, priorDiagnosis }: DiagnosisReport, shortHash: string | null): string {
   /** 진단 에이전트가 읽은 저장소와 커밋. */
   const source = shortHash === null ? `\`${run.repository}\`를 읽고 썼다. 커밋은 알 수 없다.` : `\`${run.repository}\`의 커밋 \`${shortHash}\`를 읽고 썼다.`;
   /** 커밋하지 않은 변경이 있었다는 사실. 진단 에이전트는 작업 트리를 읽으므로 근거가 커밋의 코드와 다를 수 있다. */
   const uncommitted = run.uncommittedChanges === true ? ' 진단 당시 커밋하지 않은 변경이 있었다.' : '';
   return [
+    ...recurrenceLines(priorDiagnosis),
     `> Stardraft가 Sentry 오류 이슈 ${issue.shortId || issueId}를 진단한 보고서다. 진단 에이전트가 ${source}${uncommitted}`,
     `> 원인은 진단 에이전트의 가설이다(확신도 ${CONFIDENCE_TEXT[cause.confidence]}, 재현 ${reproductionResultText(reproduction)}). 사람은 이 보고서를 내보내기만 했다.`,
   ].join('\n');

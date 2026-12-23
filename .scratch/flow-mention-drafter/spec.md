@@ -760,7 +760,7 @@ macOS에서만 쓴다. 아래는 필수 항목이다(0.162.1·0.163.0에서 실�
     > - **Windows에서 앱이 사라졌거나 켜지지 않을 때**: 이 페이지에서 다시 설치하세요. 데이터는 그대로입니다.
   - **변경 내역**: 최근 3개를 보여 주고 GitHub 전체 목록으로 링크한다.
   - **이전 버전과 SHA256**: 현재 파일 표에 SHA256 복사와 OS별 확인 명령. 이전 버전은 GitHub Release 목록으로 링크하고 다운그레이드 차단 안내를 붙인다.
-  - **삭제**: OS별 단계, 데이터 폴더 경로(`~/Library/Application Support/Stardraft/`, `%APPDATA%\Stardraft\`)에 복사 버튼, macOS 키체인 항목 `Stardraft Safe Storage` 삭제.
+  - **삭제**: OS별 단계, 데이터 폴더 경로(`~/Library/Application Support/Stardraft/`, `%APPDATA%\Stardraft\`)와 macOS의 로그 폴더(`~/Library/Logs/Stardraft/`)·업데이트 캐시(`~/Library/Caches/@stardraftdesktop-updater/`)에 복사 버튼, macOS 키체인 항목 `Stardraft Safe Storage` 삭제.
 - **예시 화면과 스크린숏**: 모든 단계에 HTML로 재현한 예시 화면을 두고, 누를 곳을 직접 눌러 다음 상태로 넘어갈 수 있다. 잘못된 버튼("휴지통으로 이동", "실행 안 함")을 누르면 경고를 띄우고 "처음부터"로 되돌릴 수 있다. 위에 노란 띠로 "예시 화면 · 눌러 볼 수 있지만 실제 창이 아닙니다"를 달고 바깥을 빗금 배경으로 감싸며 항상 단계 안의 틀 속에 둔다. 막히는 네 곳(macOS "열지 않음" 대화상자, 시스템 설정의 그래도 열기 위치, Windows "PC 보호" 화면, 스마트 앱 컨트롤 설정 화면)은 실제 스크린숏을 기본으로 보이고 "예시"로 바꾸면 재현 화면이 된다. 스크린숏은 첫 릴리스 빌드로 한국어 OS에서 찍고, Windows 화면은 팀 배포 전 Windows 점검 때 찍는다. OS 메이저 업데이트로 화면이 바뀌면 다시 찍는다.
 - **모션**: 설명용으로 커서 이동, 누를 곳 강조 테두리 깜빡임, 장면 전환을 쓴다. 장식용으로 첫 화면 그림의 별 아이콘 반짝임을 쓴다(이 사이트에서는 `ui-design`의 장식 모션 금지를 풀되 다른 기준은 그대로). OS의 "동작 줄이기"(`prefers-reduced-motion`)가 켜져 있으면 CSS와 JS 모두 움직임을 멈추고 마지막 모습만 보이며 커서는 누를 곳에 바로 놓는다.
 

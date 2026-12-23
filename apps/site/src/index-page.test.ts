@@ -206,6 +206,7 @@ describe('다운로드 사이트 페이지', () => {
 
     expect(text).toContain('~/Library/Application Support/Stardraft/');
     expect(text).toContain('~/Library/Logs/Stardraft/');
+    expect(text).toContain('~/Library/Caches/@stardraftdesktop-updater/');
     expect(text).toContain('%APPDATA%\\Stardraft\\');
     expect(text).toContain('Stardraft Safe Storage');
   });

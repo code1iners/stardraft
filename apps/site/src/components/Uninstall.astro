@@ -9,6 +9,8 @@ const dataFolders: Record<InstallerOs, string> = {
 };
 /** macOS의 로그 폴더. Windows는 로그가 데이터 폴더 안에 있어 따로 지울 것이 없다. */
 const macLogFolder = '~/Library/Logs/Stardraft/';
+/** macOS의 업데이트 캐시 폴더. 받아 둔 새 버전 파일이 남는다. */
+const macUpdateCacheFolder = '~/Library/Caches/@stardraftdesktop-updater/';
 ---
 
 <div class="remove-os">
@@ -23,6 +25,10 @@ const macLogFolder = '~/Library/Logs/Stardraft/';
     <li>
       로그 폴더도 같은 방법으로 지웁니다.
       <span class="pathcopy"><code>{macLogFolder}</code><CopyButton client:visible text={macLogFolder} /></span>
+    </li>
+    <li>
+      업데이트 파일을 받아 둔 폴더도 같은 방법으로 지웁니다.
+      <span class="pathcopy"><code>{macUpdateCacheFolder}</code><CopyButton client:visible text={macUpdateCacheFolder} /></span>
     </li>
     <li><b>키체인 접근</b> 앱에서 <code>Stardraft Safe Storage</code>를 찾아 지웁니다. 저장한 개인 API 키를 암호화하던 항목입니다.</li>
   </ol>

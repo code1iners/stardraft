@@ -163,7 +163,7 @@ describe('작은 창: 멘션 묶음', () => {
     expect(text).toContain('Flow에서 열기');
     expect(text).toContain('무시');
     expect(text).not.toContain('가짜 게시물 2');
-    expect(text).not.toContain('아직 멘션이 없습니다');
+    expect(text).not.toContain('검토할 항목이 없습니다');
   });
 
   it('저장소 영역은 처음에 접혀 있고, 펼침 상태를 따른다', () => {
@@ -236,7 +236,7 @@ describe('작은 창: 멘션 묶음', () => {
   it('처리되지 않은 묶음이 없으면 빈 화면을 보이고, 머리에 ⋯ 메뉴와 설정 아이콘을 둔다', () => {
     const html = renderToStaticMarkup(<PopoverContent snapshot={snapshot([ANSWERED])} />);
 
-    expect(textOf(<PopoverContent snapshot={snapshot([ANSWERED])} />)).toContain('아직 멘션이 없습니다.');
+    expect(textOf(<PopoverContent snapshot={snapshot([ANSWERED])} />)).toContain('검토할 항목이 없습니다.');
     expect(html).toContain('aria-label="메뉴 열기"');
     expect(html).toContain('aria-label="설정 열기"');
     expect(html).not.toContain('>펼쳐 보기<');
@@ -458,7 +458,7 @@ describe('펼친 창', () => {
   });
 
   it('묶음이 하나도 없으면 빈 목록 안내를 보인다', () => {
-    expect(textOf(<ReviewContent snapshot={snapshot([])} />)).toContain('아직 멘션이 없습니다.');
+    expect(textOf(<ReviewContent snapshot={snapshot([])} />)).toContain('검토할 항목이 없습니다.');
   });
 });
 

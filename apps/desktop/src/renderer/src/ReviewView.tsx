@@ -92,7 +92,7 @@ export function ReviewContent({ snapshot, initialBundleId = null, initialDiagnos
           <DiagnosisList diagnoses={diagnoses} selectedId={shownDiagnosis?.id ?? null} onSelect={setDiagnosisId} />
           <BundleList bundles={bundles} selectedId={selected?.id ?? null} onSelect={select} />
           {(bundles.some((bundle) => bundle.group === 'processed') || diagnoses.some((diagnosis) => diagnosis.status === 'completed')) && <ListRetentionNote />}
-          {bundles.length === 0 && diagnoses.length === 0 && <p className="list-empty muted">아직 멘션이 없습니다.</p>}
+          {bundles.length === 0 && diagnoses.length === 0 && <p className="list-empty muted">검토할 항목이 없습니다.</p>}
         </aside>
         <section className="review-detail">
           {shownDiagnosis ? (
@@ -146,7 +146,7 @@ export function ReviewContent({ snapshot, initialBundleId = null, initialDiagnos
                   접어 보기
                 </button>
               </header>
-              <p className="detail-empty muted">{snapshot.review.bundles.some((bundle) => bundle.assignment) ? '검토할 초안이 없습니다.' : '아직 멘션이 없습니다.'}</p>
+              <p className="detail-empty muted">검토할 항목이 없습니다.</p>
             </>
           )}
         </section>

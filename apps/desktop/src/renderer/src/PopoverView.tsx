@@ -349,15 +349,15 @@ interface EmptyDetectionProps {
   snapshot: AppSnapshot;
 }
 
-/** 감지 중 묶음이 없을 때의 빈 화면. [최근 멘션 확인]을 누르면 이 창에 확인 창를 연다. */
+/** 검토할 묶음과 진단이 없을 때의 빈 화면. [최근 멘션 확인]을 누르면 이 창에 확인 창을 연다. */
 function EmptyDetection({ snapshot }: EmptyDetectionProps) {
   return (
     <>
       <main className="popover-body popover-empty">
         <p>
-          <strong>아직 멘션이 없습니다.</strong>
+          <strong>검토할 항목이 없습니다.</strong>
         </p>
-        <p className="small muted">새 멘션이 오면 초안을 만들어 여기에 보여 드립니다.</p>
+        <p className="small muted">새 멘션이나 오류가 생기면 여기에 보여 드립니다.</p>
         <ManualCheckButton manualCheck={snapshot.manualCheck} window="popover" noteClassName="small muted" />
       </main>
     </>

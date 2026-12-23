@@ -192,7 +192,7 @@ describe('작은 창: 감지를 시작한 뒤', () => {
   it('묶음이 없으면 빈 화면과 [최근 멘션 확인] 자리를 보이고, 체크리스트는 보이지 않는다', () => {
     const text = textOf(<PopoverContent snapshot={snapshot({ ...READY, detectionStarted: true })} />);
 
-    expect(text).toContain('아직 멘션이 없습니다.');
+    expect(text).toContain('검토할 항목이 없습니다.');
     expect(text).toContain('최근 멘션 확인');
     expect(text).not.toContain('Flow 계정');
     expect(text).not.toContain('감지 시작');

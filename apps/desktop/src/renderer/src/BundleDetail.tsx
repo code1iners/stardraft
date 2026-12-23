@@ -1256,6 +1256,8 @@ interface ToastStackProps {
   onCancelPost: (bundleId: number) => void;
   /** 멈춘 게시 토스트의 [되돌리기]나 [보기]를 눌렀다. */
   onStoppedAction: (toast: StoppedToastState) => void;
+  /** 게시 실패 토스트의 [보기]를 눌렀다. */
+  onFailedView: (toast: FailedToastState) => void;
   /** 토스트의 [닫기]를 눌렀다. */
   onDismiss: (kind: ToastKind, key: number) => void;
 }
@@ -1267,7 +1269,7 @@ interface ToastStackProps {
  * 카운트다운 토스트는 main의 묶음 상태를, 멈춘 게시·게시 실패 토스트는 main의 알림을 따르므로 다른 묶음을 보고 있어도 뜬다.
  * 게시를 누를 때의 확인이 게시를 멈추면 카운트다운 토스트가 사라지고 그 자리에 멈춘 게시 토스트가 뜬다.
  */
-export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, exportToasts, onRestore, onCancelPost, onStoppedAction, onDismiss }: ToastStackProps) {
+export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, exportToasts, onRestore, onCancelPost, onStoppedAction, onFailedView, onDismiss }: ToastStackProps) {
   /** 카운트다운 중인 묶음과 카운트다운이 끝날 시각. */
   const countdowns = bundles.flatMap((bundle) => (bundle.posting?.phase === 'countdown' ? [{ bundle, endsAt: bundle.posting.endsAt }] : []));
   /** 게시 실패 토스트와 그 묶음. 그사이 사라진 묶음은 뺀다. */
@@ -1293,7 +1295,10 @@ export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, 
       {failures.map(({ key, bundle }) => (
         // 게시 실패는 급한 오류라 안내 영역의 차분한 알림 대신 바로 읽히게 한다.
         <div key={key} className="toast" role="alert">
-          <span>{postFailedToastText(bundle)}</span>
+          <span className="toast-line">{postFailedToastText(bundle)}</span>
+          <button type="button" className="btn link" onClick={() => onFailedView({ key, bundleId: bundle.id })}>
+            보기
+          </button>
           <ToastCloseButton onClick={() => onDismiss('failed', key)} />
         </div>
       ))}

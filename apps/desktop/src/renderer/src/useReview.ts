@@ -175,6 +175,8 @@ export interface BundleActions {
   exportToasts: ExportToastState[];
   /** 멈춘 게시 토스트의 [되돌리기]나 [보기]를 눌렀다. 토스트를 닫고 그 묶음을 되돌리거나 보인다. */
   followStopped: (toast: StoppedToastState) => void;
+  /** 게시 실패 토스트의 [보기]를 눌렀다. 토스트를 닫고 그 묶음을 보인다. */
+  viewFailed: (toast: FailedToastState) => void;
   /** 토스트의 [닫기]를 눌렀다. 무시 토스트는 `key`를 쓰지 않는다. */
   dismissToast: (kind: ToastKind, key: number) => void;
   /** 묶음을 무시하고 다음 묶음으로 넘어가며, 되돌릴 수 있는 토스트를 띄운다. */
@@ -220,6 +222,10 @@ export function useBundleActions({ select, leave }: Pick<BundleSelection, 'selec
       dismissStopped(stopped.key);
       if (postStoppedAction(stopped.stop) === 'restore') restore(stopped.bundleId);
       else select(stopped.bundleId);
+    },
+    viewFailed: (failed) => {
+      dismissFailed(failed.key);
+      select(failed.bundleId);
     },
     dismissToast: (kind, key) => {
       if (kind === 'ignore') setToast(null);

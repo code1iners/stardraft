@@ -184,9 +184,9 @@ export const QUIT_DURING_COUNTDOWN_TEXT = '앱이 꺼져서 게시하지 않았�
 /** 검토 중 담당자에서 제외된 담당 업무 초안의 상세 머리 한 줄. */
 export const UNASSIGNED_TEXT = '담당자에서 제외되어 게시할 수 없습니다. 다시 담당자로 지정되면 게시할 수 있습니다.';
 
-/** 게시 실패 토스트 문구. 예: 게시하지 못했습니다: 김철수님 멘션 */
+/** 게시 실패 토스트 문구. 한 줄에 들어가게 짧게 쓰고 까닭은 [보기]로 여는 상세에 맡긴다. 예: 게시 실패: 김철수님 멘션 */
 export function postFailedToastText(bundle: BundleSnapshot): string {
-  return `게시하지 못했습니다: ${bundle.assignment ? '담당 업무 초안' : `${senderLine(bundle.senderNames)}님 멘션`}. 그 초안에서 까닭을 보고 다시 게시하세요.`;
+  return `게시 실패: ${bundle.assignment ? '담당 업무 초안' : `${senderLine(bundle.senderNames)}님 멘션`}`;
 }
 
 /**

@@ -1170,7 +1170,7 @@ describe('게시', () => {
   });
 
   it('카운트다운 토스트는 매초 바뀌는 글을 낭독에서 숨기고, 처음 남은 초로 고정한 안내만 읽힌다', () => {
-    const html = renderToStaticMarkup(<ToastStack bundles={[countingDown()]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
+    const html = renderToStaticMarkup(<ToastStack bundles={[countingDown()]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onFailedView={() => {}} onDismiss={() => {}} />);
 
     expect(html).toContain('<span class="visually-hidden">5초 뒤 게시합니다: 보낸 사람, 다른 사람님 멘션. [취소]를 누르면 게시하지 않습니다.</span>');
     expect(html).toContain('<span aria-hidden="true">5초 뒤 게시합니다: 보낸 사람, 다른 사람님 멘션</span>');
@@ -1241,16 +1241,16 @@ describe('게시 실패', () => {
     expect(text).toContain('게시 실패');
   });
 
-  it('게시 실패 토스트는 "게시하지 못했습니다: 송신자님 멘션"이다', () => {
-    const text = textOf(<ToastStack bundles={[POST_FAILED]} ignoreToast={null} failedToasts={[{ key: 1, bundleId: 11 }]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
+  it('게시 실패 토스트는 "게시 실패: 송신자님 멘션" 한 줄과 [보기]·[닫기]다', () => {
+    const text = textOf(<ToastStack bundles={[POST_FAILED]} ignoreToast={null} failedToasts={[{ key: 1, bundleId: 11 }]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onFailedView={() => {}} onDismiss={() => {}} />);
 
-    expect(text).toContain('게시하지 못했습니다: 보낸 사람, 다른 사람님 멘션');
+    expect(text).toBe(' 게시 실패: 보낸 사람, 다른 사람님 멘션 보기 닫기 ');
   });
 
   it('게시 실패 토스트는 급한 오류라 role="alert"로 바로 읽힌다', () => {
-    const html = renderToStaticMarkup(<ToastStack bundles={[POST_FAILED]} ignoreToast={null} failedToasts={[{ key: 1, bundleId: 11 }]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
+    const html = renderToStaticMarkup(<ToastStack bundles={[POST_FAILED]} ignoreToast={null} failedToasts={[{ key: 1, bundleId: 11 }]} stoppedToasts={[]} exportToasts={[]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onFailedView={() => {}} onDismiss={() => {}} />);
 
-    expect(html).toMatch(/<div class="toast" role="alert"><span>게시하지 못했습니다/);
+    expect(html).toMatch(/<div class="toast" role="alert"><span class="toast-line">게시 실패/);
   });
 });
 
@@ -1266,7 +1266,7 @@ describe('게시를 누를 때의 확인으로 멈춘 게시', () => {
         exportToasts={[]}
         onRestore={() => {}}
         onCancelPost={() => {}}
-        onStoppedAction={() => {}} onDismiss={() => {}}
+        onStoppedAction={() => {}} onFailedView={() => {}} onDismiss={() => {}}
       />,
     );
   }
@@ -2620,7 +2620,7 @@ describe('펼친 창: 진단', () => {
   describe('내보내기 토스트', () => {
     /** main의 내보내기 알림을 받은 토스트 자리에 그린 글. */
     const toastText = (event: AppEvent) =>
-      textOf(<ToastStack bundles={[]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={[{ ...exportToastOf(event)!, key: 1 }]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onDismiss={() => {}} />);
+      textOf(<ToastStack bundles={[]} ignoreToast={null} failedToasts={[]} stoppedToasts={[]} exportToasts={[{ ...exportToastOf(event)!, key: 1 }]} onRestore={() => {}} onCancelPost={() => {}} onStoppedAction={() => {}} onFailedView={() => {}} onDismiss={() => {}} />);
 
     it('새로 내보내면 "내보냈습니다: 파일 이름"과 [파일 위치 보기]를 보이고 [폴더 열기]는 없다', () => {
       const text = toastText({ type: 'diagnosis-exported', diagnosisId: 1, fileName: '2026-11-26-가짜-WEB-1.md', existing: false });
@@ -2653,7 +2653,7 @@ describe('펼친 창: 진단', () => {
     vi.stubGlobal('window', { stardraft: { send } });
     try {
       /** 토스트 묶음이 그린 요소. 훅을 쓰지 않아 함수로 직접 부른다. */
-      const element = ToastStack({ bundles: [], ignoreToast: null, failedToasts: [], stoppedToasts: [], exportToasts: [{ key: 1, diagnosisId: 7, fileName: '가짜.md', existing: false }], onRestore: () => {}, onCancelPost: () => {}, onStoppedAction: () => {}, onDismiss: () => {} });
+      const element = ToastStack({ bundles: [], ignoreToast: null, failedToasts: [], stoppedToasts: [], exportToasts: [{ key: 1, diagnosisId: 7, fileName: '가짜.md', existing: false }], onRestore: () => {}, onCancelPost: () => {}, onStoppedAction: () => {}, onFailedView: () => {}, onDismiss: () => {} });
       /** 요소 트리에서 조건에 맞는 요소를 모두 찾는다. */
       const find = (node: unknown, match: (props: Record<string, unknown>) => boolean): Record<string, unknown>[] => {
         if (Array.isArray(node)) return node.flatMap((child) => find(child, match));

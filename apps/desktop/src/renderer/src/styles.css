@@ -2060,6 +2060,13 @@ textarea.regen-input {
   color: #9ec2ff;
 }
 
+/* 게시 실패 토스트의 글. 이름이 길어도 한 줄로 두고 넘치면 줄인다. */
+.toast > .toast-line:not(.visually-hidden) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* [닫기]는 행동 버튼보다 한 단계 흐리게 둔다. 어두운 바탕 위라 밝은 회색이다. */
 .toast .btn.link.toast-close {
   color: #c9cdd2;

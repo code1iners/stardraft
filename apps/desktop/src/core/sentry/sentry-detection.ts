@@ -76,7 +76,7 @@ export class SentryDetection {
     return this.pollNow();
   }
 
-  /** 지금 바로 조회한다. 절전에서 깼을 때 부른다. 감지 중이 아니면 아무것도 하지 않는다. 한도에 걸린 동안은 앞당기지 않는다. */
+  /** 지금 바로 조회한다. 절전에서 깼을 때와 트레이의 "알림 확인"에서 부른다. 감지 중이 아니면 아무것도 하지 않는다. 한도에 걸린 동안은 앞당기지 않는다. */
   checkNow(): Promise<void> {
     return this.pollNow();
   }

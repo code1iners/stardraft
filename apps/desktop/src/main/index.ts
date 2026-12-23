@@ -709,7 +709,10 @@ function start(): void {
       togglePopover: () => appWindows.togglePopover(),
       openPopover: () => appWindows.openPopover(),
       openSettings: (section) => appWindows.openSettings(section),
-      checkNow: () => void mentionDetection.checkNow(),
+      checkNow: () => {
+        void mentionDetection.checkNow();
+        void sentryErrorDetection.checkNow();
+      },
       quit: () => app.quit(),
     });
     tray = appTray;

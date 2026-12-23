@@ -52,8 +52,14 @@ describe('트레이 연결', () => {
     tray.show({ indicator: { kind: 'problem', reason: 'failure' }, problem: null, canCheckNow: true });
     expect(native.setToolTip).toHaveBeenLastCalledWith('Stardraft · 실패 있음');
     expect(vi.getTimerCount()).toBe(0);
-    tray.show({ indicator: { kind: 'idle', generating: true }, problem: null, canCheckNow: true });
+    tray.show({ indicator: { kind: 'idle', generating: true, diagnosing: false }, problem: null, canCheckNow: true });
     expect(native.setToolTip).toHaveBeenLastCalledWith('Stardraft · 초안 생성 중');
+    tray.show({ indicator: { kind: 'idle', generating: false, diagnosing: true }, problem: null, canCheckNow: true });
+    expect(native.setToolTip).toHaveBeenLastCalledWith('Stardraft · 오류 진단 중');
+    tray.show({ indicator: { kind: 'idle', generating: true, diagnosing: true }, problem: null, canCheckNow: true });
+    expect(native.setToolTip).toHaveBeenLastCalledWith('Stardraft · 초안 생성 중 · 오류 진단 중');
+    tray.show({ indicator: { kind: 'idle', generating: false, diagnosing: false }, problem: null, canCheckNow: true });
+    expect(native.setToolTip).toHaveBeenLastCalledWith('Stardraft');
     tray.show({ indicator: { kind: 'review', count: 1 }, problem: null, canCheckNow: true });
     tray.destroy();
     tray.destroy();
@@ -76,7 +82,7 @@ describe('트레이 연결', () => {
     const checkNow = vi.fn();
     const tray = new AppTray({ togglePopover: vi.fn(), openPopover: vi.fn(), openSettings: vi.fn(), checkNow, quit: vi.fn() });
     const native = mock.trays[0]!;
-    tray.show({ indicator: { kind: 'idle', generating: false }, problem: null, canCheckNow: true });
+    tray.show({ indicator: { kind: 'idle', generating: false, diagnosing: false }, problem: null, canCheckNow: true });
     native.emit('right-click');
     /** 띄운 메뉴 항목. `Menu.buildFromTemplate`을 흉내 내 템플릿을 그대로 받는다. */
     const items = native.popUpContextMenu.mock.calls[0]![0] as { label?: string; type?: string; click?: () => void }[];

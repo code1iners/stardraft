@@ -13,7 +13,7 @@ export interface TrayActions {
   openPopover: () => void;
   /** 메뉴 "설정"과 전역 문제 항목. 칸을 주면 그 칸을 연다. */
   openSettings: (section?: SettingsSection) => void;
-  /** 메뉴 "알림 확인". Flow 알림을 바로 조회한다. */
+  /** 메뉴 "알림 확인". Flow 알림과 Sentry 오류를 바로 조회한다. */
   checkNow: () => void;
   /** 메뉴 "종료". */
   quit: () => void;
@@ -34,8 +34,9 @@ function tooltipNote({ indicator, problem }: TrayView): string | null {
   if (problem) return problem.title;
   if (indicator.kind === 'problem') return indicator.reason === 'setup-needed' ? '설정 필요' : '실패 있음';
   if (indicator.kind === 'review') return `검토 대기 ${indicator.count}건`;
-  if (indicator.generating) return '초안 생성 중';
-  return null;
+  /** 지금 하는 일. 함께 돌면 둘 다 적는다. */
+  const working = [indicator.generating ? '초안 생성 중' : null, indicator.diagnosing ? '오류 진단 중' : null].filter((note) => note !== null);
+  return working.length > 0 ? working.join(' · ') : null;
 }
 
 /**
@@ -46,7 +47,7 @@ export class AppTray {
   /** 트레이 아이콘. 이 객체가 붙잡고 있어야 가비지 컬렉션으로 사라지지 않는다. */
   private readonly tray: Tray;
   /** 지금 보이는 상태. 오른쪽 클릭할 때 메뉴를 이 상태로 만든다. */
-  private view: TrayView = { indicator: { kind: 'idle', generating: false }, problem: null, canCheckNow: false };
+  private view: TrayView = { indicator: { kind: 'idle', generating: false, diagnosing: false }, problem: null, canCheckNow: false };
   /** 모든 상태와 배율의 미리 만든 이미지. */
   private readonly images = new TrayImages();
   /** pulse 예약과 동작 줄이기를 관리한다. */

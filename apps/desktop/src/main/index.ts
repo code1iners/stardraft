@@ -716,7 +716,7 @@ function start(): void {
       quit: () => app.quit(),
     });
     tray = appTray;
-    /** 전역 문제, 감지 시작 여부, 묶음 상태(검토 대기 수, 실패·게시 실패, 생성 중)에 맞춰 트레이 표시를 바꾼다. */
+    /** 전역 문제, 감지 시작 여부, 묶음 상태(검토 대기 수, 실패·게시 실패, 생성 중·진단 중)에 맞춰 트레이 표시를 바꾼다. */
     const refreshTray = () =>
       appTray.show(
         trayView(globalProblems.current(), {
@@ -724,6 +724,7 @@ function start(): void {
           reviewCount: mentionBundles.reviewCount() + sentryDiagnoses.reviewCount(),
           hasFailure: mentionBundles.hasFailure() || sentryDiagnoses.hasFailure(),
           generating: mentionBundles.idsWithStatus('generating').length > 0,
+          diagnosing: sentryDiagnoses.generatingIds().length > 0,
         }),
       );
     refreshTray();

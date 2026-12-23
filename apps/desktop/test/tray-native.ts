@@ -38,7 +38,7 @@ void app.whenReady().then(() => {
     checkNow: () => console.log('알림 확인 메뉴 확인'),
     quit: () => app.quit(),
   };
-  for (const indicator of [{ kind: 'idle', generating: false }, { kind: 'review', count: 12 }, { kind: 'problem', reason: 'setup-needed' }] as const) {
+  for (const indicator of [{ kind: 'idle', generating: false, diagnosing: false }, { kind: 'review', count: 12 }, { kind: 'problem', reason: 'setup-needed' }] as const) {
     /** 세 상태를 나란히 표시하는 실제 트레이. */
     const tray = new AppTray(actions);
     trays.push(tray);
@@ -46,7 +46,7 @@ void app.whenReady().then(() => {
     console.log(indicator.kind, tray.getBounds());
   }
   /** 가운데 아이콘에 공급할 실제 도메인 입력. 운영 계정 대신 검증용 값만 사용한다. */
-  let state: TrayIndicatorInput = { hasGlobalProblem: false, setupNeeded: false, hasFailure: false, reviewCount: 12, generating: false };
+  let state: TrayIndicatorInput = { hasGlobalProblem: false, setupNeeded: false, hasFailure: false, reviewCount: 12, generating: false, diagnosing: false };
   /** 상태 계산부터 네이티브 표시까지 같은 경계로 검증한다. */
   function update(patch: Partial<TrayIndicatorInput>): void {
     state = { ...state, ...patch };

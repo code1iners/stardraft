@@ -193,6 +193,10 @@ describe('다운로드 사이트 페이지', () => {
     expect(text).toContain('Sentry 개인 토큰 Sentry의 사용자 설정 > Personal Tokens에서 만듭니다. 권한은 org:read와 event:read를 고르고, Stardraft 설정에 붙여 넣으세요.');
   });
 
+  it('소개 영상 아래에 영상에 나오지만 없어진 기능을 알린다', () => {
+    expect(textOf(html)).toContain('작업 폴더 추가와 \'최근 멘션으로 시험\'은 없어졌습니다. 지금은 \'최근 멘션 확인\'을 씁니다.');
+  });
+
   it('변경 내역과 이전 버전은 GitHub Release 목록으로 링크하고 다운그레이드 차단을 안내한다', () => {
     const releases = 'href="https://github.com/example-owner/stardraft/releases"';
 

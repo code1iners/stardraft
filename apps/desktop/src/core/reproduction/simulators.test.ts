@@ -52,7 +52,7 @@ describe('시뮬레이터와 에뮬레이터 정리', () => {
     expect(commands(runner)).not.toContain('/usr/bin/xcrun simctl shutdown USER-SIM');
   });
 
-  it('새로 켜진 Android 에뮬레이터만 adb로 끄고, 실행 전부터 켜진 에뮬레이터와 adb 서버는 그대로 둔다', async () => {
+  it.skipIf(process.platform === 'win32')('새로 켜진 Android 에뮬레이터만 adb로 끄고, 실행 전부터 켜진 에뮬레이터와 adb 서버는 그대로 둔다', async () => {
     const { runner, simulators, markAfter } = setup({ ports: [[5554], [5554, 5556]] });
 
     const before = await simulators.snapshot();

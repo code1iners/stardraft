@@ -54,7 +54,7 @@ describe('앱이 스스로 바꿀 수 있는 위치인지 확인', () => {
     }
   });
 
-  it('App Translocation이 옮겨 실행한 곳이면 읽기 전용 위치다', async () => {
+  it.skipIf(process.platform === 'win32')('App Translocation이 옮겨 실행한 곳이면 읽기 전용 위치다', async () => {
     /** Gatekeeper가 번역 실행할 때처럼 `AppTranslocation/<UUID>/d/` 아래에 둔 번들. */
     const bundle = makeBundle(join(dir, 'AppTranslocation', '6F8D5B2E-0000-4000-8000-000000000000', 'd'));
 

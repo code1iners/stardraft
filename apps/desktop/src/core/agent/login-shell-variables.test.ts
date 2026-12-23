@@ -48,7 +48,7 @@ describe('로그인 셸 변수 읽기: 실제 셸', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it('앱이 받지 못한 rc 파일의 export 값을 읽는다', async () => {
+  it.skipIf(process.platform === 'win32')('앱이 받지 못한 rc 파일의 export 값을 읽는다', async () => {
     writeFileSync(join(home, '.profile'), "echo 'rc 출력'\nexport FAKE_MCP_TOKEN='fake token value'\n");
 
     const values = await readLoginShellVariables({

@@ -2082,7 +2082,7 @@ async function realCodexAgents(tempRoot: string) {
 }
 
 describe('대기열: Codex 실행기', () => {
-  it('기본 에이전트로 Codex를 고르면 초안 실행이 Codex 권한 프로필 묶음과 고른 모델로 돌고, 실행 기록에 Codex와 확인한 CLI 버전을 남긴다', async () => {
+  it.skipIf(process.platform === 'win32')('기본 에이전트로 Codex를 고르면 초안 실행이 Codex 권한 프로필 묶음과 고른 모델로 돌고, 실행 기록에 Codex와 확인한 CLI 버전을 남긴다', async () => {
     const real = await realCodexAgents(workDir);
     await real.connections.checkAll();
     expect(real.preferences.state()).toMatchObject({ connectedAgents: ['claude-code', 'codex'], defaultAgent: 'codex' });

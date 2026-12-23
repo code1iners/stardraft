@@ -1,12 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { FakeClock } from '../fakes/fake-clock';
 import { FakeSentryApi } from '../fakes/fake-sentry-api';
 import { MemorySentryTokenStore } from '../fakes/memory-sentry-token-store';
 import { MemorySettingsStore } from '../fakes/memory-settings-store';
 import { RecordingNotifier } from '../fakes/recording-notifier';
+import { settle } from '../fakes/settle';
 import { createLogger } from '../logging/logger';
 import type { SentryOrganization } from '../ports/sentry-api';
 import type { SentryProjectRegistration } from '../ports/settings-store';
@@ -339,8 +340,8 @@ describe('Sentry 감지: 주기와 실패', () => {
     expect(await store.getCheckpoint('12')).toBe(NOW);
 
     clock.advance(SENTRY_POLL_INTERVAL_MS);
-    // 진단을 만들 때 저장소 폴더를 실제 디스크에서 확인한다. 느린 기기에서는 `settle`보다 오래 걸려 결과가 나올 때까지 기다린다.
-    await vi.waitFor(() => expect(summary(diagnoses)).toEqual(['201:new:queued', '101:new:queued']));
+    await settle();
+    expect(summary(diagnoses)).toEqual(['201:new:queued', '101:new:queued']);
   });
 
   it('재발 조회나 재발 활동 읽기가 실패해도 그 프로젝트의 체크포인트는 옮기지 않는다', async () => {
@@ -509,7 +510,3 @@ describe('Sentry 진단: 저장소 대기와 등록 해제', () => {
   });
 });
 
-/** 가짜 시계가 부른 조회가 끝나기를 기다린다. 조회 안의 비동기 단계가 모두 지나가도록 몇 번 양보한다. */
-async function settle(): Promise<void> {
-  for (let index = 0; index < 50; index += 1) await new Promise((resolve) => setImmediate(resolve));
-}

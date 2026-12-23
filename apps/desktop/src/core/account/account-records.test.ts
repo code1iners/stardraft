@@ -12,6 +12,7 @@ import { FAKE_ME, FakeFlowApi } from '../fakes/fake-flow-api';
 import { MemorySecretStore } from '../fakes/memory-secret-store';
 import { MemorySettingsStore } from '../fakes/memory-settings-store';
 import { RecordingNotifier } from '../fakes/recording-notifier';
+import { settle } from '../fakes/settle';
 import { collectBundleContext } from '../flow/bundle-context';
 import { MentionJudge } from '../flow/mention-judgement';
 import { createLogger } from '../logging/logger';
@@ -50,14 +51,6 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
-
-/** 가짜 시계가 부른 일과 가짜 포트의 응답, 근거 위치 검증의 파일 읽기가 끝나도록 기다린다. */
-async function settle(): Promise<void> {
-  for (let round = 0; round < 5; round += 1) {
-    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 /** 근거 하나가 든 가짜 초안 실행 출력. */
 function draftOutput(repository: string) {

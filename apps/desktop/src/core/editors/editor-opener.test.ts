@@ -1,3 +1,4 @@
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FakeClock } from '../fakes/fake-clock';
 import { MemorySettingsStore } from '../fakes/memory-settings-store';
@@ -231,17 +232,19 @@ describe('직접 지정 명령', () => {
 });
 
 describe('근거 파일', () => {
+  /** 저장소. Windows에서는 드라이브 문자가 붙는다. */
+  const repository = resolve('/fake/work/api');
   /** 근거 두 개. 둘째는 위치를 찾지 못했다. */
   const draft = {
     evidence: [
-      { repository: '/fake/work/api', path: 'src/a.ts', startLine: 12, located: true },
-      { repository: '/fake/work/api', path: 'src/b.ts', startLine: 1, located: false },
-      { repository: '/fake/work/api', path: '../other/c.ts', startLine: 1, located: true },
+      { repository, path: 'src/a.ts', startLine: 12, located: true },
+      { repository, path: 'src/b.ts', startLine: 1, located: false },
+      { repository, path: '../other/c.ts', startLine: 1, located: true },
     ],
   };
 
   it('위치를 찾은 근거는 저장소 안 파일의 절대 경로와 시작 줄이다. 위치를 찾지 못했거나 저장소 밖이면 열지 않는다', () => {
-    expect(evidenceFileOf(draft, 0)).toEqual({ file: '/fake/work/api/src/a.ts', line: 12 });
+    expect(evidenceFileOf(draft, 0)).toEqual({ file: join(repository, 'src', 'a.ts'), line: 12 });
     expect(evidenceFileOf(draft, 1)).toBeNull();
     expect(evidenceFileOf(draft, 2)).toBeNull();
     expect(evidenceFileOf(draft, 3)).toBeNull();

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,9 +17,24 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  chmodSync(dataDir, 0o755);
+  allowWrites(dataDir);
   rmSync(dataDir, { recursive: true, force: true });
 });
+
+/** Windows의 "모든 사용자" 그룹(SID). 이름은 OS 언어마다 달라 SID로 적는다. */
+const EVERYONE = '*S-1-1-0';
+
+/** 폴더에 새 파일을 만들지 못하게 한다. Windows는 폴더의 권한 비트를 무시하므로 접근 제어 목록으로 막는다. */
+function denyWrites(dir: string): void {
+  if (process.platform === 'win32') execFileSync('icacls', [dir, '/deny', `${EVERYONE}:(WD)`], { stdio: 'ignore' });
+  else chmodSync(dir, 0o555);
+}
+
+/** `denyWrites`로 막은 것을 푼다. 막지 않았으면 그대로다. */
+function allowWrites(dir: string): void {
+  if (process.platform === 'win32') execFileSync('icacls', [dir, '/remove:d', EVERYONE], { stdio: 'ignore' });
+  else chmodSync(dir, 0o755);
+}
 
 /** 테스트 대상 설정 저장소. */
 function createStore(appVersion = '0.1.0'): FileSettingsStore {
@@ -51,7 +67,7 @@ describe('설정 파일 저장소', () => {
     await createStore().save({ ...DEFAULT_SETTINGS, extraInstructions: '원래 지침' });
     /** 실패 전 파일 내용. */
     const before = readFileSync(settingsPath, 'utf8');
-    chmodSync(dataDir, 0o555);
+    denyWrites(dataDir);
 
     await expect(createStore().save({ ...DEFAULT_SETTINGS, extraInstructions: '새 지침' })).rejects.toThrow();
 

@@ -183,8 +183,14 @@ describe('다운로드 사이트 페이지', () => {
     expect(text).toContain('Codex Stardraft에서는 현재 macOS만 지원');
     expect(section('prerequisites')).toContain('href="https://code.claude.com/docs/ko/quickstart"');
     expect(section('prerequisites')).toContain('href="https://learn.chatgpt.com/docs/codex/cli"');
-    expect(section('prerequisites')).not.toContain('<code');
     expect(section('prerequisites')).not.toContain('복사');
+  });
+
+  it('연결할 서비스는 Flow와 Sentry 가운데 쓰는 것만이고, Sentry는 토큰을 만드는 곳과 고를 권한을 안내한다', () => {
+    const text = textOf(section('prerequisites'));
+
+    expect(text).toContain('연결할 서비스 둘 중 쓰는 것만 연결하면 됩니다. Flow Flow 개인 API 키');
+    expect(text).toContain('Sentry 개인 토큰 Sentry의 사용자 설정 > Personal Tokens에서 만듭니다. 권한은 org:read와 event:read를 고르고, Stardraft 설정에 붙여 넣으세요.');
   });
 
   it('변경 내역과 이전 버전은 GitHub Release 목록으로 링크하고 다운그레이드 차단을 안내한다', () => {

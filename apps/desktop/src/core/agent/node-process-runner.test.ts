@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readLoginShell } from './cli-discovery';
 import { cmdShimCommandLine, NodeProcessRunner } from './node-process-runner';
 
@@ -19,6 +19,9 @@ afterEach(() => {
 
 /** 실제 프로세스를 띄우는 실행기. */
 const runner = new NodeProcessRunner();
+
+/** 1분 동안 살아 있는 손자를 띄우고 그 PID를 한 줄로 알린 뒤 기다리는 node 스크립트. */
+const SPAWN_GRANDCHILD = 'const child = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" }); console.log(child.pid); setTimeout(() => {}, 60000);';
 
 /** 셸 테스트는 POSIX에서만 돈다. */
 const isPosix = process.platform !== 'win32';
@@ -42,13 +45,16 @@ function guiEnv(extra: Record<string, string> = {}): Record<string, string> {
 
 describe('프로세스 실행기', () => {
   it('넘긴 환경 변수만 자식에게 주고 출력과 종료 코드를 돌려준다', async () => {
+    // 부모에만 있는 변수가 자식에게 새지 않는지 함께 본다.
+    vi.stubEnv('STARDRAFT_TEST_PARENT_ONLY', 'leaked');
     const result = await runner.run({
-      command: '/bin/sh',
-      args: ['-c', 'printf "%s" "$ONLY_THIS"; printf "err" >&2; exit 3'],
+      command: process.execPath,
+      args: ['-e', 'process.stdout.write(process.env.ONLY_THIS + (process.env.STARDRAFT_TEST_PARENT_ONLY ?? "")); process.stderr.write("err"); process.exitCode = 3;'],
       env: { ONLY_THIS: 'value' },
       cwd: home,
       timeoutMs: 5_000,
     });
+    vi.unstubAllEnvs();
 
     expect(result).toEqual({ kind: 'exited', exitCode: 3, stdout: 'value', stderr: 'err' });
   });
@@ -76,14 +82,14 @@ describe('프로세스 실행기', () => {
     expect(pgrep(`sleep ${marker}`)).toBe(false);
   });
 
-  it.skipIf(!isPosix)('표준 입력을 넘기고, 표준 출력을 줄 단위로 넘겨준다', async () => {
+  it('표준 입력을 넘기고, 표준 출력을 줄 단위로 넘겨준다', async () => {
     /** 받은 줄. */
     const lines: string[] = [];
 
     const result = await runner.run({
-      command: '/bin/sh',
-      args: ['-c', 'while IFS= read -r line; do printf "got:%s\\r\\n" "$line"; done; printf "tail"'],
-      env: { PATH: '/usr/bin:/bin' },
+      command: process.execPath,
+      args: ['-e', 'const lines = require("fs").readFileSync(0, "utf8").trimEnd().split("\\n"); process.stdout.write(lines.map((line) => `got:${line}\\r\\n`).join("") + "tail");'],
+      env: {},
       cwd: home,
       timeoutMs: 5_000,
       stdin: '첫 줄\n둘째 줄\n',
@@ -95,17 +101,17 @@ describe('프로세스 실행기', () => {
     expect(lines).toEqual(['got:첫 줄', 'got:둘째 줄', 'tail']);
   });
 
-  it.skipIf(!isPosix)('표준 출력 길이 상한을 넘어도 모든 줄을 넘겨준다', async () => {
+  it('표준 출력 길이 상한을 넘어도 모든 줄을 넘겨준다', async () => {
     /** 받은 줄 수. */
     let count = 0;
     /** 마지막으로 받은 줄. */
     let last = '';
 
     await runner.run({
-      command: '/bin/sh',
+      command: process.execPath,
       // 100바이트 줄 2,000개(약 200KB)는 출력 상한(64KB)을 넘는다.
-      args: ['-c', 'i=0; while [ $i -lt 2000 ]; do printf "%099d\\n" $i; i=$((i+1)); done; echo last-line'],
-      env: { PATH: '/usr/bin:/bin' },
+      args: ['-e', 'for (let i = 0; i < 2000; i += 1) console.log(String(i).padStart(99, "0")); console.log("last-line");'],
+      env: {},
       cwd: home,
       timeoutMs: 10_000,
       onStdoutLine: (line) => {
@@ -190,8 +196,137 @@ describe('프로세스 실행기', () => {
   });
 });
 
+describe('프로세스 실행기: 손자까지 끝내기', () => {
+  it('중단 신호가 오면 자식이 띄운 손자까지 끝난다', async () => {
+    const controller = new AbortController();
+    /** 손자의 PID. */
+    let grandchild = 0;
+
+    const result = await runner.run({
+      command: process.execPath,
+      args: ['-e', SPAWN_GRANDCHILD],
+      env: {},
+      cwd: home,
+      timeoutMs: 20_000,
+      signal: controller.signal,
+      onStdoutLine: (line) => {
+        grandchild = Number(line);
+        controller.abort();
+      },
+    });
+
+    expect(result.kind).toBe('aborted');
+    expect(grandchild).toBeGreaterThan(0);
+    expect(await exitsWithin(grandchild, 5_000)).toBe(true);
+  }, 30_000);
+
+  it('제한 시간을 넘기면 자식이 띄운 손자까지 끝난다', async () => {
+    /** 손자의 PID. */
+    let grandchild = 0;
+
+    const result = await runner.run({
+      command: process.execPath,
+      args: ['-e', SPAWN_GRANDCHILD],
+      env: {},
+      cwd: home,
+      // 느린 기기에서도 손자가 뜰 만큼 둔다.
+      timeoutMs: 3_000,
+      onStdoutLine: (line) => (grandchild = Number(line)),
+    });
+
+    expect(result.kind).toBe('timed-out');
+    expect(grandchild).toBeGreaterThan(0);
+    expect(await exitsWithin(grandchild, 5_000)).toBe(true);
+  }, 30_000);
+});
+
+describe.runIf(process.platform === 'win32')('프로세스 실행기: Windows의 npm 래퍼(.cmd)', () => {
+  /** npm이 전역 설치 폴더에 만드는 것과 같은 모양의 래퍼와, 그 래퍼가 띄울 `script`를 만들고 래퍼 경로를 돌려준다. */
+  function installCmdShim(script: string): string {
+    /** 설치 폴더. 사용자 이름에 한글과 공백이 든 PC를 흉내 낸다. */
+    const dir = join(home, '가짜 사용자', 'npm');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'cli.js'), script);
+    /** 래퍼 경로. */
+    const shim = join(dir, 'claude.cmd');
+    writeFileSync(
+      shim,
+      [
+        '@ECHO off',
+        'GOTO start',
+        ':find_dp0',
+        'SET dp0=%~dp0',
+        'EXIT /b',
+        ':start',
+        'SETLOCAL',
+        'CALL :find_dp0',
+        '',
+        'IF EXIST "%dp0%\\node.exe" (',
+        '  SET "_prog=%dp0%\\node.exe"',
+        ') ELSE (',
+        '  SET "_prog=node"',
+        '  SET PATHEXT=%PATHEXT:;.JS;=;%',
+        ')',
+        '',
+        'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\cli.js" %*',
+        '',
+      ].join('\r\n'),
+    );
+    return shim;
+  }
+
+  /** 앱이 받은 환경. 래퍼가 PATH에서 node를 찾는다. */
+  const appEnv = () => Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+
+  it('JSON, 공백, 한글, cmd 특수 문자가 든 인수와 표준 입력을 CLI가 그대로 받는다', async () => {
+    const shim = installCmdShim('process.stdout.write(JSON.stringify({ args: process.argv.slice(2), stdin: require("fs").readFileSync(0, "utf8") })); process.exitCode = 3;');
+    /** CLI에 넘길 인수. */
+    const args = [
+      '-p',
+      '--json-schema',
+      '{"type":"object","properties":{"ok":{"type":"boolean"}}}',
+      '--settings',
+      '{"permissions":{"deny":["Read(//**/.env)","Read(//**/*.pem)"]}}',
+      'C:\\Users\\가짜 사용자\\repo',
+      'C:\\trailing slash\\',
+      'a&b|c<d>e^f',
+      '%PATH%',
+      '!x! "따옴표" \\"',
+    ];
+
+    const result = await runner.run({ command: shim, args, env: appEnv(), cwd: home, timeoutMs: 20_000, stdin: '첫 줄\n둘째 줄\n' });
+
+    expect(result).toMatchObject({ kind: 'exited', exitCode: 3 });
+    expect(JSON.parse(result.kind === 'exited' ? result.stdout : '')).toEqual({ args, stdin: '첫 줄\n둘째 줄\n' });
+  }, 30_000);
+
+  it('중단 신호가 오면 cmd.exe가 띄운 CLI와 그 자식까지 끝난다', async () => {
+    const shim = installCmdShim(`console.log(process.pid);${SPAWN_GRANDCHILD}`);
+    const controller = new AbortController();
+    /** CLI와 CLI가 띄운 자식의 PID. */
+    const pids: number[] = [];
+
+    const result = await runner.run({
+      command: shim,
+      args: ['-p'],
+      env: appEnv(),
+      cwd: home,
+      timeoutMs: 20_000,
+      signal: controller.signal,
+      onStdoutLine: (line) => {
+        pids.push(Number(line));
+        if (pids.length === 2) controller.abort();
+      },
+    });
+
+    expect(result.kind).toBe('aborted');
+    expect(pids).toHaveLength(2);
+    for (const pid of pids) expect(await exitsWithin(pid, 5_000)).toBe(true);
+  }, 30_000);
+});
+
 describe('프로세스 실행기: 열어 둔 표준 입력', () => {
-  it.skipIf(!isPosix)('`onStdin`이 있으면 처음 내용을 쓴 뒤에도 입력을 닫지 않고, 실행 중에 쓴 줄을 자식이 받는다. 입력을 닫으면 자식이 끝난다', async () => {
+  it('`onStdin`이 있으면 처음 내용을 쓴 뒤에도 입력을 닫지 않고, 실행 중에 쓴 줄을 자식이 받는다. 입력을 닫으면 자식이 끝난다', async () => {
     /** 줄을 받을 때마다 `got:`을 붙여 되돌리는 자식. 입력이 닫히면 끝난다. */
     const echo = 'let buf="";process.stdin.setEncoding("utf8");process.stdin.on("data",c=>{buf+=c;let i;while((i=buf.indexOf("\\n"))>=0){process.stdout.write("got:"+buf.slice(0,i)+"\\n");buf=buf.slice(i+1)}});process.stdin.on("end",()=>process.exit(0));';
     /** 받은 줄. */
@@ -199,7 +334,7 @@ describe('프로세스 실행기: 열어 둔 표준 입력', () => {
     const result = await runner.run({
       command: process.execPath,
       args: ['-e', echo],
-      env: { PATH: '/usr/bin:/bin' },
+      env: {},
       cwd: home,
       timeoutMs: 10_000,
       stdin: 'first\n',
@@ -220,10 +355,10 @@ describe('프로세스 실행기: 열어 둔 표준 입력', () => {
     expect(lines).toEqual(['got:first', '(sent)', 'got:second']);
   });
 
-  it.skipIf(!isPosix)('프로세스가 끝난 뒤에 쓰면 쓰지 않고 거짓이다', async () => {
+  it('프로세스가 끝난 뒤에 쓰면 쓰지 않고 거짓이다', async () => {
     /** 입력. */
     let late: { write: (text: string) => boolean } | null = null;
-    await runner.run({ command: '/bin/sh', args: ['-c', 'exit 0'], env: {}, cwd: home, timeoutMs: 5_000, onStdin: (input) => (late = input) });
+    await runner.run({ command: process.execPath, args: ['-e', ''], env: {}, cwd: home, timeoutMs: 5_000, onStdin: (input) => (late = input) });
 
     expect(late).not.toBeNull();
     expect(late!.write('늦은 줄\n')).toBe(false);
@@ -307,6 +442,30 @@ describe('로그인 셸에서 PATH 읽기', () => {
 function pgrep(pattern: string): boolean {
   try {
     execFileSync('pgrep', ['-f', pattern], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `timeoutMs` 안에 프로세스가 끝나는지 본다. 끝나지 않았으면 다음 테스트에 남지 않게 치운다. */
+async function exitsWithin(pid: number, timeoutMs: number): Promise<boolean> {
+  /** 기다림을 그만둘 시각. */
+  const deadline = Date.now() + timeoutMs;
+  while (isAlive(pid)) {
+    if (Date.now() > deadline) {
+      process.kill(pid, 'SIGKILL');
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+}
+
+/** 프로세스가 살아 있는지 본다. */
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
     return true;
   } catch {
     return false;

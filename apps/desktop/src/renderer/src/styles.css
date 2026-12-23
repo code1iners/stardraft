@@ -1974,14 +1974,29 @@ button.cite:hover {
   margin: 0;
 }
 
+/* 긴 글을 붙여 넣어도 아래의 글자 수 줄과 버튼이 창 밖으로 밀리지 않게 높이를 막고 칸 안에서 스크롤한다. */
 textarea.regen-input {
   height: auto;
   min-height: 56px;
+  max-height: 40vh;
   padding: 6px 8px;
   field-sizing: content;
   line-height: 1.5;
   resize: vertical;
   user-select: text;
+}
+
+/* 지시와 고친 요구 칸 아래 줄. 왼쪽은 잘렸다는 안내, 오른쪽은 글자 수다. */
+.text-limit {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.text-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .directive-list {

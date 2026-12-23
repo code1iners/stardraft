@@ -2444,7 +2444,7 @@ describe('펼친 창: 진단', () => {
       const text = textIn(markup);
 
       expect(text).toMatch(
-        /^ 지시 앞서 덧붙인 지시도 함께 넘깁니다\. 더 짧게 캐시를 먼저 의심해 줘 새 보고서가 나오면 지금 보고서를 바꿉니다\. 남기려면 먼저 내보내세요\. 취소 다시 진단 $/,
+        /^ 지시 앞서 덧붙인 지시도 함께 넘깁니다\. 더 짧게 캐시를 먼저 의심해 줘 0 \/ 2,000 새 보고서가 나오면 지금 보고서를 바꿉니다\. 남기려면 먼저 내보내세요\. 취소 다시 진단 $/,
       );
       expect(markup).toContain('<textarea');
       expect(markup).toContain(`maxLength="${REGENERATION_TEXT_MAX_LENGTH}"`);
@@ -2467,7 +2467,7 @@ describe('펼친 창: 진단', () => {
       /** 앞선 재현이 실패·불가인 지시 입력. */
       const failed = renderToStaticMarkup(<RediagnosisForm diagnosisId={9} directives={[]} reproductionAllowed previousReproductionSucceeded={false} onClose={() => {}} />);
 
-      expect(textIn(succeeded)).toMatch(/^ 지시 재현도 다시 하기 끄면 앞선 재현 결과를 그대로 둡니다\. 새 보고서가 나오면 지금 보고서를 바꿉니다\. 남기려면 먼저 내보내세요\. 취소 다시 진단 $/);
+      expect(textIn(succeeded)).toMatch(/^ 지시 0 \/ 2,000 재현도 다시 하기 끄면 앞선 재현 결과를 그대로 둡니다\. 새 보고서가 나오면 지금 보고서를 바꿉니다\. 남기려면 먼저 내보내세요\. 취소 다시 진단 $/);
       expect(succeeded.indexOf('type="checkbox"')).toBeGreaterThan(succeeded.indexOf('<textarea'));
       expect(succeeded).toMatch(/<input type="checkbox"(?![^>]*checked)[^>]*>/);
       expect(failed).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*>/);

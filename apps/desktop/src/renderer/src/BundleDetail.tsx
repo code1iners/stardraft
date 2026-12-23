@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
-import { REGENERATION_TEXT_MAX_LENGTH } from '../../shared/ipc';
 import type {
   BundleSnapshot,
   BundleStatusSnapshot,
@@ -14,6 +13,7 @@ import type {
   ThreadEntrySnapshot,
   WritingChangeSnapshot,
 } from '../../shared/ipc';
+import { LimitedTextarea } from './LimitedTextarea';
 import {
   ANSWERED_NOTICE,
   assignmentSourceText,
@@ -1081,15 +1081,7 @@ export function DirectiveForm({ bundleId, directives, edited, onClose }: Directi
           </ol>
         </>
       )}
-      <textarea
-        id={`directive-${bundleId}`}
-        className="text-input regen-input"
-        value={text}
-        placeholder="예: 더 짧게 써 주세요."
-        maxLength={REGENERATION_TEXT_MAX_LENGTH}
-        autoFocus
-        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => change(event.target.value)}
-      />
+      <LimitedTextarea id={`directive-${bundleId}`} text={text} placeholder="예: 더 짧게 써 주세요." onChange={change} />
       {edited && <p className="small warning-text">{DISCARD_EDIT_NOTE}</p>}
       <div className="regen-actions">
         <button type="button" className="btn" onClick={handleCancel}>
@@ -1153,14 +1145,7 @@ export function RequirementEditor({ bundleId, requirement, directiveCount, edite
 
   return (
     <form className="regen-form" onSubmit={handleSubmit}>
-      <textarea
-        className="text-input regen-input"
-        aria-label="고친 요구"
-        value={text}
-        maxLength={REGENERATION_TEXT_MAX_LENGTH}
-        autoFocus
-        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value)}
-      />
+      <LimitedTextarea label="고친 요구" text={text} onChange={setText} />
       {directiveCount > 0 && <p className="small muted">덧붙인 지시 {directiveCount}개는 지워집니다.</p>}
       {edited && <p className="small warning-text">{DISCARD_EDIT_NOTE}</p>}
       <div className="regen-actions">

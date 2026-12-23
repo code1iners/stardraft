@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type ReactNode } from 'react';
-import { REGENERATION_TEXT_MAX_LENGTH, type DiagnosisAttachmentSnapshot, type DiagnosisReportSnapshot, type DiagnosisSnapshot } from '../../shared/ipc';
+import type { DiagnosisAttachmentSnapshot, DiagnosisReportSnapshot, DiagnosisSnapshot } from '../../shared/ipc';
 import { StateTag } from './ReviewList';
 import { tabId, tabPanelId, UnderlineTabs } from './UnderlineTabs';
 import {
@@ -37,6 +37,7 @@ import {
 } from './diagnosis-text';
 import { circledNumber, formatTime } from './review-text';
 import { FooterMenu } from './FooterMenu';
+import { LimitedTextarea } from './LimitedTextarea';
 import { useUnsentDirective } from './useUnsentDirective';
 
 /** 진단 하나를 그리는 화면에 넘기는 값. */
@@ -987,8 +988,6 @@ export function RediagnosisForm({ diagnosisId, directives, reproductionAllowed, 
     forget();
     onClose();
   };
-  /** 지시 글이 바뀌었다. */
-  const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => change(event.target.value);
   /** "재현도 다시 하기"를 켜거나 껐다. */
   const handleReproduceChange = (event: ChangeEvent<HTMLInputElement>) => setReproduce(event.target.checked);
 
@@ -1007,15 +1006,7 @@ export function RediagnosisForm({ diagnosisId, directives, reproductionAllowed, 
           </ol>
         </>
       )}
-      <textarea
-        id={`rediagnosis-directive-${diagnosisId}`}
-        className="text-input regen-input"
-        value={text}
-        placeholder={DIRECTIVE_FORM_TEXT.placeholder}
-        maxLength={REGENERATION_TEXT_MAX_LENGTH}
-        autoFocus
-        onChange={handleChange}
-      />
+      <LimitedTextarea id={`rediagnosis-directive-${diagnosisId}`} text={text} placeholder={DIRECTIVE_FORM_TEXT.placeholder} onChange={change} />
       {reproductionAllowed && (
         <div>
           <label className="choice-row">

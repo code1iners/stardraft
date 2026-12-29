@@ -75,6 +75,7 @@ function bundle(overrides: Partial<MentionBundle> = {}): MentionBundle {
     posting: null,
     quitDuringCountdown: false,
     manual: false,
+    lastExport: null,
     ...overrides,
   };
 }

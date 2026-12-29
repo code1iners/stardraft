@@ -936,6 +936,10 @@ export interface BundleSnapshot {
   changes: BundleChangesSnapshot;
   /** 최근 멘션 확인으로 만든 수동 요청 묶음인지 여부. 참이면 상세 머리에 "수동 요청" 태그를 보인다. */
   manual: boolean;
+  /** 초안을 지금 내보낼 수 있는지 여부. 초안이 있고 생성 중이나 게시 중이 아니다. */
+  canExport: boolean;
+  /** 초안을 내보내는 중인지 여부. 참이면 [내보내기]가 꺼진 채 "내보내는 중…"으로 보인다. */
+  exporting: boolean;
 }
 
 /** 묶음을 보는 창. 작은 창(`compact`)과 펼친 창(`expanded`)이다. */
@@ -1119,6 +1123,8 @@ export interface DiagnosisSnapshot {
   completedAt: number | null;
   /** 보고서를 지금 내보낼 수 있는지 여부. 검토 대기와, 보고서가 남은 완료한 진단이다. */
   canExport: boolean;
+  /** 보고서를 내보내는 중인지 여부. 참이면 [내보내기]가 꺼진 채 "내보내는 중…"으로 보인다. */
+  exporting: boolean;
   /** 완료한 진단을 지금 되돌릴 수 있는지 여부. 완료가 아니거나, 되돌릴 내용이 없거나, 실패였는데 프로젝트 등록이 풀렸으면 거짓이다. */
   canRestore: boolean;
   /** 마지막으로 내보낸 파일의 경로. 내보낸 적 없으면 `null`. 완료한 진단의 `오류 정보`(보고서가 없으면 `기록`)에 보인다. */
@@ -1363,6 +1369,10 @@ export type AppEvent =
   | { type: 'diagnosis-exported'; diagnosisId: number; fileName: string; existing: boolean }
   /** 진단 보고서를 내보내지 못했다. 토스트가 알린다. */
   | { type: 'diagnosis-export-failed'; diagnosisId: number }
+  /** 초안을 내보냈다. 토스트가 파일 이름을 보인다. `existing`은 새로 만들지 않고 이미 내보낸 파일을 보여 줬는지다. */
+  | { type: 'bundle-exported'; bundleId: number; fileName: string; existing: boolean }
+  /** 초안을 내보내지 못했다. 토스트가 알린다. */
+  | { type: 'bundle-export-failed'; bundleId: number }
   /** 병렬 작업 수나 진행 중인 수가 바뀌었다. */
   | { type: 'parallel-work-changed'; parallelWork: ParallelWorkSnapshot }
   /** 앱 내 업데이트의 상태가 바뀌었다. */
@@ -1407,6 +1417,10 @@ export type AppCommand =
   | { type: 'restore-diagnosis'; diagnosisId: number }
   /** 검토 대기나 완료한 진단의 보고서를 설정의 폴더에 마크다운 파일로 내보낸다. 끝나면 `diagnosis-exported`나 `diagnosis-export-failed`로 알린다. 상태는 바뀌지 않는다. */
   | { type: 'export-diagnosis'; diagnosisId: number }
+  /** 묶음의 초안을 작업 지시서 마크다운 파일로 내보낸다. 끝나면 `bundle-exported`나 `bundle-export-failed`로 알린다. 상태는 바뀌지 않는다. */
+  | { type: 'export-bundle'; bundleId: number }
+  /** 묶음을 마지막으로 내보낸 파일을 OS 파일 관리자에서 선택해 보인다. 경로는 main이 내보낸 기록에서 읽는다. 기록이 없거나 파일이 없으면 아무것도 하지 않는다. */
+  | { type: 'open-bundle-export'; bundleId: number }
   /** 보고서를 내보낼 폴더를 폴더 선택 창으로 바꾼다. */
   | { type: 'pick-report-folder' }
   /** 보고서를 내보낼 폴더를 OS 파일 관리자로 연다. 아직 없으면 만들어서 연다. */
@@ -1844,6 +1858,8 @@ export function parseAppCommand(value: unknown): AppCommand | null {
     case 'open-repo-picker':
     case 'post-bundle':
     case 'cancel-posting':
+    case 'export-bundle':
+    case 'open-bundle-export':
       return isBundleIdInput(candidate.bundleId) ? { type: candidate.type, bundleId: candidate.bundleId } : null;
     case 'open-sentry-repo-mapping':
     case 'cancel-diagnosis':

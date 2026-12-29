@@ -13,6 +13,8 @@ import type { AgentPreferences, AgentPreferencesState } from '../core/agent/agen
 import type { FlowAccount, FlowAccountState, FlowKeyCheckOutcome } from '../core/account/flow-account';
 import type { SentryConnection, SentryConnectionState, SentryTokenCheckOutcome } from '../core/sentry/sentry-connection';
 import type { ExportFolder } from '../core/export/export-folder';
+import type { DraftExports } from '../core/drafts/draft-exports';
+import { pathFreeErrorFields } from '../core/export/file-exports';
 import type { DiagnosisExports, DiagnosisReportFolder } from '../core/sentry/diagnosis-exports';
 import type { SentryDiagnoses } from '../core/sentry/sentry-diagnoses';
 import { openableSentryUrl } from '../core/sentry/sentry-diagnosis';
@@ -84,6 +86,8 @@ export interface IpcServices {
   sentryDiagnoses: SentryDiagnoses;
   /** 검토 대기 진단 보고서의 마크다운 내보내기. */
   diagnosisExports: DiagnosisExports;
+  /** Flow 초안의 작업 지시서 내보내기. */
+  draftExports: DraftExports;
   /** 설정 "Sentry" 칸의 "보고서를 내보낼 폴더". */
   reportFolder: DiagnosisReportFolder;
   /** 작은 창 띠에 보일 전역 문제. */
@@ -193,6 +197,8 @@ export function registerIpc(services: IpcServices): void {
   services.sentryDiagnoses.onChange(broadcastReview);
   services.drafts.onChange(broadcastReview);
   services.posting.onChange(broadcastReview);
+  services.draftExports.onChange(broadcastReview);
+  services.diagnosisExports.onChange(broadcastReview);
   // 게시 실패는 그 순간 한 번만 토스트로 알린다. 묶음 상태에는 남지만 토스트는 다시 띄우지 않는다.
   services.posting.onFailed((bundleId) => services.windows.broadcast({ type: 'post-failed', bundleId }));
   // 게시를 누를 때의 확인이 게시를 멈춘 것도 그 순간 한 번만 토스트로 알린다.
@@ -234,7 +240,18 @@ export function registerIpc(services: IpcServices): void {
 }
 
 /** 지금 묶음 상태의 스냅숏. 생성 중 묶음의 진행은 초안 대기열에서, 게시 카운트다운은 게시에서 읽는다. */
-function currentReviewSnapshot({ bundles, sentryDiagnoses, drafts, posting, reviewSections, repoMappings, repoPicker, sentryProjects }: IpcServices) {
+function currentReviewSnapshot({
+  bundles,
+  sentryDiagnoses,
+  drafts,
+  posting,
+  reviewSections,
+  repoMappings,
+  repoPicker,
+  sentryProjects,
+  draftExports,
+  diagnosisExports,
+}: IpcServices) {
   return reviewSnapshot(
     bundles.state(),
     sentryDiagnoses.list(),
@@ -247,6 +264,7 @@ function currentReviewSnapshot({ bundles, sentryDiagnoses, drafts, posting, revi
     (diagnosisId) => diagnosisProgress(drafts, diagnosisId),
     (projectId) => sentryProjects.reproductionAllowed(projectId),
     (diagnosisId) => sentryDiagnoses.canRestore(diagnosisId),
+    ({ kind, id }) => (kind === 'draft' ? draftExports : diagnosisExports).isExporting(id),
   );
 }
 
@@ -288,7 +306,7 @@ function currentManualCheckSnapshot({ manualCheck, bundles }: IpcServices) {
 }
 
 /** 참여 Flow 프로젝트 목록에서 Flow 프로젝트를 찾는 함수. 목록을 아직 받지 않았으면 언제나 `null`이다. */
-function projectLookup(repoMappings: RepoMappings): ProjectLookup {
+export function projectLookup(repoMappings: RepoMappings): ProjectLookup {
   /** 참여 Flow 프로젝트 목록의 상태. */
   const projects = repoMappings.state().projects;
   /** 받은 프로젝트. */
@@ -531,6 +549,12 @@ async function runCommand(services: IpcServices, command: AppCommand): Promise<v
     case 'export-diagnosis':
       await exportDiagnosis(services, command.diagnosisId);
       return;
+    case 'export-bundle':
+      await exportBundle(services, command.bundleId);
+      return;
+    case 'open-bundle-export':
+      await services.draftExports.openLastExport(command.bundleId);
+      return;
     case 'pick-report-folder': {
       /** 고른 폴더. 고르지 않고 닫으면 `null`. */
       const path = await pickSingleFolder(windows, { title: '보고서를 내보낼 폴더 고르기', createDirectory: true });
@@ -754,8 +778,20 @@ async function exportDiagnosis({ diagnosisExports, windows, logger }: IpcService
     const exported = await diagnosisExports.export(diagnosisId);
     if (exported) windows.broadcast({ type: 'diagnosis-exported', diagnosisId, fileName: exported.fileName, existing: exported.existing });
   } catch (error) {
-    logger.warn('diagnosis-exports.failed', { diagnosisId, ...errorFields(error) });
+    logger.warn('diagnosis-exports.failed', { diagnosisId, ...pathFreeErrorFields(error) });
     windows.broadcast({ type: 'diagnosis-export-failed', diagnosisId });
+  }
+}
+
+/** 묶음의 초안을 내보내고 결과를 창에 알린다. 내보낼 수 없는 묶음(초안이 없거나, 만들거나 게시하는 중)이면 아무것도 알리지 않고, 파일을 만들지 못하면 실패를 알린다. */
+async function exportBundle({ draftExports, windows, logger }: IpcServices, bundleId: number): Promise<void> {
+  try {
+    /** 새로 만들었거나 이미 있던 파일. 내보낼 수 없는 묶음이면 `null`. */
+    const exported = await draftExports.export(bundleId);
+    if (exported) windows.broadcast({ type: 'bundle-exported', bundleId, fileName: exported.fileName, existing: exported.existing });
+  } catch (error) {
+    logger.warn('draft-exports.failed', { bundleId, ...pathFreeErrorFields(error) });
+    windows.broadcast({ type: 'bundle-export-failed', bundleId });
   }
 }
 

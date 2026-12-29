@@ -219,6 +219,13 @@ describe('렌더러가 보낸 명령 검사', () => {
     for (const diagnosisId of [0, -1, 2.5, '7', undefined]) expect(parseAppCommand({ type: 'open-diagnosis-export', diagnosisId })).toBeNull();
   });
 
+  it('초안 내보내기와 내보낸 파일 보이기 명령은 묶음 ID(양의 정수)만 받고 경로는 받지 않는다', () => {
+    for (const type of ['export-bundle', 'open-bundle-export'] as const) {
+      expect(parseAppCommand({ type, bundleId: 3, path: '/etc/passwd' })).toEqual({ type, bundleId: 3 });
+      for (const bundleId of [0, -1, 1.5, '3', undefined]) expect(parseAppCommand({ type, bundleId })).toBeNull();
+    }
+  });
+
   it('진단의 취소·다시 시도·재현 없이 다시 시도·연장 답·완료·되돌리기 명령은 진단 ID(양의 정수)를 받는다', () => {
     for (const type of ['cancel-diagnosis', 'retry-diagnosis', 'retry-diagnosis-without-reproduction', 'continue-diagnosis', 'stop-diagnosis', 'complete-diagnosis', 'restore-diagnosis', 'export-diagnosis'] as const) {
       expect(parseAppCommand({ type, diagnosisId: 7 })).toEqual({ type, diagnosisId: 7 });

@@ -81,6 +81,8 @@ function bundle(id: number, overrides: Partial<BundleSnapshot> = {}): BundleSnap
     quitDuringCountdown: false,
     changes: { newWritingCount: 0, edited: false, goneMentionCount: 0 },
     manual: false,
+    canExport: false,
+    exporting: false,
     ...overrides,
   };
 }
@@ -2013,6 +2015,7 @@ describe('펼친 창: 진단', () => {
       rediagnosisFailure: null,
       completedAt: null,
       canExport: false,
+      exporting: false,
       canRestore: false,
       lastExportedPath: null,
       canOpenInSentry: true,
@@ -2542,7 +2545,7 @@ describe('펼친 창: 진단', () => {
     /** 부른 순서. */
     const calls: string[] = [];
     /** 메뉴 항목을 뺀 바닥 줄의 버튼. */
-    const buttons = pressables(ReadyFooterView({ onExport: () => calls.push('export'), onRediagnose: () => calls.push('rediagnose'), onComplete: () => calls.push('complete') })).filter(
+    const buttons = pressables(ReadyFooterView({ exporting: false, onExport: () => calls.push('export'), onRediagnose: () => calls.push('rediagnose'), onComplete: () => calls.push('complete') })).filter(
       (props) => props.role !== 'menuitem',
     );
     for (const button of buttons) (button.onClick as () => void)();
@@ -2567,7 +2570,7 @@ describe('펼친 창: 진단', () => {
       /** 고른 경로. */
       const picked: string[] = [];
       /** 평소 바닥 줄. */
-      const footer = ReadyFooterView({ onExport: () => {}, onRediagnose: (choice) => picked.push(choice), onComplete: () => {} });
+      const footer = ReadyFooterView({ exporting: false, onExport: () => {}, onRediagnose: (choice) => picked.push(choice), onComplete: () => {} });
       /** 메뉴 항목의 누르기. 메뉴를 닫는 일은 DOM이 없어 건너뛴다. */
       const items = pressables(footer).filter((props) => props.role === 'menuitem');
       for (const item of items) (item.onClick as (event: unknown) => void)({ currentTarget: { closest: () => null } });
@@ -2787,13 +2790,34 @@ describe('펼친 창: 진단', () => {
     });
   });
 
+  it('초안을 내보낸 토스트는 진단과 같은 글이고, [파일 위치 보기]는 그 묶음 ID만 담은 명령을 보낸다', () => {
+    /** main의 내보내기 알림을 받은 토스트 자리. */
+    const stack = (event: AppEvent) =>
+      ToastStack({ bundles: [], undoToast: null, failedToasts: [], stoppedToasts: [], exportToasts: [{ ...exportToastOf(event)!, key: 1 }], onUndo: () => {}, onCancelPost: () => {}, onStoppedAction: () => {}, onFailedView: () => {}, onDismiss: () => {} });
+    /** main으로 보낸 명령. */
+    const send = vi.fn();
+    vi.stubGlobal('window', { stardraft: { send } });
+    try {
+      /** 새로 내보낸 토스트. */
+      const created = stack({ type: 'bundle-exported', bundleId: 7, fileName: '2026-10-20-웹-문의.md', existing: false });
+      expect(textIn(renderToStaticMarkup(created))).toContain('내보냈습니다: 2026-10-20-웹-문의.md 파일 위치 보기 닫기');
+      for (const button of pressables(created)) (button.onClick as () => void)();
+      expect(send.mock.calls.map(([command]) => command)).toEqual([{ type: 'open-bundle-export', bundleId: 7 }]);
+
+      expect(textIn(renderToStaticMarkup(stack({ type: 'bundle-exported', bundleId: 7, fileName: 'a.md', existing: true })))).toContain('이미 내보냈습니다: a.md 닫기');
+      expect(textIn(renderToStaticMarkup(stack({ type: 'bundle-export-failed', bundleId: 7 })))).toContain('내보내지 못했습니다. 내보낼 폴더를 확인해 주세요. 닫기');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('토스트의 [파일 위치 보기]는 그 진단 ID만 담은 파일 열기 명령을 보낸다', () => {
     /** main으로 보낸 명령. */
     const send = vi.fn();
     vi.stubGlobal('window', { stardraft: { send } });
     try {
       /** 토스트 묶음이 그린 요소. 훅을 쓰지 않아 함수로 직접 부른다. */
-      const element = ToastStack({ bundles: [], undoToast: null, failedToasts: [], stoppedToasts: [], exportToasts: [{ key: 1, diagnosisId: 7, fileName: '가짜.md', existing: false }], onUndo: () => {}, onCancelPost: () => {}, onStoppedAction: () => {}, onFailedView: () => {}, onDismiss: () => {} });
+      const element = ToastStack({ bundles: [], undoToast: null, failedToasts: [], stoppedToasts: [], exportToasts: [{ key: 1, target: { kind: 'diagnosis', id: 7 }, fileName: '가짜.md', existing: false }], onUndo: () => {}, onCancelPost: () => {}, onStoppedAction: () => {}, onFailedView: () => {}, onDismiss: () => {} });
       /** 요소 트리에서 조건에 맞는 요소를 모두 찾는다. */
       const find = (node: unknown, match: (props: Record<string, unknown>) => boolean): Record<string, unknown>[] => {
         if (Array.isArray(node)) return node.flatMap((child) => find(child, match));
@@ -2946,6 +2970,18 @@ describe('펼친 창: 진단', () => {
     expect(text).not.toContain('오류 정보');
     expect(text).toContain('완료한 진단입니다. 보고서는 지웠습니다.');
     expect(markup).not.toMatch(/<footer[^>]*>[\s\S]*<button/);
+  });
+
+  it('보고서를 내보내는 동안 검토 대기와 완료함의 [내보내기]가 꺼진 채 "내보내는 중…"으로 보인다', () => {
+    /** 꺼진 버튼으로 시작하는 바닥 줄. */
+    const busy = /<footer class="review-foot"><button[^>]*class="btn"[^>]*disabled=""[^>]*>내보내는 중…<\/button>/;
+
+    for (const status of ['ready', 'completed'] as const) {
+      /** 내보내는 중인 진단. */
+      const exporting = readyDiagnosis(1, { status, exporting: true, completedAt: status === 'completed' ? DETECTED_AT : null });
+      expect(renderToStaticMarkup(<ReviewContent snapshot={withDiagnoses([exporting])} initialDiagnosisId={1} />)).toMatch(busy);
+      expect(renderToStaticMarkup(<PopoverContent snapshot={withDiagnoses([exporting])} initialDiagnosisId={1} />)).toMatch(busy);
+    }
   });
 
   describe('완료한 진단', () => {
@@ -3145,6 +3181,51 @@ describe('펼친 창: 진단', () => {
       expect(send).toHaveBeenCalledWith({ type: 'open-sentry-repo-mapping', diagnosisId: 5 });
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('초안의 [내보내기]', () => {
+  /** 두 창이 그린 그 묶음의 바닥 줄. */
+  const footers = (item: BundleSnapshot) =>
+    [
+      renderToStaticMarkup(<ReviewContent snapshot={snapshot([item])} initialBundleId={item.id} />),
+      renderToStaticMarkup(<PopoverContent snapshot={snapshot([item])} initialBundleId={item.id} />),
+    ].map((markup) => /<footer class="review-foot[^>]*>.*?<\/footer>/.exec(markup)?.[0] ?? '');
+  /** 왼쪽 끝이 켜진 [내보내기]인 바닥 줄. */
+  const exportFirst = /^<footer class="review-foot"><button type="button" class="btn">내보내기<\/button>/;
+
+  it.each<[string, Partial<BundleSnapshot>, string]>([
+    ['준비됨', { status: 'ready' }, '완료'],
+    ['게시 실패', { status: 'post-failed', group: 'failed', postFailure: 'forbidden' }, '완료'],
+    ['게시됨', { status: 'posted', group: 'posted' }, '완료'],
+    ['완료함', { status: 'completed', group: 'processed', processedAt: 1, canRestore: true }, '되돌리기'],
+    ['이미 답함', { status: 'already-answered', group: 'processed', processedAt: 1, canRestore: true }, '되돌리기'],
+    ['원문 사라짐', { status: 'source-gone', group: 'processed', processedAt: 1, canRestore: true }, '되돌리기'],
+  ])('%s에서 두 창 모두 바닥 줄 왼쪽 끝에 있고 오른쪽 끝은 그대로다', (_name, overrides, last) => {
+    for (const footer of footers(bundle(1, { ...overrides, canExport: true }))) {
+      expect(footer).toMatch(exportFirst);
+      expect(footer).toMatch(new RegExp(`>${last}</button></footer>$`));
+    }
+  });
+
+  it('내보내는 동안 꺼진 채 "내보내는 중…"으로 보인다', () => {
+    for (const footer of footers(bundle(1, { status: 'ready', canExport: true, exporting: true }))) {
+      expect(footer).toMatch(/^<footer class="review-foot"><button type="button" class="btn" disabled="">내보내는 중…<\/button>/);
+    }
+  });
+
+  it('내보낼 수 없는 묶음의 바닥 줄에는 없다', () => {
+    for (const overrides of [
+      { status: 'generating', group: 'generating' },
+      { status: 'posting', posting: { phase: 'sending' } },
+      { status: 'failed', group: 'failed' },
+      { status: 'completed', group: 'processed', processedAt: 1, canRestore: true },
+    ] as const) {
+      for (const footer of footers(bundle(1, overrides))) {
+        expect(footer).not.toBe('');
+        expect(footer).not.toContain('내보내');
+      }
     }
   });
 });

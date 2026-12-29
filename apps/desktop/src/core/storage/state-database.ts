@@ -3,6 +3,7 @@ import Database from 'better-sqlite3';
 import { existsSync } from 'node:fs';
 import {
   compareMentions,
+  type BundleExport,
   type BundleStatus,
   type MentionBundle,
   type MinimalRecord,
@@ -534,6 +535,10 @@ export const STATE_MIGRATIONS: readonly string[] = [
   CREATE INDEX minimal_record_account_id ON minimal_record (account_id);
   CREATE INDEX minimal_record_mention_bundle_id ON minimal_record_mention (bundle_id);
   `,
+  // 32: 묶음의 초안을 마지막으로 내보낸 기록(경로, 시각, 내용 지문)의 JSON. 옛 묶음은 내보낸 적이 없다.
+  `
+  ALTER TABLE mention_bundle ADD COLUMN last_export TEXT;
+  `,
 ];
 
 /** 계정에 매이는 대기열 줄의 종류. Flow 초안만 계정에 매이고, 다른 종류(진단 등)는 계정과 무관하다. */
@@ -870,6 +875,7 @@ export class SqliteStateStore implements StateStore, GenerationQueueStore {
       posting: postingRecordOf(readJson<PostingRecord>(row.posting), mentions.get(row.id) ?? []),
       quitDuringCountdown: row.quit_during_countdown === 1,
       manual: row.manual === 1,
+      lastExport: readJson<BundleExport>(row.last_export),
       ...(row.assignment ? { assignment: JSON.parse(row.assignment) as NonNullable<MentionBundle['assignment']> } : {}),
     }));
   }
@@ -965,6 +971,7 @@ export class SqliteStateStore implements StateStore, GenerationQueueStore {
       posting: jsonOrNull(bundle.posting),
       quitDuringCountdown: bundle.quitDuringCountdown ? 1 : 0,
       manual: bundle.manual ? 1 : 0,
+      lastExport: jsonOrNull(bundle.lastExport),
       assignment: jsonOrNull(bundle.assignment ?? null),
     };
     /** 묶음 ID. */
@@ -975,10 +982,10 @@ export class SqliteStateStore implements StateStore, GenerationQueueStore {
           .prepare(
             `INSERT INTO mention_bundle (account_id, post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at,
                context, watched_context, repo_check, user_repos, draft, edited_text, removed_recipients, directives, fixed_requirement, regeneration, failure, runs, posting,
-               quit_during_countdown, manual, assignment)
+               quit_during_countdown, manual, last_export, assignment)
              VALUES (@account, @postId, @remarkId, @projectId, @status, @postTitle, @connectUrl, @newMentionCount, @createdAt, @processedAt,
                @context, @watchedContext, @repoCheck, @userRepos, @draft, @editedText, @removedRecipients, @directives, @fixedRequirement, @regeneration, @failure, @runs, @posting,
-               @quitDuringCountdown, @manual, @assignment)`,
+               @quitDuringCountdown, @manual, @lastExport, @assignment)`,
           )
           .run(values).lastInsertRowid,
       );
@@ -991,7 +998,7 @@ export class SqliteStateStore implements StateStore, GenerationQueueStore {
              context = @context, watched_context = @watchedContext, repo_check = @repoCheck, user_repos = @userRepos, draft = @draft, edited_text = @editedText,
              removed_recipients = @removedRecipients, directives = @directives, fixed_requirement = @fixedRequirement,
              regeneration = @regeneration, failure = @failure, runs = @runs, posting = @posting,
-             quit_during_countdown = @quitDuringCountdown, manual = @manual, assignment = @assignment
+             quit_during_countdown = @quitDuringCountdown, manual = @manual, last_export = @lastExport, assignment = @assignment
            WHERE id = @id AND account_id = @account`,
         )
         .run({ ...values, id });
@@ -1310,6 +1317,8 @@ interface BundleRow {
   quit_during_countdown: number;
   /** 최근 멘션 확인에서 고른 수동 요청 묶음이면 1. */
   manual: number;
+  /** 마지막으로 내보낸 기록의 JSON. 내보낸 적이 없으면 `null`. */
+  last_export: string | null;
   /** 별도 감지 사유인 담당 업무 자료. */
   assignment: string | null;
 }

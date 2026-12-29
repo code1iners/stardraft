@@ -49,9 +49,10 @@ import {
   WRITING_CHANGE_LABELS,
 } from './review-text';
 import { exportToastText } from './diagnosis-text';
+import { ExportButton } from './ExportButton';
 import { FooterMenu } from './FooterMenu';
 import { useUnsentDirective } from './useUnsentDirective';
-import { useSecondsLeft, type ExportToastState, type FailedToastState, type StoppedToastState, type ToastKind, type UndoToastState } from './useReview';
+import { useSecondsLeft, type ExportToastState, type FailedToastState, type QueueItem, type StoppedToastState, type ToastKind, type UndoToastState } from './useReview';
 
 /** 문체 검사에 걸린 문장과 근거 설명 옆에 작게 붙이는 말. */
 const DEVELOPER_TERMS_NOTE = '개발자 용어가 있을 수 있음';
@@ -839,10 +840,10 @@ interface BundleFooterProps extends BundleProps {
 }
 
 /**
- * 상세 바닥 줄. 버튼은 오른쪽에 붙고 [완료]가 늘 오른쪽 끝이다. 왼쪽 끝은 비워 둔다. [게시]는 바닥 줄이 아니라 초안 아래에 있다.
- * 처리됨 묶음은 안내와 [되돌리기]다. 게시됨 묶음은 파란 [완료]만 있다.
+ * 상세 바닥 줄. 왼쪽 끝은 [내보내기](내보낼 수 있을 때)이고 [완료]가 늘 오른쪽 끝이다. [게시]는 바닥 줄이 아니라 초안 아래에 있다.
+ * 처리됨 묶음은 [내보내기]와 안내, [되돌리기]다. 게시됨 묶음은 오른쪽에 파란 [완료]만 있다.
  * 저장소 대기 묶음은 노란 바닥 줄에 이유와 [저장소를 골라 만들기]·주 버튼([저장소 매핑하기]나 [매핑 고치기])·[완료]를 둔다.
- * 생성 중 묶음은 [취소]만 있고, 실패 묶음은 [다시 시도]와 [완료], 준비됨 묶음은 재생성 메뉴와 [완료]다. 게시 실패 묶음은 [완료]만 있다.
+ * 생성 중 묶음은 [취소]만 있고, 실패 묶음은 [다시 시도]와 [완료], 준비됨 묶음은 재생성 메뉴와 [완료]다. 게시 실패 묶음은 오른쪽에 [완료]만 있다.
  * 편집해 다시 게시할 수는 있지만 다시 만들지는 않는다.
  * 게시 중 묶음만은 예외로, 카운트다운 중이면 남은 초와 [취소]만, 게시 요청을 보냈으면 결과를 기다린다는 말과 꺼진 [게시]만 있다.
  * 재생성 메뉴에서 지시를 덧붙이기로 하면 바닥 줄이 지시를 쓰는 칸이 되고, 편집한 초안이 있으면 다시 만들기 전에 바닥 줄에서 버릴지 묻는다.
@@ -857,6 +858,11 @@ export function BundleFooter({ bundle, onComplete, onRestore, onCancel, onRetry,
     if (choice === 'directive' || bundle.draft?.edited) regeneratePane.open({ bundleId: bundle.id, kind: choice });
     else sendRegeneration(bundle.id, choice);
   };
+
+  /** 왼쪽 끝의 [내보내기]. 내보낼 수 없는 묶음에는 없다. */
+  const exportButton = bundle.canExport && (
+    <ExportButton exporting={bundle.exporting} onClick={() => void window.stardraft.send({ type: 'export-bundle', bundleId: bundle.id })} />
+  );
 
   if (openPane === 'directive') {
     return (
@@ -898,6 +904,7 @@ export function BundleFooter({ bundle, onComplete, onRestore, onCancel, onRetry,
   if (bundle.group === 'processed') {
     return (
       <footer className="review-foot">
+        {exportButton}
         <span className="small muted">{processedNote(bundle)}</span>
         <span className="spacer" />
         {bundle.canRestore && (
@@ -910,6 +917,7 @@ export function BundleFooter({ bundle, onComplete, onRestore, onCancel, onRetry,
   }
   return (
     <footer className="review-foot">
+      {exportButton}
       <span className="spacer" />
       {bundle.status === 'failed' && (
         <button type="button" className="btn primary" onClick={onRetry}>
@@ -1284,6 +1292,11 @@ function sendOpenRepoMapping(bundleId: number) {
   void window.stardraft.send({ type: 'open-repo-mapping', bundleId });
 }
 
+/** 초안이나 진단을 마지막으로 내보낸 파일을 파일 관리자에서 보인다. 경로는 main이 내보낸 기록에서 읽는다. */
+function sendOpenExport({ kind, id }: QueueItem) {
+  void window.stardraft.send(kind === 'draft' ? { type: 'open-bundle-export', bundleId: id } : { type: 'open-diagnosis-export', diagnosisId: id });
+}
+
 /** 창 아래 토스트 자리에 넘기는 값. */
 interface ToastStackProps {
   /** 묶음 전부. 카운트다운 중인 묶음마다 카운트다운 토스트를 띄운다. */
@@ -1294,7 +1307,7 @@ interface ToastStackProps {
   failedToasts: readonly FailedToastState[];
   /** 보이는 멈춘 게시 토스트. 띄운 순서다. */
   stoppedToasts: readonly StoppedToastState[];
-  /** 보이는 보고서 내보내기 토스트. 띄운 순서다. */
+  /** 보이는 내보내기 토스트. 띄운 순서다. */
   exportToasts: readonly ExportToastState[];
   /** 되돌리기 토스트의 [되돌리기]를 눌렀다. */
   onUndo: (toast: UndoToastState) => void;
@@ -1352,7 +1365,7 @@ export function ToastStack({ bundles, undoToast, failedToasts, stoppedToasts, ex
         <div key={toast.key} className="toast">
           <span>{exportToastText(toast.fileName, toast.existing)}</span>
           {toast.fileName !== null && !toast.existing && (
-            <button type="button" className="btn link" onClick={() => void window.stardraft.send({ type: 'open-diagnosis-export', diagnosisId: toast.diagnosisId })}>
+            <button type="button" className="btn link" onClick={() => sendOpenExport(toast.target)}>
               파일 위치 보기
             </button>
           )}

@@ -146,6 +146,7 @@ function postedBundle(sentAt: number, processedAt: number | null = null): Unsave
     },
     quitDuringCountdown: false,
     manual: false,
+    lastExport: null,
   };
 }
 

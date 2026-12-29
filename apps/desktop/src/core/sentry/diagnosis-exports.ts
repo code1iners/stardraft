@@ -45,7 +45,17 @@ export class DiagnosisExports {
   private readonly files: FileExports;
 
   constructor(private readonly options: DiagnosisExportsOptions) {
-    this.files = new FileExports({ reveal: options.reveal, logger: options.logger, logScope: 'diagnosis-exports' });
+    this.files = new FileExports({ reveal: options.reveal, logger: options.logger, logScope: 'diagnosis-exports', idField: 'diagnosisId' });
+  }
+
+  /** 진단의 보고서를 내보내는 중인지 본다. */
+  isExporting(diagnosisId: number): boolean {
+    return this.files.isExporting(diagnosisId);
+  }
+
+  /** 내보내는 중인 진단이 바뀔 때마다 `listener`를 부른다. 돌려준 함수를 부르면 멈춘다. */
+  onChange(listener: () => void): () => void {
+    return this.files.onChange(listener);
   }
 
   /**
@@ -54,7 +64,7 @@ export class DiagnosisExports {
    * 파일을 만들지 못하면 오류를 던진다. 파일은 만들었지만 기록을 남기지 못한 경우(그사이 다시 진단함)는 파일을 그대로 두고 결과를 돌려준다.
    */
   export(diagnosisId: number): Promise<FileExportResult | null> {
-    return this.files.export({ diagnosisId }, () => {
+    return this.files.export(diagnosisId, () => {
       /** 내보낼 진단. */
       const diagnosis = this.options.diagnoses.get(diagnosisId);
       if (!diagnosis || !canExportDiagnosis(diagnosis)) return null;
@@ -84,6 +94,6 @@ export class DiagnosisExports {
    * 내보낸 기록이 없거나 파일이 그 경로에 없으면 아무것도 하지 않고 로그만 남긴다.
    */
   openLastExport(diagnosisId: number): Promise<void> {
-    return this.files.openLastExport({ diagnosisId }, this.options.diagnoses.get(diagnosisId)?.lastExport?.path);
+    return this.files.openLastExport(diagnosisId, this.options.diagnoses.get(diagnosisId)?.lastExport?.path);
   }
 }

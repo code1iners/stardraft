@@ -1,14 +1,13 @@
-import { useEffect, useState } from 'react';
 import type { AppSnapshot, BundleSnapshot, DiagnosisSnapshot } from '../../shared/ipc';
 import { BundleFooter, BundleSections, ManualTag, OpenInFlowButton, PostStatusLine, RunLine, StatusTag, ToastStack } from './BundleDetail';
 import { GlobalProblemBanner } from './PopoverView';
 import { EditorPickerModal } from './EditorPickerModal';
 import { RepoPickerModal } from './RepoPickerModal';
 import { DiagnosisBody, DiagnosisFooter, DiagnosisHead, DiagnosisStatusTag, ReproductionTag, useDirectivePane } from './DiagnosisDetail';
-import { DIAGNOSIS_KIND_LABEL, diagnosisPlaceLine } from './diagnosis-text';
+import { DIAGNOSIS_KIND_LABEL, diagnosisPlaceLine, diagnosisTitle } from './diagnosis-text';
 import { ListKindGroup, ListRetentionNote, ListRow } from './ReviewList';
 import { assignmentSourceText, BUNDLE_PLACE_LABELS, DRAFT_KIND_LABEL, formatTime, postLine, postTitleOf, senderLine } from './review-text';
-import { useBundleActions, useBundleSelection } from './useReview';
+import { useReviewActions, useReviewSelection } from './useReview';
 import { useSnapshot } from './useSnapshot';
 
 /** 펼친 창에 넘기는 값. */
@@ -48,36 +47,16 @@ interface ReviewContentProps {
 export function ReviewContent({ snapshot, initialBundleId = null, initialDiagnosisId = null }: ReviewContentProps) {
   /** 묶음과 진단 상태, 열린 저장소 선택 창. */
   const { bundles, diagnoses, sections, repoPicker } = snapshot.review;
-  /** 고른 묶음. */
-  const selection = useBundleSelection(bundles, initialBundleId);
-  /** 보이는 묶음이 보는 사이 처리됨으로 옮겨졌는지 여부. */
-  const { movedWhileViewing } = selection;
-  /** 고른 진단 ID. 묶음을 고르면 `null`이다. */
-  const [diagnosisId, setDiagnosisId] = useState<number | null>(initialDiagnosisId);
+  /** 보이는 초안이나 진단. */
+  const selection = useReviewSelection(bundles, diagnoses, initialBundleId, initialDiagnosisId);
+  /** 보이는 묶음과 진단, 고르는 함수. */
+  const { bundle: selected, diagnosis: shownDiagnosis, movedWhileViewing, selectBundle, selectDiagnosis } = selection;
   /** 진단의 지시 입력. 보고서 위 알림 줄과 바닥 줄이 함께 쓴다. */
   const directivePane = useDirectivePane();
-
-  useEffect(function followRequestedDiagnosis() {
-    return window.stardraft.onEvent((event) => {
-      if (event.type === 'review-diagnosis-requested') setDiagnosisId(event.diagnosisId);
-      if (event.type === 'review-bundle-requested') setDiagnosisId(null);
-    });
-  }, []);
-
-  /** 보이는 진단. 고른 진단이 목록에서 빠졌으면 묶음을 보이고, 고른 묶음도 없으면 첫 진단을 보인다. */
-  const shownDiagnosis = diagnoses.find((item) => item.id === diagnosisId) ?? (selection.selected === null ? (diagnoses[0] ?? null) : null);
-  /** 보이는 묶음. 진단을 보이는 동안은 없다. */
-  const selected = shownDiagnosis === null ? selection.selected : null;
-  /** 묶음을 고른다. 목록 줄과 토스트가 묶음을 고르면 진단 선택은 풀어 그 묶음이 보이게 한다. */
-  const select = (bundleId: number) => {
-    setDiagnosisId(null);
-    selection.select(bundleId);
-  };
-  /** [무시]·[되돌리기]·[취소]·[다시 시도]·[게시]·[다시 게시]와 무시·게시 실패·멈춘 게시 토스트. */
-  const { toast, failedToasts, stoppedToasts, exportToasts, followStopped, viewFailed, dismissToast, ignore, restore, cancel, retry, post, cancelPost } = useBundleActions({
-    select,
-    leave: selection.leave,
-  });
+  /** 초안과 진단에 하는 행동과 토스트. */
+  const actions = useReviewActions(selection);
+  /** 묶음과 진단에 하는 행동. */
+  const { ignore, restore, cancel, retry, post, cancelPost, completeDiagnosis, restoreDiagnosis } = actions;
 
   /** 펼친 창을 닫고 작은 창으로 돌아간다. */
   const handleCollapse = () => {
@@ -89,8 +68,8 @@ export function ReviewContent({ snapshot, initialBundleId = null, initialDiagnos
       {snapshot.globalProblem && <GlobalProblemBanner problem={snapshot.globalProblem} platform={snapshot.platform} />}
       <div className="review-layout">
         <aside className="review-list">
-          <DiagnosisList diagnoses={diagnoses} selectedId={shownDiagnosis?.id ?? null} onSelect={setDiagnosisId} />
-          <BundleList bundles={bundles} selectedId={selected?.id ?? null} onSelect={select} />
+          <DiagnosisList diagnoses={diagnoses} selectedId={shownDiagnosis?.id ?? null} onSelect={selectDiagnosis} />
+          <BundleList bundles={bundles} selectedId={selected?.id ?? null} onSelect={selectBundle} />
           {(bundles.some((bundle) => bundle.group === 'processed') || diagnoses.some((diagnosis) => diagnosis.status === 'completed')) && <ListRetentionNote />}
           {bundles.length === 0 && diagnoses.length === 0 && <p className="list-empty muted">검토할 항목이 없습니다.</p>}
         </aside>
@@ -99,7 +78,12 @@ export function ReviewContent({ snapshot, initialBundleId = null, initialDiagnos
             <>
               <DiagnosisHead diagnosis={shownDiagnosis} onCollapse={handleCollapse} />
               <DiagnosisBody diagnosis={shownDiagnosis} directivePane={directivePane} />
-              <DiagnosisFooter diagnosis={shownDiagnosis} directivePane={directivePane} />
+              <DiagnosisFooter
+                diagnosis={shownDiagnosis}
+                directivePane={directivePane}
+                onComplete={() => completeDiagnosis(shownDiagnosis)}
+                onRestore={() => restoreDiagnosis(shownDiagnosis.id)}
+              />
             </>
           ) : selected ? (
             <>
@@ -153,15 +137,15 @@ export function ReviewContent({ snapshot, initialBundleId = null, initialDiagnos
       </div>
       <ToastStack
         bundles={bundles}
-        ignoreToast={toast}
-        failedToasts={failedToasts}
-        stoppedToasts={stoppedToasts}
-        exportToasts={exportToasts}
-        onRestore={restore}
+        undoToast={actions.undoToast}
+        failedToasts={actions.failedToasts}
+        stoppedToasts={actions.stoppedToasts}
+        exportToasts={actions.exportToasts}
+        onUndo={actions.undo}
         onCancelPost={cancelPost}
-        onStoppedAction={followStopped}
-        onFailedView={viewFailed}
-        onDismiss={dismissToast}
+        onStoppedAction={actions.followStopped}
+        onFailedView={actions.viewFailed}
+        onDismiss={actions.dismissToast}
       />
       {repoPicker && <RepoPickerModal picker={repoPicker} bundles={bundles} />}
       {snapshot.editor.picker && <EditorPickerModal picker={snapshot.editor.picker} />}
@@ -202,7 +186,7 @@ function DiagnosisList({ diagnoses, selectedId, onSelect }: DiagnosisListProps) 
           key={diagnosis.id}
           selected={diagnosis.id === selectedId}
           onSelect={() => onSelect(diagnosis.id)}
-          title={diagnosis.title || diagnosis.issue.shortId}
+          title={diagnosisTitle(diagnosis)}
           time={formatTime(diagnosis.detectedAt)}
           summary={diagnosisPlaceLine(diagnosis)}
           tags={

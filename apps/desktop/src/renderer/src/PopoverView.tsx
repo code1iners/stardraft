@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { globalProblemText } from '../../shared/global-problem-text';
 import type { AppSnapshot, GlobalProblemSnapshot } from '../../shared/ipc';
 import { BundleFooter, BundleMeta, BundleSections, ManualTag, StatusTag, ToastStack } from './BundleDetail';
@@ -9,7 +9,7 @@ import { RepoPickerModal } from './RepoPickerModal';
 import { ManualCheckButton, ManualCheckModal } from './ManualCheck';
 import { PopoverMenu } from './PopoverMenu';
 import { RestartConfirm, UpdateBanner } from './UpdatePrompts';
-import { useBundleActions, useBundleSelection } from './useReview';
+import { useReviewActions, useReviewSelection, type QueueItem } from './useReview';
 import { useSnapshot } from './useSnapshot';
 
 /** 작은 창에 넘기는 값. */
@@ -91,67 +91,26 @@ interface CompactReviewProps {
   initialDiagnosisId: number | null;
 }
 
-/** 작은 창 대기열의 한 칸. 초안(멘션 묶음)이거나 진단이다. */
-interface QueueItem {
-  /** 종류. */
-  kind: 'draft' | 'diagnosis';
-  /** 그 종류 안의 ID. */
-  id: number;
-}
-
 /**
  * 작은 창의 대기열 보기. 처리되지 않은 묶음을 가장 오래된 미처리 멘션 순으로, 그 뒤에 완료하지 않은 진단을 감지한 순서로 하나씩 보인다.
  * 진단도 초안과 같은 차례(`2 / 6`)에 들어가고, 머리에 `진단` 태그가 붙는다.
- * 머리에 대기열 위치, ‹ › 이동, 상태 태그, ⋯ 메뉴("최근 멘션 확인"·"펼쳐 보기")가 있고, 무시하거나 진단을 완료하면 다음 항목으로 넘어간다.
+ * 머리에 대기열 위치, ‹ › 이동, 상태 태그, ⋯ 메뉴("최근 멘션 확인"·"펼쳐 보기")가 있고, 무시하거나 진단을 완료하면 다음 검토할 항목으로 넘어간다.
  */
 function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: CompactReviewProps) {
   /** 묶음과 진단 상태, 열린 저장소 선택 창. */
   const { bundles, diagnoses, sections, repoPicker } = snapshot.review;
-  /** 고른 묶음과 대기열. */
-  const selection = useBundleSelection(bundles, initialBundleId);
-  /** 보이는 묶음과 대기열. */
-  const { queue, movedWhileViewing } = selection;
-  /** 고른 진단 ID. 묶음을 고르면 `null`이다. */
-  const [diagnosisId, setDiagnosisId] = useState<number | null>(initialDiagnosisId);
+  /** 보이는 초안이나 진단과 대기열. */
+  const selection = useReviewSelection(bundles, diagnoses, initialBundleId, initialDiagnosisId);
+  /** 대기열, 보이는 묶음과 진단, 고르는 함수. */
+  const { items, bundle: selected, diagnosis: shownDiagnosis, movedWhileViewing, selectBundle, selectDiagnosis } = selection;
   /** 진단의 지시 입력. 보고서 위 알림 줄과 바닥 줄이 함께 쓴다. */
   const directivePane = useDirectivePane();
-
-  // 창이 떠 있는 동안 OS 알림을 눌러 main이 진단이나 묶음을 보내면 그 대상으로 바꾼다.
-  useEffect(function followRequestedTarget() {
-    return window.stardraft.onEvent((event) => {
-      if (event.type === 'review-diagnosis-requested') setDiagnosisId(event.diagnosisId);
-      if (event.type === 'review-bundle-requested') setDiagnosisId(null);
-    });
-  }, []);
-
-  /** 대기열에 서는 진단. 완료함은 처리됨 묶음처럼 대기열에 없다. */
-  const diagnosisQueue = diagnoses.filter((item) => item.status !== 'completed');
-  /** 보이는 진단. 고른 진단이 목록에서 빠졌으면 묶음을 보이고, 고른 묶음도 없으면 첫 진단을 보인다. */
-  const shownDiagnosis = diagnoses.find((item) => item.id === diagnosisId) ?? (selection.selected === null ? (diagnosisQueue[0] ?? null) : null);
-  /** 보이는 묶음. 진단을 보이는 동안은 없다. */
-  const selected = shownDiagnosis === null ? selection.selected : null;
-  /** 묶음을 고른다. 묶음을 고르면 진단 선택은 풀어 그 묶음이 보이게 한다. */
-  const select = (bundleId: number) => {
-    setDiagnosisId(null);
-    selection.select(bundleId);
-  };
-  /** [무시]·[되돌리기]·[취소]·[다시 시도]·[게시]·[다시 게시]와 무시·게시 실패·멈춘 게시 토스트. */
-  const { toast, failedToasts, stoppedToasts, exportToasts, followStopped, viewFailed, dismissToast, ignore, restore, cancel, retry, post, cancelPost } = useBundleActions({
-    select,
-    leave: selection.leave,
-  });
-  /** 대기열 전체. 초안 뒤에 진단이 선다. */
-  const items: QueueItem[] = [...queue.map((bundle): QueueItem => ({ kind: 'draft', id: bundle.id })), ...diagnosisQueue.map((item): QueueItem => ({ kind: 'diagnosis', id: item.id }))];
+  /** 초안과 진단에 하는 행동과 토스트. */
+  const actions = useReviewActions(selection);
+  /** 묶음과 진단에 하는 행동. */
+  const { ignore, restore, cancel, retry, post, cancelPost, completeDiagnosis, restoreDiagnosis } = actions;
   /** 이동한 칸을 보인다. */
-  const selectItem = (item: QueueItem) => (item.kind === 'draft' ? select(item.id) : setDiagnosisId(item.id));
-
-  /** 진단을 완료했다. 완료한 진단은 대기열에서 빠져 ‹ ›로 떠날 수 없으므로, 초안을 게시하거나 무시할 때처럼 다음 칸으로 넘어간다. */
-  const handleCompleted = (id: number) => {
-    /** 넘어갈 칸. */
-    const next = itemAfterLeaving(items, { kind: 'diagnosis', id });
-    if (next) selectItem(next);
-    else setDiagnosisId(null);
-  };
+  const selectItem = (item: QueueItem) => (item.kind === 'draft' ? selectBundle(item.id) : selectDiagnosis(item.id));
 
   /** 펼친 창을 연다. 작은 창은 main이 닫는다. */
   const handleExpand = () => {
@@ -176,7 +135,13 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
             onExpand={handleExpand}
           />
           <DiagnosisBody diagnosis={shownDiagnosis} windowKind="compact" directivePane={directivePane} />
-          <DiagnosisFooter diagnosis={shownDiagnosis} windowKind="compact" directivePane={directivePane} onCompleted={() => handleCompleted(shownDiagnosis.id)} />
+          <DiagnosisFooter
+            diagnosis={shownDiagnosis}
+            windowKind="compact"
+            directivePane={directivePane}
+            onComplete={() => completeDiagnosis(shownDiagnosis)}
+            onRestore={() => restoreDiagnosis(shownDiagnosis.id)}
+          />
         </>
       ) : selected ? (
         <>
@@ -222,15 +187,15 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
       )}
       <ToastStack
         bundles={bundles}
-        ignoreToast={toast}
-        failedToasts={failedToasts}
-        stoppedToasts={stoppedToasts}
-        exportToasts={exportToasts}
-        onRestore={restore}
+        undoToast={actions.undoToast}
+        failedToasts={actions.failedToasts}
+        stoppedToasts={actions.stoppedToasts}
+        exportToasts={actions.exportToasts}
+        onUndo={actions.undo}
         onCancelPost={cancelPost}
-        onStoppedAction={followStopped}
-        onFailedView={viewFailed}
-        onDismiss={dismissToast}
+        onStoppedAction={actions.followStopped}
+        onFailedView={actions.viewFailed}
+        onDismiss={actions.dismissToast}
       />
       {repoPicker && <RepoPickerModal picker={repoPicker} bundles={bundles} />}
       {snapshot.editor.picker && <EditorPickerModal picker={snapshot.editor.picker} />}
@@ -265,13 +230,6 @@ export function queueKeyTarget(press: QueueKeyPress, items: readonly QueueItem[]
   /** 보이는 칸의 대기열 위치. */
   const index = items.findIndex((item) => item.kind === current.kind && item.id === current.id);
   return index >= 0 ? items[index + step] : undefined;
-}
-
-/** 대기열에서 빠지는 칸을 떠날 때 넘어갈 칸. 바로 뒤, 없으면 바로 앞이다. 그 칸뿐이면 `null`. */
-export function itemAfterLeaving(items: readonly QueueItem[], leaving: QueueItem): QueueItem | null {
-  /** 떠나는 칸의 대기열 위치. */
-  const index = items.findIndex((item) => item.kind === leaving.kind && item.id === leaving.id);
-  return items[index + 1] ?? items[index - 1] ?? null;
 }
 
 /** 작은 창 머리에 넘기는 값. */

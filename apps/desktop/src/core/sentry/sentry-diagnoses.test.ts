@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FakeClock } from '../fakes/fake-clock';
 import { RecordingNotifier } from '../fakes/recording-notifier';
+import type { RunRecord } from '../generation/generation-run';
 import { createLogger } from '../logging/logger';
 import type { SentryErrorIssue } from '../ports/sentry-api';
 import type { SentryProjectRegistration } from '../ports/settings-store';
@@ -96,6 +97,8 @@ async function setup() {
   const notifier = new RecordingNotifier();
   /** 첨부 폴더를 지우라고 요청받은 진단 ID. */
   const removed: number[] = [];
+  /** 지금 등록이 풀린 프로젝트 ID. */
+  const unregistered = new Set<string>();
   /** 진단 목록을 만든다. */
   const open = () =>
     new SentryDiagnoses({
@@ -104,13 +107,14 @@ async function setup() {
       logger,
       clock,
       resolveRepo: async () => ({ kind: 'mapped', path: '/repo' }),
+      isProjectRegistered: (projectId) => !unregistered.has(projectId),
       removeAttachments: async (id) => {
         removed.push(id);
       },
     });
   const diagnoses = open();
   await diagnoses.load();
-  return { clock, store, notifier, removed, diagnoses, open };
+  return { clock, store, notifier, removed, unregistered, diagnoses, open };
 }
 
 /** 신규 오류 이슈 하나를 감지해 대기 진단으로 만들고 그 진단을 돌려준다. */
@@ -201,24 +205,53 @@ describe('진단 보고서 준비됨', () => {
   });
 });
 
+/** 시간 초과로 끝난 진단 실패의 사유. */
+const TIMED_OUT: DiagnosisFailure = { reason: 'timed-out', detail: null, lastStep: '재현 중', runKind: 'diagnosis', reproducing: true };
+
+/** 실행 기록 하나. */
+const RUN: RunRecord = {
+  kind: 'diagnosis',
+  agent: 'claude-code',
+  cliVersion: null,
+  model: null,
+  startedAt: NOW,
+  finishedAt: NOW + MINUTE,
+  result: 'succeeded',
+  detail: null,
+  lastStep: null,
+  fixes: [],
+  omittedContextItems: 0,
+  usage: null,
+};
+
 describe('진단 완료', () => {
-  it('검토 대기 보고서를 완료하면 최소 기록만 남기고 본문과 첨부 폴더를 지운다', async () => {
-    const { clock, diagnoses, store, removed, open } = await setup();
+  it('검토 대기 보고서를 완료해도 보고서·실행 기록·지시·내보낸 기록과 첨부 폴더가 남고, 앱을 다시 켜도 그대로다', async () => {
+    const { clock, diagnoses, removed, open } = await setup();
     const id = await makeReady(diagnoses, '101');
+    await diagnoses.rediagnose(id, '더 짧게');
+    await diagnoses.saveReport(id, report('success'), [RUN]);
+    await diagnoses.recordExport(id, { path: '/내보냄/a.md', at: NOW, reportCreatedAt: NOW });
+    removed.length = 0;
     clock.advance(2 * MINUTE);
 
     await diagnoses.complete(id);
 
-    /** 완료한 진단. */
-    const done = diagnoses.get(id);
-    expect(done).toMatchObject({ status: 'completed', report: null, failure: null, runs: [], completedAt: NOW + 2 * MINUTE, issueId: '101', regressionEventId: null });
-    expect(removed).toEqual([id]);
-    // 저장한 줄도 같고, 다시 켜도 완료함에 남는다.
-    expect((await store.listDiagnoses()).find((item) => item.id === id)).toMatchObject({ status: 'completed', report: null, completedAt: NOW + 2 * MINUTE });
+    /** 완료한 뒤에 남아야 하는 내용. */
+    const kept = {
+      status: 'completed',
+      completedAt: NOW + 2 * MINUTE,
+      report: { summary: '요약', reproduction: { result: 'success' } },
+      runs: [RUN],
+      directives: ['더 짧게'],
+      lastExport: { path: '/내보냄/a.md' },
+      issue: { title: '시험 오류 101' },
+    };
+    expect(diagnoses.get(id)).toMatchObject(kept);
+    expect(removed).toEqual([]);
     /** 다시 켠 목록. */
     const reopened = open();
     await reopened.load();
-    expect(reopened.get(id)?.status).toBe('completed');
+    expect(reopened.get(id)).toMatchObject(kept);
   });
 
   it('완료하면 검토 대기 수에서 빠진다', async () => {
@@ -229,60 +262,150 @@ describe('진단 완료', () => {
     expect(diagnoses.reviewCount()).toBe(0);
   });
 
-  it('진단 실패는 지울 본문이 없어도 완료할 수 있다', async () => {
+  it('진단 실패를 완료하면 실패 사유와 실행 기록이 남고 트레이 실패 표시에서는 빠진다', async () => {
     const { diagnoses } = await setup();
     const detected = await detect(diagnoses, '101');
-    await diagnoses.markFailed(detected.id, { reason: 'timed-out', detail: null, lastStep: null, runKind: 'diagnosis' }, []);
+    await diagnoses.markFailed(detected.id, TIMED_OUT, [RUN]);
 
     await diagnoses.complete(detected.id);
 
-    expect(diagnoses.get(detected.id)).toMatchObject({ status: 'completed', failure: null });
+    expect(diagnoses.get(detected.id)).toMatchObject({ status: 'completed', failure: TIMED_OUT, runs: [RUN], report: null });
+    expect(diagnoses.hasFailure()).toBe(false);
   });
 
-  it('대기·진행 중인 진단과 이미 완료한 진단은 완료되지 않는다', async () => {
-    const { diagnoses, removed } = await setup();
+  it('대기·진행 중인 진단은 완료되지 않고, 이미 완료한 진단을 다시 완료해도 완료 시각이 그대로다', async () => {
+    const { clock, diagnoses } = await setup();
     const waiting = await detect(diagnoses, '101');
     await diagnoses.complete(waiting.id);
     expect(diagnoses.get(waiting.id)?.status).toBe('queued');
 
     const ready = await makeReady(diagnoses, '102');
     await diagnoses.complete(ready);
-    removed.length = 0;
+    clock.advance(DAY);
     await diagnoses.complete(ready);
 
-    expect(diagnoses.get(ready)?.status).toBe('completed');
-    expect(removed).toEqual([]);
+    expect(diagnoses.get(ready)).toMatchObject({ status: 'completed', completedAt: NOW });
+  });
+});
+
+describe('완료한 진단 되돌리기', () => {
+  it('보고서가 있으면 검토 대기로 돌아오고 보고서와 내보낸 기록이 그대로다. 진단을 다시 돌리지도 알리지도 않는다', async () => {
+    const { diagnoses, notifier, open } = await setup();
+    const id = await makeReady(diagnoses, '101');
+    await diagnoses.recordExport(id, { path: '/내보냄/a.md', at: NOW, reportCreatedAt: NOW });
+    await diagnoses.complete(id);
+    notifier.sent.length = 0;
+
+    expect(diagnoses.canRestore(id)).toBe(true);
+    expect(await diagnoses.restore(id)).toBe(true);
+
+    /** 되돌린 뒤의 모습. */
+    const restored = { status: 'ready', completedAt: null, report: { summary: '요약' }, lastExport: { path: '/내보냄/a.md' } };
+    expect(diagnoses.get(id)).toMatchObject(restored);
+    expect(diagnoses.generatingIds()).toEqual([]);
+    expect(diagnoses.reviewCount()).toBe(1);
+    expect(notifier.sent).toEqual([]);
+    /** 다시 켠 목록. */
+    const reopened = open();
+    await reopened.load();
+    expect(reopened.get(id)).toMatchObject(restored);
   });
 
-  it('첨부 폴더를 지우지 못해도 완료는 되돌리지 않는다', async () => {
-    const { store } = await setup();
-    const failing = new SentryDiagnoses({
-      store,
-      notifier: new RecordingNotifier(),
-      logger: createLogger([{ write: () => {} }], new FakeClock(NOW)),
-      resolveRepo: async () => ({ kind: 'mapped', path: '/repo' }),
-      removeAttachments: async () => {
-        throw new Error('폴더를 지우지 못함');
-      },
-    });
-    await failing.load();
-    const id = await makeReady(failing, '101');
+  it('실패를 완료한 진단은 같은 사유의 진단 실패로 돌아오고 [다시 시도]할 수 있다', async () => {
+    const { diagnoses } = await setup();
+    const detected = await detect(diagnoses, '101');
+    await diagnoses.markFailed(detected.id, TIMED_OUT, []);
+    await diagnoses.complete(detected.id);
 
-    await failing.complete(id);
+    expect(await diagnoses.restore(detected.id)).toBe(true);
 
-    expect(failing.get(id)?.status).toBe('completed');
+    expect(diagnoses.get(detected.id)).toMatchObject({ status: 'failed', failure: TIMED_OUT, completedAt: null });
+    expect(diagnoses.generatingIds()).toEqual([]);
+    expect(await diagnoses.retryWithoutReproduction(detected.id)).toBe(true);
+  });
+
+  it('되돌렸다가 다시 완료하면 7일을 새로 센다', async () => {
+    const { clock, diagnoses } = await setup();
+    const id = await makeReady(diagnoses, '101');
+    await diagnoses.complete(id);
+    clock.advance(6 * DAY);
+    await diagnoses.restore(id);
+    await diagnoses.complete(id);
+
+    clock.advance(6 * DAY);
+    expect(await diagnoses.archiveExpired()).toBe(0);
+    expect(diagnoses.get(id)?.report).not.toBeNull();
+
+    clock.advance(DAY);
+    expect(await diagnoses.archiveExpired()).toBe(1);
+  });
+
+  it('프로젝트 등록이 풀려 있으면 실패를 완료한 진단은 되돌릴 수 없고, 보고서가 있는 진단은 되돌릴 수 있다', async () => {
+    const { diagnoses, unregistered } = await setup();
+    const failed = await detect(diagnoses, '101');
+    await diagnoses.markFailed(failed.id, TIMED_OUT, []);
+    await diagnoses.complete(failed.id);
+    const reported = await makeReady(diagnoses, '102');
+    await diagnoses.complete(reported);
+
+    unregistered.add('11');
+    await diagnoses.removeProject('11');
+
+    expect(diagnoses.canRestore(failed.id)).toBe(false);
+    expect(await diagnoses.restore(failed.id)).toBe(false);
+    expect(diagnoses.get(failed.id)?.status).toBe('completed');
+    expect(diagnoses.canRestore(reported)).toBe(true);
+    expect(await diagnoses.restore(reported)).toBe(true);
+    expect(diagnoses.get(reported)?.status).toBe('ready');
+
+    // 다시 등록하면 실패도 되돌릴 수 있다.
+    unregistered.clear();
+    expect(await diagnoses.restore(failed.id)).toBe(true);
+    expect(diagnoses.get(failed.id)?.status).toBe('failed');
+  });
+
+  it('업데이트 전에 완료해 보고서도 실패 사유도 없는 진단, 완료하지 않은 진단, 없는 진단은 되돌릴 수 없다', async () => {
+    const { diagnoses, store } = await setup();
+    const legacy = await makeReady(diagnoses, '101');
+    // 업데이트 전의 완료가 남기던 모양이다: 오류 정보만 있고 본문은 비어 있다.
+    await store.updateDiagnosis({ ...diagnoses.get(legacy)!, status: 'completed', completedAt: NOW, report: null, runs: [] });
+    await diagnoses.load();
+    const ready = await makeReady(diagnoses, '102');
+
+    for (const id of [legacy, ready, 999]) {
+      expect(diagnoses.canRestore(id)).toBe(false);
+      expect(await diagnoses.restore(id)).toBe(false);
+    }
+    expect(diagnoses.get(legacy)?.status).toBe('completed');
+    expect(diagnoses.get(ready)?.status).toBe('ready');
   });
 });
 
 describe('첨부 폴더 정리 대상', () => {
-  it('시작 때 정리에 넘기는 ID에는 첨부가 남아 있어야 하는 진단만 들고, 완료한 진단은 뺀다', async () => {
-    const { diagnoses } = await setup();
-    const waiting = await detect(diagnoses, '101');
-    const ready = await makeReady(diagnoses, '102');
-    const completed = await makeReady(diagnoses, '103');
-    await diagnoses.complete(completed);
+  it('앱을 다시 켜도 완료한 지 7일이 안 된 진단의 첨부 폴더는 남고, 7일이 지난 진단의 폴더는 치워진다', async () => {
+    const { clock, diagnoses, open } = await setup();
+    /** 첨부 폴더를 두는 임시 앱 데이터. */
+    const dataDir = mkdtempSync(join(tmpdir(), 'sentry-diagnoses-data-'));
+    tempDirs.push(dataDir);
+    const folders = new DiagnosisAttachmentFolders(dataDir);
+    const id = await makeReady(diagnoses, '101');
+    mkdirSync(folders.dirOf(id), { recursive: true });
+    writeFileSync(join(folders.dirOf(id), 'screen.png'), '가짜 화면');
+    await diagnoses.complete(id);
+    /** 앱을 다시 켠다: 목록을 읽고 목록에 없는 진단의 첨부 폴더를 치운다. */
+    const restart = async () => {
+      const reopened = open();
+      await reopened.load();
+      await folders.removeUnknown(reopened.ids());
+    };
 
-    expect(diagnoses.ids().sort()).toEqual([waiting.id, ready].sort());
+    clock.advance(7 * DAY - MINUTE);
+    await restart();
+    expect(await folders.list(id)).toEqual(['screen.png']);
+
+    clock.advance(MINUTE);
+    await restart();
+    expect(existsSync(folders.dirOf(id))).toBe(false);
   });
 });
 
@@ -327,17 +450,40 @@ describe('완료함 7일', () => {
     const { clock, diagnoses, removed } = await setup();
     const id = await makeReady(diagnoses, '101');
     await diagnoses.complete(id);
-    removed.length = 0;
 
     clock.advance(COMPLETED_RETENTION_MS - MINUTE);
     expect(await diagnoses.archiveExpired()).toBe(0);
     expect(diagnoses.get(id)?.status).toBe('completed');
+    expect(removed).toEqual([]);
 
     clock.advance(MINUTE);
     expect(await diagnoses.archiveExpired()).toBe(1);
     expect(diagnoses.get(id)).toBeUndefined();
-    // 사라질 때 첨부 폴더도 한 번 더 치운다.
+    // 사라질 때 첨부 폴더도 지운다.
     expect(removed).toEqual([id]);
+  });
+
+  it('첨부 폴더를 지우지 못해도 7일이 지난 진단은 목록에서 사라지고 본문이 비워진다', async () => {
+    const { clock, store } = await setup();
+    const failing = new SentryDiagnoses({
+      store,
+      notifier: new RecordingNotifier(),
+      logger: createLogger([{ write: () => {} }], clock),
+      clock,
+      resolveRepo: async () => ({ kind: 'mapped', path: '/repo' }),
+      removeAttachments: async () => {
+        throw new Error('폴더를 지우지 못함');
+      },
+    });
+    await failing.load();
+    const id = await makeReady(failing, '101');
+    await failing.complete(id);
+
+    clock.advance(7 * DAY);
+
+    expect(await failing.archiveExpired()).toBe(1);
+    expect(failing.get(id)).toBeUndefined();
+    expect((await store.listDiagnoses()).find((item) => item.id === id)?.report).toBeNull();
   });
 
   it('사라진 완료 진단은 최소 기록(오류 이슈 ID, 재발 식별자, 완료 시각)만 남고 오류 정보는 비워진다', async () => {
@@ -369,7 +515,7 @@ describe('완료함 7일', () => {
 
     expect(reopened.get(id)).toBeUndefined();
     // 꺼져 있던 사이 7일이 지난 진단도 켤 때 최소 기록만 남긴다.
-    expect((await store.listDiagnoses()).find((item) => item.id === id)).toMatchObject({ issueId: '101', completedAt: NOW, issue: { title: '', projectName: '' } });
+    expect((await store.listDiagnoses()).find((item) => item.id === id)).toMatchObject({ issueId: '101', completedAt: NOW, report: null, issue: { title: '', projectName: '' } });
   });
 
   it('7일이 되어도 완료하지 않은 검토 대기 보고서는 사라지지 않는다', async () => {
@@ -417,6 +563,10 @@ describe('검토 대기와 완료 뒤의 재발', () => {
     const second = await detect(diagnoses, '101', 'regression', 'event-2');
 
     expect(diagnoses.list().map((item) => `${item.id}:${item.status}`)).toEqual([`${first}:completed`, `${second.id}:queued`]);
+
+    // 새 진단이 있어도 앞선 진단을 되돌릴 수 있고 둘은 따로 남는다.
+    expect(await diagnoses.restore(first)).toBe(true);
+    expect(diagnoses.list().map((item) => `${item.id}:${item.status}`)).toEqual([`${first}:ready`, `${second.id}:queued`]);
   });
 });
 
@@ -590,15 +740,18 @@ describe('다시 진단', () => {
     expect(reopened.get(returned)).toMatchObject({ status: 'ready', directives: ['근거를 더'], rediagnosisFailure: CANCELLED });
   });
 
-  it('완료하면 쌓인 지시와 실패 기록을 지운다', async () => {
-    const { diagnoses, store } = await setup();
+  it('완료한 뒤에도 쌓인 지시가 남아 되돌리면 이어서 다시 진단할 수 있고, 7일이 지나면 지시와 실패 기록이 지워진다', async () => {
+    const { clock, diagnoses, store } = await setup();
     const id = await makeReady(diagnoses, '101');
     await diagnoses.rediagnose(id, '더 짧게');
     await diagnoses.markFailed(id, CANCELLED, []);
 
     await diagnoses.complete(id);
 
-    expect(diagnoses.get(id)).toMatchObject({ status: 'completed', directives: [], rediagnosisFailure: null });
+    expect(diagnoses.get(id)).toMatchObject({ status: 'completed', directives: ['더 짧게'] });
+
+    clock.advance(7 * DAY);
+    await diagnoses.archiveExpired();
     expect((await store.listDiagnoses()).find((item) => item.id === id)).toMatchObject({ directives: [], rediagnosisFailure: null });
   });
 });

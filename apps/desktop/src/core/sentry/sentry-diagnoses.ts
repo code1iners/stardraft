@@ -8,9 +8,11 @@ import type { SentryStore } from '../ports/sentry-store';
 import { SerialQueue } from '../serial-queue';
 import {
   absorbsRegression,
+  canExportDiagnosis,
   isRediagnosing,
   isRepoWaiting,
   replacedByRegression,
+  restoredStatus,
   timedOutWhileReproducing,
   STATUSES_REMOVED_ON_UNREGISTER,
   type DetectionKey,
@@ -60,9 +62,11 @@ export interface SentryDiagnosesOptions {
   resolveRepo: (projectId: string) => Promise<SentryRepoResolution>;
   /** 조회 결과를 저장하기 직전에 등록이 그대로인지 본다. 없으면 늘 그대로로 본다. */
   isRegistered?: (registration: SentryProjectRegistration) => boolean;
+  /** 프로젝트가 지금 등록되어 있는지 본다. 실패를 완료한 진단을 되돌릴 수 있는지 정한다. 없으면 늘 등록된 것으로 본다. */
+  isProjectRegistered?: (projectId: string) => boolean;
   /** 완료 시각과 완료함의 7일을 읽는 시계. 없으면 시스템 시각이다. */
   clock?: Clock;
-  /** 완료하거나 완료함에서 사라질 진단의 첨부 폴더를 지운다. 없으면 지우지 않는다. 폴더가 없어도 실패하지 않아야 한다. */
+  /** 완료함에서 사라지거나 첨부가 바뀔 진단의 첨부 폴더를 지운다. 없으면 지우지 않는다. 폴더가 없어도 실패하지 않아야 한다. */
   removeAttachments?: (diagnosisId: number) => Promise<void>;
   /** 진단의 첨부 폴더를 지운 뒤 옮겨 둔 첨부 폴더를 그 자리에 넣는다. 없으면 옮겨 둔 첨부는 버린다. */
   replaceAttachments?: (diagnosisId: number, staged: string) => Promise<void>;
@@ -91,7 +95,7 @@ function isExpired(diagnosis: Pick<SentryDiagnosis, 'status' | 'completedAt'>, n
 /**
  * Sentry 진단 목록. 감지 결과를 중복 억제 규칙대로 진단으로 만들고, 저장소 대기(저장소 매핑 필요, 저장소 확인 필요)를
  * 프로젝트 단위로 알리고 다시 판정해 재개한다. 진단 실행은 생성 대기열의 Sentry 어댑터가 하고, 그 결과(보고서, 진단 실패,
- * 저장소 대기)와 사용자 행동([다시 시도], [완료])을 이 목록이 저장한다.
+ * 저장소 대기)와 사용자 행동([다시 시도], [완료], [되돌리기])을 이 목록이 저장한다.
  */
 export class SentryDiagnoses {
   /** 진단 전부. ID 순서다. */
@@ -124,9 +128,9 @@ export class SentryDiagnoses {
     this.emit();
   }
 
-  /** 첨부 폴더가 남아 있어야 하는 진단 ID. 완료한 진단은 첨부를 지우므로 뺀다. 시작 때 이 밖의 첨부 폴더를 치우는 데 쓴다. */
+  /** 첨부 폴더가 남아 있어야 하는 진단 ID. 완료함에 남은 진단도 되돌릴 수 있어 넣는다. 시작 때 이 밖의 첨부 폴더를 치우는 데 쓴다. */
   ids(): number[] {
-    return this.diagnoses.filter((item) => item.status !== 'completed').map((item) => item.id);
+    return this.diagnoses.map((item) => item.id);
   }
 
   /** 진단 전부. ID 순서다. */
@@ -309,7 +313,7 @@ export class SentryDiagnoses {
   /**
    * 같은 오류 이슈의 앞선 진단. 진단 `id`보다 먼저 만든 같은 오류 이슈의 진단 가운데 검토 대기 보고서가 있으면 그 보고서(참고로 넘긴다)이고,
    * 없으면 가장 최근에 완료한 진단의 완료 시각과 마지막으로 내보낸 파일 경로다. 둘 다 없으면 `null`이다.
-   * 완료한 진단의 보고서는 지웠고, 내보낸 파일은 사용자가 고쳤을 수 있어 입력으로 읽지 않으므로 보고서는 `null`이다.
+   * 완료한 진단은 보고서가 아직 남아 있어도 끝낸 일이라 넘기지 않고, 내보낸 파일은 사용자가 고쳤을 수 있어 입력으로 읽지 않으므로 보고서는 `null`이다.
    * 경로의 파일이 지금도 있는지는 부르는 쪽이 본다.
    * 완료 최소 기록은 기한 없이 두므로, 완료함에서 사라진 지 오래된 완료 진단도 저장소에서 읽어 찾는다.
    */
@@ -332,33 +336,52 @@ export class SentryDiagnoses {
   }
 
   /**
-   * 보고서를 내보낸 기록을 남긴다. 검토 대기 보고서가 대상이고, 몇 번이든 부를 수 있으며 상태는 바꾸지 않는다.
-   * 그사이 완료하거나 보고서가 없어졌으면 기록하지 않고 거짓이다. 이미 내보낸 파일은 그대로 남는다.
+   * 보고서를 내보낸 기록을 남긴다. 검토 대기 보고서와 완료한 진단의 보고서가 대상이고, 몇 번이든 부를 수 있으며 상태는 바꾸지 않는다.
+   * 그사이 다시 진단을 시작했거나 보고서가 없어졌으면 기록하지 않고 거짓이다. 이미 내보낸 파일은 그대로 남는다.
    */
   async recordExport(id: number, exported: DiagnosisExport): Promise<boolean> {
     return this.change(id, (diagnosis) => {
-      if (diagnosis.status !== 'ready' || diagnosis.report === null) return false;
+      if (!canExportDiagnosis(diagnosis)) return false;
       diagnosis.lastExport = exported;
       return true;
     });
   }
 
   /**
-   * 진단을 완료한다. 진단 실패와 검토 대기 보고서가 대상이다. 최소 기록(오류 이슈 ID, 재발 식별자, 완료 시각)만 남기고
-   * 보고서·실패·실행 기록과 첨부 폴더를 지운다. 완료한 진단은 7일 동안 `완료함`으로 목록에 남는다.
-   * Sentry에는 아무 요청도 보내지 않고 되돌릴 수 없다. 대기·진행 중(다시 진단 포함)이거나 이미 완료한 진단이면 아무것도 하지 않는다.
-   * 지금 보이는 보고서를 내보냈는지 묻는 확인은 부르는 쪽(내보내기 단계)이 거친다.
+   * 진단을 완료한다. 진단 실패와 검토 대기 보고서가 대상이다. 완료한 진단은 7일 동안 `완료함`으로 목록에 남고, 그동안 보고서·실패·실행 기록·
+   * 지시·첨부 폴더·내보낸 기록을 그대로 두어 `restore()`로 되돌릴 수 있다. 7일이 지나면 `archiveExpired()`가 최소 기록만 남긴다.
+   * Sentry에는 아무 요청도 보내지 않는다. 대기·진행 중(다시 진단 포함)이거나 이미 완료한 진단이면 아무것도 하지 않는다.
    */
   async complete(id: number): Promise<void> {
     /** 완료 시각. */
     const now = this.now();
-    /** 완료했는지 여부. */
-    const completed = await this.change(id, (diagnosis) => {
+    await this.change(id, (diagnosis) => {
       if (diagnosis.status !== 'failed' && diagnosis.status !== 'ready') return false;
-      Object.assign(diagnosis, { status: 'completed', report: null, failure: null, runs: [], completedAt: now, directives: [], rediagnosisFailure: null, keepReproduction: false, withoutReproduction: false });
+      Object.assign(diagnosis, { status: 'completed', completedAt: now });
       return true;
     });
-    if (completed) await this.removeAttachmentsOf(id);
+  }
+
+  /** 완료한 진단을 지금 되돌릴 수 있는지 본다. 완료함에서 사라진 진단은 목록에 없으므로 되돌릴 수 없다. */
+  canRestore(id: number): boolean {
+    /** 볼 진단. */
+    const diagnosis = this.find(id);
+    return diagnosis !== undefined && this.restoredStatusOf(diagnosis) !== null;
+  }
+
+  /**
+   * 완료한 진단을 되돌린다. 보고서가 있으면 검토 대기, 실패였으면 진단 실패가 되고 진단을 다시 돌리지 않으며 알리지도 않는다.
+   * 다시 완료하면 7일을 새로 센다. 같은 오류 이슈의 새 진단이 그사이 생겼어도 되돌리고 둘은 따로 남는다.
+   * 되돌릴 수 없으면(`canRestore()`가 거짓) 아무것도 하지 않고 거짓이다.
+   */
+  async restore(id: number): Promise<boolean> {
+    return this.change(id, (diagnosis) => {
+      /** 되돌린 뒤의 상태. 등록이 그사이 풀렸을 수 있어 바꾸기 직전에 정한다. */
+      const status = this.restoredStatusOf(diagnosis);
+      if (status === null) return false;
+      Object.assign(diagnosis, { status, completedAt: null });
+      return true;
+    });
   }
 
   /**
@@ -569,7 +592,7 @@ export class SentryDiagnoses {
     return this.options.clock?.now() ?? Date.now();
   }
 
-  /** 진단의 첨부 폴더를 지운다. 실패해도 완료는 되돌리지 않고 로그만 남긴다. 다음 시작 때 정리가 완료한 진단의 폴더로 치우고, 그 전에 7일이 지나면 사라질 때 다시 지운다. */
+  /** 진단의 첨부 폴더를 지운다. 실패해도 로그만 남긴다. 목록에서 사라진 진단의 폴더면 다음 시작 때 정리가 치운다. */
   private async removeAttachmentsOf(id: number): Promise<void> {
     try {
       await this.options.removeAttachments?.(id);
@@ -600,6 +623,11 @@ export class SentryDiagnoses {
   /** 넣지 않을 옮겨 둔 첨부를 지운다. 실패하면 로그만 남긴다. */
   private async discardStaged(staged: string): Promise<void> {
     await this.options.discardAttachments?.(staged).catch((error: unknown) => this.options.logger.warn('sentry-diagnoses.attachments-discard-failed', errorFields(error)));
+  }
+
+  /** 완료한 진단을 되돌리면 될 상태. 되돌릴 수 없으면 `null`. */
+  private restoredStatusOf(diagnosis: SentryDiagnosis): 'ready' | 'failed' | null {
+    return restoredStatus(diagnosis, this.options.isProjectRegistered?.(diagnosis.projectId) ?? true);
   }
 
   /** 진단 하나. 복사하지 않은 원본이다. */

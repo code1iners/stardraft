@@ -28,7 +28,7 @@ export interface DiagnosisAttachment {
 /**
  * 진단 첨부 파일이 놓이는 폴더. 첨부의 저장 위치를 정하는 곳은 여기 하나다.
  * 진단마다 `<앱 데이터>/diagnosis-attachments/<진단 ID>/` 폴더를 쓰고, 표에는 파일 이름과 크기만 적는다.
- * 완료할 때 그 진단의 폴더를 지우고, 앱을 켤 때 표에 없는 진단의 폴더를 치운다.
+ * 완료함에서 사라질 때 그 진단의 폴더를 지우고, 앱을 켤 때 표에 없는 진단의 폴더를 치운다.
  */
 export class DiagnosisAttachmentFolders {
   /** 첨부 폴더들을 담는 폴더. */

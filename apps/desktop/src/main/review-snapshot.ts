@@ -14,7 +14,7 @@ import type { RepoPickerState } from '../core/repos/repo-picker';
 import type { ManualPlace } from '../core/bundles/mention-bundles';
 import type { ManualCheckState } from '../core/manual-check/manual-check-session';
 import type { ManualAssignmentCandidate, ManualMentionCandidate } from '../core/manual-check/manual-mention-check';
-import { hasExportedCurrentReport, isRediagnosing, isRepoWaiting, openableSentryUrl, timedOutWhileReproducing, type DiagnosisFailure, type DiagnosisReport, type SentryDiagnosis } from '../core/sentry/sentry-diagnosis';
+import { canExportDiagnosis, isRediagnosing, isRepoWaiting, openableSentryUrl, timedOutWhileReproducing, type DiagnosisFailure, type DiagnosisReport, type SentryDiagnosis } from '../core/sentry/sentry-diagnosis';
 import type {
   BundleMentionSnapshot,
   DiagnosisFailureSnapshot,
@@ -72,6 +72,7 @@ export function reviewSnapshot(
   countdownOf: CountdownLookup,
   diagnosisProgressOf: DiagnosisProgressLookup = () => null,
   reproductionAllowedOf: (projectId: string) => boolean = () => false,
+  canRestoreDiagnosis: (diagnosisId: number) => boolean = () => false,
 ): ReviewSnapshot {
   /** 프로젝트와 사유별로 기다리는 저장소 대기 묶음 수. 바닥 줄 글의 "기다리는 n건"이다. */
   const waitCounts = new Map<string, number>();
@@ -83,7 +84,7 @@ export function reviewSnapshot(
   }
   return {
     bundles: bundles.map((bundle) => bundleSnapshot(bundle, projectOf, generationOf, mappingOf, countdownOf, (item) => waitCounts.get(repoWaitKey(item)) ?? 1)),
-    diagnoses: diagnosisSnapshots(diagnoses, diagnosisProgressOf, reproductionAllowedOf),
+    diagnoses: diagnosisSnapshots(diagnoses, diagnosisProgressOf, reproductionAllowedOf, canRestoreDiagnosis),
     sections: { compact: { ...sections.compact }, expanded: { ...sections.expanded } },
     repoPicker: repoPicker && repoPickerSnapshot(repoPicker),
   };
@@ -97,6 +98,7 @@ export function diagnosisSnapshots(
   diagnoses: readonly SentryDiagnosis[],
   progressOf: DiagnosisProgressLookup = () => null,
   reproductionAllowedOf: (projectId: string) => boolean = () => false,
+  canRestoreOf: (diagnosisId: number) => boolean = () => false,
 ): DiagnosisSnapshot[] {
   /** 프로젝트와 사유별로 기다리는 진단 수. */
   const waitCounts = new Map<string, number>();
@@ -125,7 +127,8 @@ export function diagnosisSnapshots(
       directives: [...diagnosis.directives],
       rediagnosisFailure: diagnosis.rediagnosisFailure && failureSnapshot(diagnosis.rediagnosisFailure),
       completedAt: diagnosis.completedAt,
-      exported: hasExportedCurrentReport(diagnosis),
+      canExport: canExportDiagnosis(diagnosis),
+      canRestore: canRestoreOf(diagnosis.id),
       lastExportedPath: diagnosis.lastExport?.path ?? null,
       canOpenInSentry: openableSentryUrl(issue.permalink) !== null,
       attachments: diagnosis.report?.attachments.map((item) => ({ ...item })) ?? [],

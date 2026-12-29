@@ -117,7 +117,16 @@ async function setup(options: { revealFails?: boolean } = {}) {
     await diagnoses.saveReport(created.id, report(createdAt), []);
     return created.id;
   }
-  return { clock, diagnoses, attachments, folder, settingsStore, exports, reportDir, ready, revealed, logLines };
+
+  /** 오류 이슈 하나를 감지해 보고서 없는 진단 실패로 만든다. */
+  async function failed(issueId = '101'): Promise<number> {
+    await diagnoses.record({ registration: REGISTRATION, checkpoint: NOW, detectedAt: NOW, detected: [{ origin: 'new', issue: listed(issueId), eventId: null }] });
+    /** 방금 만든 진단. */
+    const created = diagnoses.list().filter((item) => item.issueId === issueId).at(-1)!;
+    await diagnoses.markFailed(created.id, { reason: 'timed-out', detail: null, lastStep: null, runKind: 'diagnosis' }, []);
+    return created.id;
+  }
+  return { clock, diagnoses, attachments, folder, settingsStore, exports, reportDir, ready, failed, revealed, logLines };
 }
 
 describe('보고서 내보내기 흐름', () => {
@@ -234,14 +243,44 @@ describe('보고서 내보내기 흐름', () => {
     expect(existsSync(join(attachments.dirOf(id), 'run.log'))).toBe(true);
   });
 
-  it('보고서가 없는 진단(완료함 등)과 없는 진단은 내보내지 않는다', async () => {
-    const { exports, diagnoses, ready, reportDir } = await setup();
-    const id = await ready();
+  it('보고서가 없는 진단(진단 실패, 실패를 완료한 진단)과 없는 진단은 내보내지 않는다', async () => {
+    const { exports, diagnoses, failed, reportDir } = await setup();
+    const id = await failed();
+    expect(await exports.export(id)).toBeNull();
     await diagnoses.complete(id);
 
     expect(await exports.export(id)).toBeNull();
     expect(await exports.export(999)).toBeNull();
     expect(existsSync(reportDir)).toBe(false);
+  });
+
+  it('완료한 진단도 보고서가 있으면 첨부와 함께 내보내고 기록이 남지만, 완료 상태와 완료 시각은 그대로다', async () => {
+    const { exports, diagnoses, attachments, ready, clock } = await setup();
+    const id = await ready();
+    mkdirSync(attachments.dirOf(id), { recursive: true });
+    writeFileSync(join(attachments.dirOf(id), 'screen.png'), '가짜 화면');
+    await diagnoses.complete(id);
+    clock.advance(60_000);
+
+    const result = await exports.export(id);
+
+    expect(result?.existing).toBe(false);
+    expect(readFileSync(result!.path, 'utf8')).toContain('시험 오류 101');
+    expect(readdirSync(result!.path.replace(/\.md$/, ''))).toEqual(['screen.png']);
+    expect(diagnoses.get(id)).toMatchObject({ status: 'completed', completedAt: NOW, lastExport: { path: result!.path, at: NOW + 60_000 } });
+  });
+
+  it('내보낸 뒤 완료하거나 되돌려도 같은 보고서면 기존 파일을 보인다', async () => {
+    const { exports, diagnoses, ready, reportDir } = await setup();
+    const id = await ready();
+    const first = await exports.export(id);
+
+    await diagnoses.complete(id);
+    expect(await exports.export(id)).toEqual({ ...first, existing: true });
+    await diagnoses.restore(id);
+    expect(await exports.export(id)).toEqual({ ...first, existing: true });
+
+    expect(readdirSync(reportDir)).toHaveLength(1);
   });
 
   it('폴더를 만들 수 없으면 실패하고 내보낸 기록을 남기지 않는다', async () => {
@@ -291,9 +330,8 @@ describe('내보낸 파일 보여 주기', () => {
   });
 
   it('보고서가 없는 진단은 파일 관리자를 열지 않는다', async () => {
-    const { exports, diagnoses, ready, revealed } = await setup();
-    const id = await ready();
-    await diagnoses.complete(id);
+    const { exports, failed, revealed } = await setup();
+    const id = await failed();
 
     await exports.export(id);
 
@@ -361,7 +399,7 @@ describe('내보낸 파일 보여 주기', () => {
     expect(logLines.join('\n')).not.toContain(result!.fileName);
   });
 
-  it('완료한 진단에서도 파일 열기는 최소 기록에 남은 마지막 경로를 보여 달라고 한다', async () => {
+  it('완료한 진단에서도 파일 열기는 마지막으로 내보낸 파일을 보여 달라고 한다', async () => {
     const { exports, diagnoses, ready, revealed } = await setup();
     const id = await ready();
     const result = await exports.export(id);
@@ -398,7 +436,7 @@ describe('내보낸 파일 보여 주기', () => {
   });
 });
 
-describe('내보냈는지의 기준(완료 확인)', () => {
+describe('같은 보고서를 내보냈는지의 기준', () => {
   it('내보내기 전에는 내보내지 않은 것이고 내보내면 내보낸 것이다', async () => {
     const { exports, diagnoses, ready } = await setup();
     const id = await ready();
@@ -421,14 +459,16 @@ describe('내보냈는지의 기준(완료 확인)', () => {
     expect(hasExportedCurrentReport({ ...exported, report: null })).toBe(false);
   });
 
-  it('완료한 뒤에도 마지막으로 내보낸 파일 경로가 최소 기록에 남는다', async () => {
+  it('완료한 뒤에도 마지막으로 내보낸 파일 경로가 남고, 되돌려도 그대로다', async () => {
     const { exports, diagnoses, ready } = await setup();
     const id = await ready();
     const exported = await exports.export(id);
 
     await diagnoses.complete(id);
+    expect(diagnoses.get(id)).toMatchObject({ status: 'completed', lastExport: { path: exported?.path } });
 
-    expect(diagnoses.get(id)).toMatchObject({ status: 'completed', report: null, lastExport: { path: exported?.path } });
+    await diagnoses.restore(id);
+    expect(diagnoses.get(id)).toMatchObject({ status: 'ready', lastExport: { path: exported?.path } });
   });
 
   it('앱을 다시 켜도 내보낸 기록이 남는다', async () => {

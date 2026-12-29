@@ -308,8 +308,20 @@ export function exportToastText(fileName: string | null, existing: boolean): str
   return existing ? `이미 내보냈습니다: ${fileName}` : `내보냈습니다: ${fileName}`;
 }
 
-/** 내보내지 않고 [완료]를 눌렀을 때 바닥 줄에 보이는 확인 글. */
-export const EXPORT_CONFIRM_TEXT = '내보내지 않았습니다. 완료하면 이 보고서가 사라집니다.';
+/** 완료한 진단의 바닥 줄 글. 보고서도 실패 사유도 없으면 내용을 남기지 않던 때에 완료한 진단이라 지웠다고 알린다. */
+export function completedFooterText({ report, failure }: Pick<DiagnosisSnapshot, 'report' | 'failure'>): string {
+  return report || failure ? '완료했습니다. 7일이 지나면 지워집니다.' : '완료한 진단입니다. 보고서는 지웠습니다.';
+}
+
+/** 완료 토스트 글. 대상은 오류 제목이고, 제목이 없으면 짧은 ID다. */
+export function completedToastText(diagnosis: DiagnosisSnapshot): string {
+  return `완료했습니다: ${diagnosisTitle(diagnosis)}`;
+}
+
+/** 진단의 이름. 오류 제목이고, 제목이 없으면 짧은 ID다. */
+export function diagnosisTitle(diagnosis: DiagnosisSnapshot): string {
+  return diagnosis.title || diagnosis.issue.shortId;
+}
 
 /** 다시 진단하는 중의 바닥 줄 글. */
 export const REDIAGNOSING_FOOTER_TEXT = '다시 진단하는 중입니다. 끝나면 이 보고서를 바꿉니다.';

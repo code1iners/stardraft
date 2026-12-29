@@ -600,7 +600,7 @@ describe('Sentry 어댑터: 진단 실패와 버튼', () => {
     expect(env.byIssue('101')!.status).toBe('ready');
   });
 
-  it('진단 실패의 [완료]는 확인 없이 최소 기록만 남긴다', async () => {
+  it('진단 실패를 완료했다가 되돌리면 진단을 다시 돌리지 않고 진단 실패로 돌아온다', async () => {
     const env = await setup();
     await env.detect('101');
     env.executor.script({ outcome: { type: 'timed-out' } });
@@ -609,10 +609,15 @@ describe('Sentry 어댑터: 진단 실패와 버튼', () => {
 
     await env.diagnoses.complete(env.byIssue('101')!.id);
 
-    expect(env.byIssue('101')).toMatchObject({ status: 'completed', failure: null, report: null, runs: [], completedAt: NOW, issueId: '101', regressionEventId: null });
-    // 앱을 다시 켜도 그대로다.
-    await env.diagnoses.load();
-    expect(env.byIssue('101')!.status).toBe('completed');
+    expect(env.byIssue('101')).toMatchObject({ status: 'completed', failure: { reason: 'timed-out' }, completedAt: NOW });
+    /** 되돌리기 전까지 실행한 수. */
+    const runsBefore = env.executor.requests.length;
+
+    await env.diagnoses.restore(env.byIssue('101')!.id);
+    await settle();
+
+    expect(env.byIssue('101')).toMatchObject({ status: 'failed', failure: { reason: 'timed-out' }, completedAt: null });
+    expect(env.executor.requests).toHaveLength(runsBefore);
   });
 
   it('줄 서 있는 진단과 진행 중인 진단을 취소하면 진단 실패(취소함)가 된다', async () => {
@@ -918,6 +923,8 @@ describe('Sentry 어댑터: 앞선 진단 참고', () => {
     await env.diagnoses.recordExport(first, { path: '/내보냄/old.md', at: NOW, reportCreatedAt: NOW });
     env.existingExports.add('/내보냄/old.md');
     await env.diagnoses.complete(first);
+    // 완료한 지 7일이 안 돼 앞선 보고서가 아직 남아 있다.
+    expect(env.diagnoses.get(first)?.report).not.toBeNull();
     env.executor.script({ outcome: { type: 'completed', output: reportOutput(env.repo) } });
 
     const second = await regress(env, '101', 'event-r1');

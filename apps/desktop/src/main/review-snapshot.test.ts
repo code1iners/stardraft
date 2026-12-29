@@ -268,6 +268,31 @@ describe('묶음 스냅숏: 준비된 뒤의 변화', () => {
     expect(snapshot.thread.every((entry) => entry.change === null)).toBe(true);
   });
 
+  it('이미지만 달라진 글은 수정된 글로 알리지 않고, 이미지 주소는 스냅숏에 넣지 않는다', () => {
+    /** 댓글에 `name` 이미지가 붙은 맥락. */
+    const withImage = (name: string): BundleContext => {
+      /** 이미지. */
+      const images = [{ name, url: `https://flow.team/fake-image/${name}` }];
+      return {
+        ...context(),
+        includesImages: true,
+        post: { ...context().post, images },
+        targetThread: { ...context().targetThread!, images, replies: context().targetThread!.replies.map((reply) => ({ ...reply, images })) },
+      };
+    };
+
+    /** 스냅숏. 초안을 만든 뒤 이미지만 바뀌었다. */
+    const snapshot = bundleSnapshot(
+      bundle({ status: 'ready', draft, context: withImage('before.png'), watchedContext: withImage('after.png'), mentions: [mention('101')] }),
+      () => null,
+    );
+
+    expect(snapshot.changes).toEqual({ newWritingCount: 0, edited: false, goneMentionCount: 0 });
+    expect(snapshot.mentions.map((item) => item.edited)).toEqual([false]);
+    expect(snapshot.thread.every((entry) => entry.change === null)).toBe(true);
+    expect(JSON.stringify(snapshot)).not.toContain('fake-image');
+  });
+
   it('원문 사라짐 묶음은 처리됨이고 되돌릴 수 있으며, 원문 영역에는 사라진 멘션을 보인다', () => {
     /** 스냅숏. */
     const snapshot = bundleSnapshot(bundle({ status: 'source-gone', processedAt: 5_000, draft, mentions: [mention('101', { gone: true })] }), () => null);

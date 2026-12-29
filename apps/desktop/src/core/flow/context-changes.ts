@@ -106,7 +106,7 @@ export function attachmentRemarksMissedBy(baseline: BundleContext, current: Bund
 }
 
 /** 댓글이나 대댓글인지 본다. 게시물 본문에는 ID가 없다. */
-function isRemark(writing: ContextWriting): writing is ContextRemark {
+export function isRemark(writing: ContextWriting): writing is ContextRemark {
   return 'id' in writing;
 }
 

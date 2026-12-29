@@ -434,6 +434,7 @@ describe('Flow 어댑터: 게시물 조회', () => {
           { contents: '둘째 문단', mentions: [] },
         ],
         attachments: [],
+        images: [{ name: 'fake.png', url: '' }],
       },
     });
     expect(server.requests.map(({ method, url }) => [method, url])).toEqual([['GET', 'https://api.flow.team/user/posts/90000011']]);
@@ -668,8 +669,98 @@ describe('Flow 어댑터: 댓글·대댓글 조회', () => {
   });
 });
 
+describe('Flow 어댑터: 글에 붙은 이미지', () => {
+  it('게시물 본문의 IMAGE 컴포넌트에서 이름과 ATCH_URL을 문서 순서대로 읽고, FILE_DOWN_URL은 쓰지 않는다', async () => {
+    const server = new FakeFlowServer();
+    server.replyNext({
+      status: 200,
+      body: flowEnvelope({
+        postId: '90000011',
+        contentJsonYn: 'Y',
+        content: postContent(
+          { COMP_TYPE: 'IMAGE', COMP_DETAIL: { ATCH_SRNO: '999999045', FILE_NM: '화면.png', ATCH_URL: 'https://flow.team/fake/atch-1', FILE_DOWN_URL: 'https://flow.team/fake/down-1' } },
+          { COMP_TYPE: 'TEXT', COMP_DETAIL: { CONTENTS: '본문', MENTIONS: [] } },
+          // 이름이 없거나 주소가 없어도 본문의 이미지라는 것은 알 수 있다.
+          { COMP_TYPE: 'IMAGE', COMP_DETAIL: { ATCH_URL: 'https://flow.team/fake/atch-2' } },
+          { COMP_TYPE: 'IMAGE', COMP_DETAIL: { FILE_NM: '주소 없음.jpg', FILE_DOWN_URL: 'https://flow.team/fake/down-3' } },
+          { COMP_TYPE: 'IMAGE', COMP_DETAIL: {} },
+        ),
+        imageAttachments: [{ ORCP_FILE_NM: '화면.png', ATCH_URL: 'https://flow.team/fake/atch-1' }],
+      }),
+    });
+
+    const result = await connect(server).getPost('90000011');
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        attachments: [],
+        images: [
+          { id: '999999045', name: '화면.png', url: 'https://flow.team/fake/atch-1' },
+          { name: '', url: 'https://flow.team/fake/atch-2' },
+          { name: '주소 없음.jpg', url: '' },
+        ],
+      },
+    });
+  });
+
+  it('댓글과 대댓글은 이름이 PNG·JPEG·GIF·WebP인 첨부의 이름과 attachUrl을 읽고, 첨부 이름에는 지금처럼 모두 남긴다', async () => {
+    const server = new FakeFlowServer();
+    server.replyNext({
+      status: 200,
+      body: flowEnvelope({
+        hasNext: false,
+        comments: [
+          {
+            commentId: '900000021',
+            contents: '이 화면이요',
+            systemCode: 'S20',
+            attachments: [
+              { attachId: '1', fileName: '화면.PNG', attachUrl: 'https://flow.team/fake/atch-1' },
+              { attachId: '2', fileName: '오류.log', attachUrl: 'https://flow.team/fake/atch-2' },
+              { attachId: '3', fileName: '벡터.svg', attachUrl: 'https://flow.team/fake/atch-3' },
+              { attachId: 4, fileName: '사진.jpeg' },
+            ],
+            replies: [
+              { replyId: '900000022', contents: '하나 더', attachments: [{ attachId: '5', fileName: '움짤.gif', attachUrl: 'https://flow.team/fake/atch-5' }] },
+              { replyId: '900000023', contents: '로그만', attachments: [{ attachId: '6', fileName: '서버.log', attachUrl: 'https://flow.team/fake/atch-6' }] },
+            ],
+          },
+        ],
+      }),
+    });
+
+    const result = await connect(server).listComments('90000011', null);
+
+    if (!result.ok) throw new Error('댓글을 읽지 못했습니다.');
+    /** 읽은 댓글. */
+    const [comment] = result.value.comments;
+    expect(comment!.attachments).toEqual(['화면.PNG', '오류.log', '벡터.svg', '사진.jpeg']);
+    expect(comment!.images).toEqual([
+      { id: '1', name: '화면.PNG', url: 'https://flow.team/fake/atch-1' },
+      { id: '4', name: '사진.jpeg', url: '' },
+    ]);
+    expect(comment!.replies[0]!.images).toEqual([{ id: '5', name: '움짤.gif', url: 'https://flow.team/fake/atch-5' }]);
+    expect(comment!.replies[1]).not.toHaveProperty('images');
+  });
+
+  it('대댓글 목록 API의 대댓글에서도 이미지 첨부를 읽는다', async () => {
+    const server = new FakeFlowServer();
+    server.replyNext({
+      status: 200,
+      body: flowEnvelope({
+        replies: [{ replyId: '900000022', contents: '', attachments: [{ attachId: '1', fileName: '화면.webp', attachUrl: 'https://flow.team/fake/atch-1' }] }],
+      }),
+    });
+
+    const result = await connect(server).listReplies('90000011', '900000021', null);
+
+    expect(result).toMatchObject({ ok: true, value: { replies: [{ images: [{ id: '1', name: '화면.webp', url: 'https://flow.team/fake/atch-1' }] }] } });
+  });
+});
+
 describe('Flow 어댑터: 맥락에 쓰는 작성자와 첨부', () => {
-  it('게시물의 작성자 ID·이름·시각과 첨부 파일 이름을 읽고, 이미지 첨부와 IMAGE 컴포넌트는 넣지 않는다', async () => {
+  it('게시물의 작성자 ID·이름·시각과 첨부 파일 이름을 읽고, 이미지 첨부와 IMAGE 컴포넌트는 첨부 이름에 넣지 않는다', async () => {
     const server = new FakeFlowServer();
     server.replyNext({
       status: 200,
@@ -701,6 +792,7 @@ describe('Flow 어댑터: 맥락에 쓰는 작성자와 첨부', () => {
         registeredDateTime: '20261020085000',
         textComponents: [{ contents: '본문', mentions: [] }],
         attachments: ['설계서.pdf', '로그.txt'],
+        images: [{ name: '화면.png', url: '' }],
       },
     });
   });

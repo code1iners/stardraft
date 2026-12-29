@@ -1355,6 +1355,17 @@ describe('완료한 뒤 넘어갈 항목', () => {
     expect(afterDraft([POSTED, { ...POSTED, id: 13 }], 13)).toEqual({ kind: 'draft', id: 12 });
   });
 
+  it('검토할 항목이 없으면 게시됨보다 실패와 게시 실패로 먼저 넘어가고, 뒤에 없으면 앞에서 찾는다', () => {
+    /** 게시 실패 묶음. */
+    const postFailed: BundleSnapshot = { ...READY, id: 20, status: 'post-failed', group: 'failed' };
+
+    expect(afterDraft([{ ...READY, id: 1 }, postFailed, POSTED], 1)).toEqual({ kind: 'draft', id: 20 });
+    expect(afterDraft([{ ...READY, id: 1 }, GENERATING, FAILED, POSTED], 1)).toEqual({ kind: 'draft', id: FAILED.id });
+    expect(afterDraft([postFailed, { ...READY, id: 1 }, POSTED], 1)).toEqual({ kind: 'draft', id: 20 });
+    // 검토할 항목이 남아 있으면 실패를 건너뛴다.
+    expect(afterDraft([{ ...READY, id: 1 }, postFailed, { ...READY, id: 3 }, POSTED], 1)).toEqual({ kind: 'draft', id: 3 });
+  });
+
   it('검토할 묶음도 게시됨도 없으면 바로 뒤, 그것도 없으면 바로 앞 묶음이고, 떠나는 묶음과 처리됨뿐이면 없다', () => {
     expect(afterDraft([{ ...READY, id: 1 }, GENERATING], 1)).toEqual({ kind: 'draft', id: GENERATING.id });
     expect(afterDraft([FAILED, { ...READY, id: 1 }], 1)).toEqual({ kind: 'draft', id: FAILED.id });
@@ -3091,6 +3102,16 @@ describe('펼친 창: 진단', () => {
       expect(itemAfter(bundles, [readyDiagnosis(1)], { kind: 'diagnosis', id: 1 })).toEqual({ kind: 'draft', id: 20 });
       expect(textOf(<PopoverContent snapshot={withDiagnoses([readyDiagnosis(1)], [posted])} />)).toContain('1 / 2 진단');
       expect(textOf(<PopoverContent snapshot={withDiagnoses([], [posted])} />)).toContain('1 / 1 게시됨');
+    });
+
+    it('검토할 항목이 없으면 게시됨보다 실패한 진단으로 먼저 넘어간다', () => {
+      /** 게시됨 묶음. */
+      const posted = bundle(20, { status: 'posted', group: 'posted' });
+      /** 실패한 진단. */
+      const failed = diagnosis(2, { status: 'failed', repoWait: null });
+
+      expect(itemAfter([posted], [readyDiagnosis(1), failed], { kind: 'diagnosis', id: 1 })).toEqual({ kind: 'diagnosis', id: 2 });
+      expect(itemAfter([bundle(10), posted], [failed], { kind: 'draft', id: 10 })).toEqual({ kind: 'diagnosis', id: 2 });
     });
 
     it('검토할 항목이 없으면 바로 뒤나 앞의 남은 항목으로 넘어가고, 완료한 진단과 처리됨 묶음만 남으면 넘어갈 항목이 없다', () => {

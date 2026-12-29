@@ -36,6 +36,9 @@ const AUTO_PROCESSED: readonly BundleSnapshot['status'][] = ['already-answered',
 /** 완료한 뒤 넘어가도 검토할 것이 있는 상태. 준비됨과 저장소 확인 필요다. */
 const REVIEWABLE: readonly BundleSnapshot['status'][] = ['ready', 'repo-check-needed'];
 
+/** 완료한 뒤 검토할 것이 없을 때 게시됨보다 먼저 보일 상태. 실패와 게시 실패다. */
+const FAILED: readonly BundleSnapshot['status'][] = ['failed', 'post-failed'];
+
 /**
  * 창이 보일 묶음과 기억할 선택. 고른 묶음이 있으면 처리됨이 되어도 그 묶음을 보인다.
  * 게시 중인 묶음을 보고 있으면 고른 것으로 둬, 게시됨이 되어 대기열 뒤로 가도 그대로 보인다.
@@ -133,7 +136,7 @@ export function queueItems(bundles: readonly BundleSnapshot[], diagnoses: readon
 
 /**
  * 완료해 떠난 칸에서 넘어갈 칸. 떠나는 칸 뒤의 첫 검토할 칸(준비됨, 저장소 대기)이고, 뒤에 없으면 앞에서 찾는다.
- * 검토할 칸이 없으면 같은 순서로 찾은 게시됨 칸이다. 생성 중이나 실패처럼 그 밖의 칸만 남았으면 바로 뒤, 그것도 없으면 바로 앞이다.
+ * 검토할 칸이 없으면 같은 순서로 찾은 실패나 게시 실패 칸, 그것도 없으면 게시됨 칸이다. 생성 중처럼 그 밖의 칸만 남았으면 바로 뒤, 그것도 없으면 바로 앞이다.
  * 넘어갈 칸이 없으면 `null`.
  */
 export function itemAfter(bundles: readonly BundleSnapshot[], diagnoses: readonly DiagnosisSnapshot[], leaving: QueueItem): QueueItem | null {
@@ -147,6 +150,7 @@ export function itemAfter(bundles: readonly BundleSnapshot[], diagnoses: readonl
   const statusOf = ({ kind, id }: QueueItem) => (kind === 'draft' ? bundles : diagnoses).find((item) => item.id === id)?.status;
   return (
     others.find((item) => REVIEWABLE.some((status) => status === statusOf(item))) ??
+    others.find((item) => FAILED.some((status) => status === statusOf(item))) ??
     others.find((item) => statusOf(item) === 'posted') ??
     items[index + 1] ??
     items[index - 1] ??

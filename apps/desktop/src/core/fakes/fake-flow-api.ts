@@ -27,7 +27,7 @@ export const FAKE_ME: FlowEmployee = {
 /** 댓글과 함께 주는 대댓글 수. Flow의 `replyYn=Y`와 같다. */
 const REPLIES_WITH_COMMENT = 10;
 
-/** 가짜 Flow API가 들고 있는 게시물. 제목·"Flow에서 열기" 주소·작성자·첨부는 주지 않으면 비어 있다. */
+/** 가짜 Flow API가 들고 있는 게시물. 제목·"Flow에서 열기" 주소·작성자·첨부·이미지는 주지 않으면 비어 있다. */
 export type FakeFlowPost = Pick<FlowPost, 'postId' | 'textComponents'> &
   Partial<Pick<FlowPost, 'title' | 'connectUrl' | 'registerId' | 'registerName' | 'registeredDateTime' | 'attachments' | 'images' | 'tasks' | 'editedDateTime'>>;
 

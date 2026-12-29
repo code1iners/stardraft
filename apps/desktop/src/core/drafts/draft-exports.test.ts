@@ -713,6 +713,25 @@ describe('초안 내보내기: 다시 내보내기', () => {
     await expect(exportAfter(images)).resolves.toMatchObject({ existing: false, fileName: first.fileName.replace('.md', '-2.md') });
   });
 
+  it('첨부 번호가 같으면 주소만 달라진 이미지는 같은 내용이고, 번호가 다르면 다른 내용이다', async () => {
+    /** `id`번 첨부를 `url`에서 받는 이미지가 붙은 댓글 하나의 맥락. */
+    const contextWith = (id: string, url: string) =>
+      threadContext({
+        includesImages: true,
+        targetThread: { ...threadContext().targetThread!, images: [{ id, name: '캡처.png', url: `https://flow.team/fake-image/${url}` }] },
+      });
+    const { exports, stateStore, bundles, first, id } = await exportedOnce(readyBundle({ context: contextWith('1', 'token-a') }));
+    /** 변화 감시가 `context`를 본 뒤 내보낸다. */
+    const exportAfter = async (context: BundleContext) => {
+      await stateStore.saveBundle({ ...bundles.get(id)!, watchedContext: context });
+      await bundles.load();
+      return exports.export(id);
+    };
+
+    await expect(exportAfter(contextWith('1', 'token-b'))).resolves.toMatchObject({ existing: true, fileName: first.fileName });
+    await expect(exportAfter(contextWith('2', 'token-b'))).resolves.toMatchObject({ existing: false, fileName: first.fileName.replace('.md', '-2.md') });
+  });
+
   it('내보낸 파일이 사라졌으면 새로 만든다', async () => {
     const { exports, first, id } = await exportedOnce();
     rmSync(first.path);

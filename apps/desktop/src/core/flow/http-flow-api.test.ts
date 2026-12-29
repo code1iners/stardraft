@@ -678,7 +678,7 @@ describe('Flow 어댑터: 글에 붙은 이미지', () => {
         postId: '90000011',
         contentJsonYn: 'Y',
         content: postContent(
-          { COMP_TYPE: 'IMAGE', COMP_DETAIL: { FILE_NM: '화면.png', ATCH_URL: 'https://flow.team/fake/atch-1', FILE_DOWN_URL: 'https://flow.team/fake/down-1' } },
+          { COMP_TYPE: 'IMAGE', COMP_DETAIL: { ATCH_SRNO: '999999045', FILE_NM: '화면.png', ATCH_URL: 'https://flow.team/fake/atch-1', FILE_DOWN_URL: 'https://flow.team/fake/down-1' } },
           { COMP_TYPE: 'TEXT', COMP_DETAIL: { CONTENTS: '본문', MENTIONS: [] } },
           // 이름이 없거나 주소가 없어도 본문의 이미지라는 것은 알 수 있다.
           { COMP_TYPE: 'IMAGE', COMP_DETAIL: { ATCH_URL: 'https://flow.team/fake/atch-2' } },
@@ -696,7 +696,7 @@ describe('Flow 어댑터: 글에 붙은 이미지', () => {
       value: {
         attachments: [],
         images: [
-          { name: '화면.png', url: 'https://flow.team/fake/atch-1' },
+          { id: '999999045', name: '화면.png', url: 'https://flow.team/fake/atch-1' },
           { name: '', url: 'https://flow.team/fake/atch-2' },
           { name: '주소 없음.jpg', url: '' },
         ],
@@ -719,7 +719,7 @@ describe('Flow 어댑터: 글에 붙은 이미지', () => {
               { attachId: '1', fileName: '화면.PNG', attachUrl: 'https://flow.team/fake/atch-1' },
               { attachId: '2', fileName: '오류.log', attachUrl: 'https://flow.team/fake/atch-2' },
               { attachId: '3', fileName: '벡터.svg', attachUrl: 'https://flow.team/fake/atch-3' },
-              { attachId: '4', fileName: '사진.jpeg' },
+              { attachId: 4, fileName: '사진.jpeg' },
             ],
             replies: [
               { replyId: '900000022', contents: '하나 더', attachments: [{ attachId: '5', fileName: '움짤.gif', attachUrl: 'https://flow.team/fake/atch-5' }] },
@@ -737,10 +737,10 @@ describe('Flow 어댑터: 글에 붙은 이미지', () => {
     const [comment] = result.value.comments;
     expect(comment!.attachments).toEqual(['화면.PNG', '오류.log', '벡터.svg', '사진.jpeg']);
     expect(comment!.images).toEqual([
-      { name: '화면.PNG', url: 'https://flow.team/fake/atch-1' },
-      { name: '사진.jpeg', url: '' },
+      { id: '1', name: '화면.PNG', url: 'https://flow.team/fake/atch-1' },
+      { id: '4', name: '사진.jpeg', url: '' },
     ]);
-    expect(comment!.replies[0]!.images).toEqual([{ name: '움짤.gif', url: 'https://flow.team/fake/atch-5' }]);
+    expect(comment!.replies[0]!.images).toEqual([{ id: '5', name: '움짤.gif', url: 'https://flow.team/fake/atch-5' }]);
     expect(comment!.replies[1]).not.toHaveProperty('images');
   });
 
@@ -755,7 +755,7 @@ describe('Flow 어댑터: 글에 붙은 이미지', () => {
 
     const result = await connect(server).listReplies('90000011', '900000021', null);
 
-    expect(result).toMatchObject({ ok: true, value: { replies: [{ images: [{ name: '화면.webp', url: 'https://flow.team/fake/atch-1' }] }] } });
+    expect(result).toMatchObject({ ok: true, value: { replies: [{ images: [{ id: '1', name: '화면.webp', url: 'https://flow.team/fake/atch-1' }] }] } });
   });
 });
 

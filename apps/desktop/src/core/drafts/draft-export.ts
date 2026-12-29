@@ -14,7 +14,7 @@ import {
   type ContextWriting,
   type FittedComment,
 } from '../flow/bundle-context';
-import { commentKey, mentionWritingKey, POST_WRITING_KEY, replyKey } from '../flow/context-changes';
+import { commentKey, isRemark, mentionWritingKey, POST_WRITING_KEY, replyKey } from '../flow/context-changes';
 import { namedMentionText } from '../flow/mention-markup';
 import type { FlowImage } from '../ports/flow-api';
 import type { Draft, DraftRepositoryState } from './draft';
@@ -40,7 +40,7 @@ type ExportedItem =
       text: string;
       /** 길이 상한 때문에 뒷부분을 잘랐는지 여부. */
       truncated: boolean;
-      /** 글 아래에 적을 이미지. 주소는 파일에 적지 않고, 어느 이미지인지 가리는 지문에만 든다. */
+      /** 글 아래에 적을 이미지. 주소는 파일에 적지 않는다. */
       images: FlowImage[];
       /** 이미지로 싣지 않는 첨부 파일 이름. */
       attachments: string[];
@@ -132,9 +132,13 @@ export function draftExportContent(bundle: DraftedBundle): DraftExportContent {
   };
 }
 
-/** 자료의 지문(SHA-256). 같은 자료면 앱을 다시 켜도 같은 값이다. */
+/** 자료의 지문(SHA-256). 같은 자료면 앱을 다시 켜도 같은 값이다. 이미지는 첨부 번호로 가려, 번호가 있으면 주소만 달라진 것은 같은 자료다. */
 export function fingerprintOf(content: DraftExportContent): string {
-  return createHash('sha256').update(JSON.stringify(content)).digest('hex');
+  /** 지문을 낼 글. */
+  const serialized = JSON.stringify(content, (key, value: unknown) =>
+    key === 'images' ? (value as FlowImage[]).map(({ id, name, url }) => [name, id ?? url]) : value,
+  );
+  return createHash('sha256').update(serialized).digest('hex');
 }
 
 /** 초안을 파일로 내보내는 데 필요한 것. */
@@ -243,9 +247,9 @@ function exportedThreads(bundle: DraftedBundle, shown: BundleContext | null): Ex
       heading: `${kind === null ? '' : `${kind} · `}${[oneLine(cleanText(byline(writing))), ...marks].join(' ')}`,
       text: cleanText(writing.contents),
       truncated: false,
-      images: (writing.images ?? []).map(({ name, url }) => ({ name: oneLine(cleanText(name)), url })),
+      images: (writing.images ?? []).map((image) => ({ ...image, name: oneLine(cleanText(image.name)) })),
       // 댓글과 대댓글만 이미지의 이름이 첨부 이름에도 있다.
-      attachments: ('id' in writing ? withoutImageNames(writing) : writing.attachments).map((name) => oneLine(cleanText(name))),
+      attachments: (isRemark(writing) ? withoutImageNames(writing) : writing.attachments).map((name) => oneLine(cleanText(name))),
       changedAfterDraft: marks.length > 0,
     };
   };

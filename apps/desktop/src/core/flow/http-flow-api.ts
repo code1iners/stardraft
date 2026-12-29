@@ -417,10 +417,17 @@ function postAttachments(data: Record<string, unknown>, components: readonly Rec
 function postImages(components: readonly Record<string, unknown>[]): FlowImage[] {
   return components.flatMap((component): FlowImage[] => {
     if (component.COMP_TYPE !== 'IMAGE' || !isRecord(component.COMP_DETAIL)) return [];
-    /** 이미지의 이름과 주소. */
-    const image = { name: fileNameOf(component.COMP_DETAIL), url: trimmedString(component.COMP_DETAIL.ATCH_URL) };
+    /** 이미지의 번호, 이름, 주소. */
+    const image = imageOf(component.COMP_DETAIL.ATCH_SRNO, fileNameOf(component.COMP_DETAIL), component.COMP_DETAIL.ATCH_URL);
     return image.name || image.url ? [image] : [];
   });
+}
+
+/** 응답의 첨부 번호와 주소로 이미지를 만든다. 번호는 있을 때만 둔다. */
+function imageOf(attachNumber: unknown, name: string, address: unknown): FlowImage {
+  /** 첨부 번호. 없으면 빈 문자열. */
+  const id = idString(attachNumber);
+  return { ...(id ? { id } : {}), name, url: trimmedString(address) };
 }
 
 /** 이미지가 있을 때만 `images`를 둔다. */
@@ -438,7 +445,7 @@ function fileNameOf(item: unknown): string {
 function remarkFiles(item: Record<string, unknown>): { attachments: string[]; images?: FlowImage[] } {
   /** 이름이 있는 첨부. */
   const files = (Array.isArray(item.attachments) ? item.attachments.filter(isRecord) : [])
-    .map((file) => ({ name: fileNameOf(file), url: trimmedString(file.attachUrl) }))
+    .map((file) => imageOf(file.attachId, fileNameOf(file), file.attachUrl))
     .filter((file) => file.name);
   return { attachments: files.map((file) => file.name), ...withImages(files.filter((file) => IMAGE_FILE_NAME.test(file.name))) };
 }

@@ -89,6 +89,8 @@ export interface FlowPost {
 
 /** 글에 붙은 이미지. */
 export interface FlowImage {
+  /** Flow의 첨부 번호. 주소가 달라져도 같은 이미지인지 가린다. Flow가 주지 않았으면 이 값이 없다. */
+  id?: string;
   /** 파일 이름. 본문 이미지는 비어 있을 수 있다. */
   name: string;
   /** 이미지를 받는 주소. 로그인 없이 열리므로 파일, 로그, 렌더러에 보내지 않는다. Flow가 주지 않았으면 빈 문자열. */

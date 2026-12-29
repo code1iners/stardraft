@@ -1552,12 +1552,18 @@ textarea.draft-editor {
   white-space: pre-wrap;
 }
 
-/* 편집기 아래: 왼쪽에 "원래 초안으로 되돌리기", 오른쪽에 글자 수나 길이 제한 안내. */
+/* 편집기 아래: 왼쪽에 "원래 초안으로 되돌리기"나 "초안 고치기", 오른쪽에 글자 수나 길이 제한 안내와 [게시]. 좁으면 줄을 바꾼다. */
 .draft-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 4px;
+}
+
+.draft-post {
+  flex: none;
+  margin-left: auto;
 }
 
 /* 문장 뒤의 근거 번호(①②)와 "근거 없음". */
@@ -1930,26 +1936,13 @@ button.cite:hover {
   gap: 8px;
 }
 
-/* 작은 창은 글이 윗줄, 버튼이 아랫줄이다. [완료]는 왼쪽, 나머지 버튼은 오른쪽이다. */
+/* 작은 창은 글이 윗줄, 버튼이 아랫줄의 오른쪽이다. */
 .review-foot.warn.compact {
-  display: grid;
-  grid-template-areas:
-    'text text'
-    'complete actions';
-  grid-template-columns: auto 1fr;
-  gap: 8px;
-}
-
-.review-foot.warn.compact .repo-wait-text {
-  grid-area: text;
-}
-
-.review-foot.warn.compact .repo-wait-complete {
-  grid-area: complete;
+  flex-direction: column;
+  align-items: stretch;
 }
 
 .review-foot.warn.compact .repo-wait-actions {
-  grid-area: actions;
   justify-content: flex-end;
   flex-wrap: wrap;
 }

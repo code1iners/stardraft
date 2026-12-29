@@ -32,6 +32,9 @@ const SECTIONS: ReviewSnapshot['sections'] = {
 /** 진단 바닥 줄의 [완료]와 [되돌리기]를 보지 않는 시험에 넘기는 값. */
 const NO_FINISH = { onComplete: () => {}, onRestore: () => {} };
 
+/** 상세 영역의 [게시]를 보지 않는 시험에 넘기는 값. */
+const NO_POST = { regeneratePane: { pane: null, open: () => {}, close: () => {} }, onPost: () => {} };
+
 /** 가짜 멘션 묶음. 실제 사람이나 글이 아니다. 기본은 멘션 두 건이 든 저장소 확인 필요 댓글 스레드 묶음이다. */
 function bundle(id: number, overrides: Partial<BundleSnapshot> = {}): BundleSnapshot {
   return {
@@ -680,7 +683,7 @@ describe('저장소 확인 필요와 자동 선택', () => {
     expect(popoverText(missing)).toContain('연결한 저장소 폴더를 찾을 수 없습니다.');
   });
 
-  it('노란 바닥 줄은 왼쪽 [완료], 오른쪽 [저장소를 골라 만들기]와 주 버튼이다. 주 버튼은 매핑이 없으면 [저장소 매핑하기], 폴더가 없으면 [매핑 고치기]다', () => {
+  it('노란 바닥 줄은 왼쪽에 안내 글, 오른쪽에 [저장소를 골라 만들기] · 주 버튼 · [완료]다. 주 버튼은 매핑이 없으면 [저장소 매핑하기], 폴더가 없으면 [매핑 고치기]다', () => {
     /** 저장소 매핑 필요 묶음. */
     const unmapped = bundle(30, { repoCheck: { kind: 'unmapped', waitingCount: 1 } });
     /** 폴더가 없어 멈춘 묶음. */
@@ -693,10 +696,11 @@ describe('저장소 확인 필요와 자동 선택', () => {
       /** 바닥 줄 마크업. */
       const foot = popoverMarkup(item).slice(popoverMarkup(item).indexOf('<footer'));
       expect(foot).toContain('review-foot warn compact');
-      expect(foot).toMatch(/<button[^>]*class="btn repo-wait-complete"[^>]*>완료<\/button>/);
       expect(foot).toMatch(/<button[^>]*>저장소를 골라 만들기<\/button>/);
+      expect(foot).toMatch(/<button type="button" class="btn">완료<\/button><\/div><\/footer>/);
       expect(foot).toMatch(new RegExp(`<button[^>]*class="btn primary"[^>]*>${main}</button>`));
-      expect(foot.indexOf('>완료<')).toBeLessThan(foot.indexOf('repo-wait-text'));
+      expect(foot.indexOf('repo-wait-text')).toBeLessThan(foot.indexOf('저장소를 골라 만들기'));
+      expect(foot.indexOf(main)).toBeLessThan(foot.indexOf('>완료<'));
     }
     // 펼친 창은 한 줄 배치 클래스를 쓴다.
     expect(renderToStaticMarkup(<ReviewContent snapshot={snapshot([unmapped])} />)).toContain('review-foot warn expanded');
@@ -1108,18 +1112,47 @@ describe('게시', () => {
     };
   }
 
-  it('준비됨 묶음의 바닥 줄 오른쪽에 재생성 메뉴와 [게시]를 둔다. 게시할 수 없는 초안이면 [게시]를 끈다', () => {
+  /** 초안 아래 줄(고치기 링크와 글자 수가 있는 줄)의 마크업. 그 줄이 없으면 빈 문자열이다. */
+  function draftFoot(html: string): string {
+    return /<div class="draft-foot">[\s\S]*?<\/div>/.exec(html)?.[0] ?? '';
+  }
+
+  it('[게시]는 두 창 모두 초안 아래 줄의 오른쪽 끝에 파란색으로 있고, 바닥 줄에는 없다. 게시할 수 없는 초안이면 끈다', () => {
     /** 게시할 수 없는 묶음(빈 편집기 텍스트나 4,000자 초과). */
     const blocked: BundleSnapshot = { ...READY, draft: { ...READY.draft!, canPost: false } };
-    /** 그린 HTML. */
-    const html = renderToStaticMarkup(<PopoverContent snapshot={snapshot([READY])} />);
 
-    expect(postButton(html)).toBeDefined();
-    expect(postButton(html)).not.toContain('disabled');
-    expect(html.indexOf('다시 만들기 ▾')).toBeLessThan(html.indexOf(postButton(html)!));
+    for (const view of [<PopoverContent snapshot={snapshot([READY])} />, <ReviewContent snapshot={snapshot([READY])} />]) {
+      /** 그린 HTML. */
+      const html = renderToStaticMarkup(view);
+
+      expect(draftFoot(html)).toMatch(/<button type="button" class="btn primary draft-post">게시<\/button><\/div>$/);
+      expect(html.match(/>게시<\/button>/g)).toHaveLength(1);
+      // 확인 창은 없다.
+      expect(textOf(view)).not.toContain('게시할까요');
+    }
     expect(postButton(renderToStaticMarkup(<PopoverContent snapshot={snapshot([blocked])} />))).toContain('disabled');
-    // 확인 창은 없다.
-    expect(textOf(<PopoverContent snapshot={snapshot([READY])} />)).not.toContain('게시할까요');
+  });
+
+  it('지시 입력이나 편집본을 버릴지 묻는 줄이 바닥 줄을 대신하는 동안 [게시]를 끈다', () => {
+    /** 바닥 줄에 `kind` 칸을 연 채로 그린 상세 영역. */
+    const sections = (item: BundleSnapshot, kind: 'directive' | 'again' | 'other-repos' | null) =>
+      renderToStaticMarkup(
+        <BundleSections
+          bundle={item}
+          windowKind="compact"
+          sections={SECTIONS}
+          movedWhileViewing={false}
+          regeneratePane={{ pane: kind && { bundleId: READY.id, kind }, open: () => {}, close: () => {} }}
+          onPost={() => {}}
+        />,
+      );
+
+    for (const kind of ['directive', 'again', 'other-repos'] as const) expect(postButton(sections(READY, kind))).toContain('disabled');
+    expect(postButton(sections(READY, null))).not.toContain('disabled');
+    // 다시 만들 수 없게 되면 지시 입력이 닫히고 바닥 줄이 돌아오므로 [게시]도 켜진다.
+    expect(postButton(sections({ ...READY, draft: { ...READY.draft!, canRegenerate: false } }, 'directive'))).not.toContain('disabled');
+    // 다른 묶음에 연 칸은 이 묶음과 무관하다.
+    expect(postButton(sections({ ...READY, id: 99 }, 'directive'))).not.toContain('disabled');
   });
 
   it('카운트다운 중인 게시 중 묶음은 "게시 중" 태그와, 바닥 줄에 남은 초와 [취소]만 둔다. [완료]·[게시]·재생성 메뉴는 없다', () => {
@@ -1212,7 +1245,7 @@ describe('게시 실패', () => {
     return html.match(/<button[^>]*>다시 게시<\/button>/)?.[0];
   }
 
-  it('작은 창은 "게시 실패" 태그와 상세 머리의 쉬운 말 사유, 초안 편집기, [완료]와 [다시 게시]를 보인다. 재생성 메뉴와 망치는 없다', () => {
+  it('작은 창은 "게시 실패" 태그와 상세 머리의 쉬운 말 사유, 초안 편집기, 초안 아래의 [다시 게시]와 바닥 줄의 [완료]를 보인다. 재생성 메뉴와 망치는 없다', () => {
     const html = renderToStaticMarkup(<PopoverContent snapshot={snapshot([POST_FAILED])} />);
     const text = textOf(<PopoverContent snapshot={snapshot([POST_FAILED])} />);
 
@@ -1221,6 +1254,8 @@ describe('게시 실패', () => {
     expect(text).toContain('완료');
     expect(repostButton(html)).toBeDefined();
     expect(repostButton(html)).not.toContain('disabled');
+    expect(repostButton(html)).toContain('class="btn primary draft-post"');
+    expect(html.indexOf(repostButton(html)!)).toBeLessThan(html.indexOf('<footer'));
     expect(text).not.toContain('다시 만들기 ▾');
     expect(html).not.toContain('요구 고치기');
     expect(text).toContain('실제 서비스에서는 다섯 번까지 다시 시도합니다.');
@@ -1298,7 +1333,7 @@ describe('게시를 누를 때의 확인으로 멈춘 게시', () => {
   });
 });
 
-describe('완료하거나 게시한 뒤 넘어갈 항목', () => {
+describe('완료한 뒤 넘어갈 항목', () => {
   /** 준비됨, 생성 중, 저장소 확인 필요, 실패, 게시 중 묶음이 섞인 대기열. */
   const queue = [{ ...READY, id: 1 }, GENERATING, bundle(2), FAILED, { ...READY, id: 3, status: 'posting' as const }, { ...READY, id: 4 }];
   /** 초안을 떠날 때 넘어갈 칸. 진단은 없다. */
@@ -1351,6 +1386,47 @@ describe('게시됨과 완료함', () => {
       expect(html).not.toContain('요구 고치기');
       expect(html).not.toMatch(/<button[^>]*>게시<\/button>/);
     }
+  });
+
+  it('바닥 줄은 두 창 모두 [완료]가 오른쪽 끝이고, 게시됨의 [완료]와 실패의 [다시 시도]만 파란색이다', () => {
+    /** 바닥 줄 버튼의 이름. 파란 주 버튼은 앞에 `*`를 붙인다. 펼쳐야 보이는 메뉴 항목은 뺀다. */
+    const footButtons = (view: Parameters<typeof renderToStaticMarkup>[0]) =>
+      [...(/<footer class="review-foot[\s\S]*?<\/footer>/.exec(renderToStaticMarkup(view))?.[0] ?? '').replace(/<div[^>]*role="menu"[\s\S]*?<\/div>/g, '').matchAll(/<(button|summary)([^>]*)>([^<]*)</g)].map(
+        ([, , attributes, label]) => `${attributes!.includes('primary') ? '*' : ''}${label}`,
+      );
+
+    for (const [item, expected] of [
+      [READY, ['다시 만들기 ▾', '완료']],
+      [{ ...READY, status: 'post-failed', group: 'failed', postFailure: 'forbidden' }, ['완료']],
+      [POSTED, ['*완료']],
+      [FAILED, ['*다시 시도', '완료']],
+    ] as const) {
+      expect(footButtons(<PopoverContent snapshot={snapshot([item as BundleSnapshot])} />)).toEqual(expected);
+      expect(footButtons(<ReviewContent snapshot={snapshot([item as BundleSnapshot])} />)).toEqual(expected);
+    }
+  });
+
+  it('[게시]는 그 묶음에 머문 채 게시 명령을 보낸다. 게시됨이 되어 대기열 뒤로 가도 보던 묶음이 그대로다', () => {
+    /** 일어난 일의 순서. */
+    const calls: unknown[] = [];
+    vi.stubGlobal('window', { stardraft: { send: (command: unknown) => calls.push(command) } });
+    try {
+      /** 창이 쓰는 행동. */
+      let actions: ReviewActions | null = null;
+      /** 훅이 돌려준 행동을 꺼내는 화면. */
+      const Capture = () => {
+        actions = useReviewActions({ selectBundle: (id) => calls.push(['select', id]), selectDiagnosis: () => {}, leave: (item) => calls.push(['leave', item]) });
+        return null;
+      };
+      renderToStaticMarkup(<Capture />);
+      actions!.post(READY);
+      expect(calls).toEqual([['select', READY.id], { type: 'post-bundle', bundleId: READY.id }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    /** 게시한 묶음이 게시됨이 되어 다른 준비됨 묶음 뒤로 간 대기열. */
+    const reordered: BundleSnapshot[] = [{ ...READY, id: 1 }, { ...READY, status: 'posted', group: 'posted' }];
+    expect(resolveSelection(reordered, { ...NOTHING, id: READY.id }).selected?.id).toBe(READY.id);
   });
 
   it('완료함은 "완료했습니다. 7일이 지나면 지워집니다."와 [되돌리기]를 보인다', () => {
@@ -1455,8 +1531,8 @@ describe('준비된 뒤의 변화', () => {
       canRestore: true,
       draft: { ...READY.draft!, canEdit: false, canRegenerate: false, canPost: false },
     };
-    const justMoved = renderToStaticMarkup(<BundleSections bundle={answered} windowKind="compact" sections={SECTIONS} movedWhileViewing />);
-    const later = renderToStaticMarkup(<BundleSections bundle={answered} windowKind="compact" sections={SECTIONS} movedWhileViewing={false} />);
+    const justMoved = renderToStaticMarkup(<BundleSections {...NO_POST} bundle={answered} windowKind="compact" sections={SECTIONS} movedWhileViewing />);
+    const later = renderToStaticMarkup(<BundleSections {...NO_POST} bundle={answered} windowKind="compact" sections={SECTIONS} movedWhileViewing={false} />);
 
     expect(justMoved).toMatch(/<div class="notice-line"[^>]*><span>Flow에 이미 내 답이 있습니다<\/span><button[^>]*>되돌리기<\/button><\/div>/);
     expect(justMoved).toContain('실제 서비스에서는 다섯 번까지 다시 시도합니다.');

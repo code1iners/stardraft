@@ -202,12 +202,14 @@ function imagesToDownload({ threads }: DraftExportContent): FlowImage[] {
 /** 이름에 대괄호가 한 겹 든 멘션 표기(`@[홍길동[팀장]](사용자 ID)`). 맥락 문서와 함께 쓰는 멘션 표기는 이 이름을 읽지 못한다. */
 const BRACKETED_MENTION_MARKUP = /@\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\([^)\s]*\)/g;
 
-/**
- * 줄바꿈 문자를 `\n`으로 맞추고 멘션 표기를 이름으로 바꾼다. 마크다운은 `\r` 하나도 줄바꿈으로 읽으므로 남기면 인용 밖으로 나온다.
- * 파일은 앱 밖으로 나가므로 이름에 대괄호가 들었어도 사용자 ID를 남기지 않는다.
- */
+/** 멘션 표기를 이름으로 바꾼다. 파일은 앱 밖으로 나가므로 이름에 대괄호가 들었어도 사용자 ID를 남기지 않는다. */
+function withoutUserIds(text: string): string {
+  return namedMentionText(text).replace(BRACKETED_MENTION_MARKUP, '@$1');
+}
+
+/** 멘션 표기를 이름으로 바꾸고 줄바꿈 문자를 `\n`으로 맞춘다. 마크다운은 `\r` 하나도 줄바꿈으로 읽으므로 남기면 인용 밖으로 나온다. */
 function cleanText(text: string): string {
-  return namedMentionText(text).replace(BRACKETED_MENTION_MARKUP, '@$1').replace(/\r\n?/g, '\n');
+  return withoutUserIds(text).replace(/\r\n?/g, '\n');
 }
 
 /**
@@ -293,8 +295,11 @@ function exportedThreads(bundle: DraftedBundle, shown: BundleContext | null): Ex
   const threads: ExportedThread[] = [];
   if (shown) {
     // 맥락에 저장된 표시는 조회한 때의 것이라, 지금 묶음의 멘션으로 다시 표시한 뒤 길이를 맞춘다.
+    /** 다시 표시한 맥락. */
+    const marked = markContextMentions(shown, { ...bundle, mentions: mentions.map((mention) => ({ ...mention, answered: false, gone: false })) });
+    // 길이를 맞출 때 자르는 글은 게시물 본문뿐이다. 자른 뒤에는 자리에 걸린 표기를 알아볼 수 없어 사용자 ID 일부가 남으므로 먼저 바꾼다.
     /** 길이 상한에 맞춰 남긴 맥락. */
-    const { fitted } = fitContext(markContextMentions(shown, { ...bundle, mentions: mentions.map((mention) => ({ ...mention, answered: false, gone: false })) }));
+    const { fitted } = fitContext({ ...marked, post: { ...marked.post, contents: withoutUserIds(marked.post.contents) } });
     /** 게시물 본문. */
     const post = item(POST_WRITING_KEY, null, fitted.post);
     threads.push({ title: '게시물', items: [{ ...post, text: cleanText(fitted.postBody), truncated: fitted.postBodyTruncated }] });

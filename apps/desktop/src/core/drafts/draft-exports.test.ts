@@ -346,6 +346,23 @@ describe('초안 내보내기: 작업 지시서의 내용', () => {
     expect(section(markdown, '내 답변')).toContain('> @홍길동[팀장] 확인해 주세요.');
   });
 
+  it('본문을 자르는 자리가 이름에 대괄호가 든 멘션 표기의 가운데여도 사용자 ID의 앞부분이 남지 않는다', async () => {
+    // 표기를 바꾸기 전 글로 자르면 10,000자째가 사용자 ID 가운데에 온다.
+    const contents = `${'가'.repeat(9_985)}@[홍길동[팀장]](${SENDER}) 뒷부분 ${'나'.repeat(2_000)}`;
+    const context = threadContext({
+      post: { ...threadContext().post, contents },
+      targetThread: { ...remark('700', `${MY_MARKUP} 재시도는 몇 번 하나요?`, { mention: true }), replies: [remark('701', '다'.repeat(19_000))] },
+    });
+    /** 저장한 맥락의 사본. 초안 실행의 입력이 되므로 내보내기가 바꾸지 않아야 한다. */
+    const saved = structuredClone(context);
+    const conversation = section(await exportedText(readyBundle({ context })), '원문과 대화');
+
+    expect(conversation).toContain('[본문 뒷부분 생략]');
+    expect(conversation).not.toContain(SENDER.slice(0, 3));
+    expect(conversation).toContain('@홍길동[팀장] 뒷');
+    expect(context).toEqual(saved);
+  });
+
   it('파일 어디에도 Flow 사용자 ID가 없다', async () => {
     const markdown = await exportedText(
       readyBundle({

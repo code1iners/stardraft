@@ -1266,9 +1266,9 @@ export interface ParallelWorkSnapshot {
   running: number;
 }
 
-/** 진단 보고서를 내보낼 폴더. */
-export interface ReportFolderSnapshot {
-  /** 폴더 경로. 고르지 않았으면 기본 폴더(사용자 문서 폴더 아래 `Stardraft/Reports/Sentry`)다. */
+/** 내보낼 폴더 하나(진단 보고서나 Flow 초안). */
+export interface ExportFolderSnapshot {
+  /** 폴더 경로. 고르지 않았으면 기본 폴더(사용자 문서 폴더 아래 `Stardraft/Reports/Sentry`나 `Stardraft/Reports/Flow`)다. */
   path: string;
   /** 기본 폴더를 쓰는 중인지 여부. */
   isDefault: boolean;
@@ -1315,7 +1315,9 @@ export interface AppSnapshot {
   /** 설정 "에이전트" 칸의 병렬 작업 수와 진행 중인 수. */
   parallelWork: ParallelWorkSnapshot;
   /** 설정 "Sentry" 칸의 "보고서를 내보낼 폴더". */
-  reportFolder: ReportFolderSnapshot;
+  reportFolder: ExportFolderSnapshot;
+  /** 설정 "초안" 칸의 "초안을 내보낼 폴더". */
+  draftFolder: ExportFolderSnapshot;
   /** 앱 내 업데이트의 화면 상태. 소스에서 실행하면 업데이트를 끄므로 `null`이다. */
   update: UpdateStateSnapshot | null;
 }
@@ -1364,7 +1366,9 @@ export type AppEvent =
   /** 설정 "초안" 칸의 추가 지침이나 비밀 파일 패턴이 바뀌었다. */
   | { type: 'draft-settings-changed'; draftSettings: DraftSettingsSnapshot }
   /** 보고서를 내보낼 폴더가 바뀌었다. */
-  | { type: 'report-folder-changed'; reportFolder: ReportFolderSnapshot }
+  | { type: 'report-folder-changed'; reportFolder: ExportFolderSnapshot }
+  /** 초안을 내보낼 폴더가 바뀌었다. */
+  | { type: 'draft-folder-changed'; draftFolder: ExportFolderSnapshot }
   /** 진단 보고서를 내보냈다. 토스트가 파일 이름을 보인다. `existing`은 새로 만들지 않고 이미 내보낸 파일을 보여 줬는지다. */
   | { type: 'diagnosis-exported'; diagnosisId: number; fileName: string; existing: boolean }
   /** 진단 보고서를 내보내지 못했다. 토스트가 알린다. */
@@ -1425,6 +1429,10 @@ export type AppCommand =
   | { type: 'pick-report-folder' }
   /** 보고서를 내보낼 폴더를 OS 파일 관리자로 연다. 아직 없으면 만들어서 연다. */
   | { type: 'open-report-folder' }
+  /** 초안을 내보낼 폴더를 폴더 선택 창으로 바꾼다. */
+  | { type: 'pick-draft-folder' }
+  /** 초안을 내보낼 폴더를 OS 파일 관리자로 연다. 아직 없으면 만들어서 연다. */
+  | { type: 'open-draft-folder' }
   /** 진단을 마지막으로 내보낸 파일을 OS 파일 관리자에서 선택해 보인다. 경로는 main이 내보낸 기록에서 읽는다. 기록이 없거나 파일이 없으면 아무것도 하지 않는다. */
   | { type: 'open-diagnosis-export'; diagnosisId: number }
   /** 진단의 오류 이슈를 Sentry에서 연다. 주소는 main이 정한다. */
@@ -1956,6 +1964,8 @@ export function parseAppCommand(value: unknown): AppCommand | null {
     // 인자 없는 명령이 한 갈래에 너무 많으면 TypeScript가 합집합 대입을 검사하지 못해 갈래를 나눈다.
     case 'pick-report-folder':
     case 'open-report-folder':
+    case 'pick-draft-folder':
+    case 'open-draft-folder':
     case 'refresh-reproduction-servers':
       return { type: candidate.type };
     default:

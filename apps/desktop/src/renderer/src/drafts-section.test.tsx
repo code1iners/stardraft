@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { DraftSettingsSnapshot } from '../../shared/ipc';
-import { ExtraInstructionsField, SecretPatternsField, secretPatternProblem } from './DraftsSection';
+import { DraftFolderField, ExtraInstructionsField, SecretPatternsField, secretPatternProblem } from './DraftsSection';
 
 /** 가짜 설정 "초안" 칸 상태. 기본 패턴은 앱 목록의 앞부분만 둔다. */
 const SETTINGS: DraftSettingsSnapshot = {
@@ -47,5 +47,23 @@ describe('설정 "초안"의 비밀 파일 패턴', () => {
     expect(secretPatternProblem('*.Vault.yml', SETTINGS)).toBe('이미 있는 패턴입니다.');
     expect(secretPatternProblem('Read(x)', SETTINGS)).toBe('따옴표, 괄호, 역슬래시는 쓸 수 없고 !로 시작할 수 없습니다.');
     expect(secretPatternProblem('!keep.env', SETTINGS)).toBe('따옴표, 괄호, 역슬래시는 쓸 수 없고 !로 시작할 수 없습니다.');
+  });
+});
+
+describe('설정 "초안"의 초안 폴더', () => {
+  it('"초안을 내보낼 폴더"와 도움말, 경로, [바꾸기…]·[폴더 열기]를 보이고, 고르지 않았으면 "기본 폴더"라고 적는다', () => {
+    /** 그린 HTML. */
+    const html = renderToStaticMarkup(<DraftFolderField draftFolder={{ path: '/가짜/문서/Stardraft/Reports/Flow', isDefault: true }} />);
+
+    expect(html).toContain('초안을 내보낼 폴더');
+    expect(html).toContain('[내보내기]를 누르면 초안과 원문이 이 폴더에 마크다운 파일로 만들어집니다.');
+    expect(html).toContain('<code class="path-text" title="/가짜/문서/Stardraft/Reports/Flow">/가짜/문서/Stardraft/Reports/Flow</code>');
+    expect(html).toContain('기본 폴더');
+    expect(html).toContain('<button type="button" class="btn sm">바꾸기…</button>');
+    expect(html).toContain('<button type="button" class="btn sm">폴더 열기</button>');
+  });
+
+  it('고른 폴더면 "기본 폴더"라고 적지 않는다', () => {
+    expect(renderToStaticMarkup(<DraftFolderField draftFolder={{ path: '/가짜/고른곳', isDefault: false }} />)).not.toContain('기본 폴더');
   });
 });

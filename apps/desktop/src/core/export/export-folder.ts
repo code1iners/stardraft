@@ -1,10 +1,12 @@
+import { mkdir } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { errorFields, type Logger } from '../logging/logger';
 import type { SettingsStore } from '../ports/settings-store';
 import { SerialQueue } from '../serial-queue';
+import { pathFreeErrorFields } from './file-exports';
 
 /** 내보낼 폴더를 두는 설정 키. */
-export type ExportFolderSettingKey = 'diagnosisReportFolder';
+export type ExportFolderSettingKey = 'diagnosisReportFolder' | 'draftExportFolder';
 
 /** 내보낼 폴더 설정에 필요한 것. */
 export interface ExportFolderOptions {
@@ -59,6 +61,21 @@ export class ExportFolder {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  /**
+   * 지금 폴더를 OS 파일 관리자로 연다. 아직 없으면 만들어서 연다. `openPath`는 실패하면 OS의 오류 문구를, 성공하면 빈 문자열을 돌려준다.
+   * 열지 못하면 로그만 남긴다. 오류 문구에는 경로가 섞이므로 오류 이름과 코드만 남긴다.
+   */
+  async open(openPath: (path: string) => Promise<string>): Promise<void> {
+    /** 열 폴더. */
+    const path = this.path();
+    try {
+      await mkdir(path, { recursive: true });
+      if (await openPath(path)) this.options.logger.warn(`${this.options.logScope}.open-failed`);
+    } catch (error) {
+      this.options.logger.warn(`${this.options.logScope}.open-failed`, pathFreeErrorFields(error));
+    }
   }
 
   /** 폴더를 바꾼다. 절대 경로가 아니면 받지 않는다. 기본 폴더와 같은 경로를 고르면 고르지 않은 것으로 둔다. 저장하지 못하면 로그만 남기고 그대로 둔다. */

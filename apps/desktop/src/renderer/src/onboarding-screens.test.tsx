@@ -78,6 +78,7 @@ function snapshot(onboarding: OnboardingSnapshot, overrides: Partial<AppSnapshot
     draftSettings: { extraInstructions: '', defaultSecretPatterns: ['.env'], extraSecretPatterns: [] },
     parallelWork: { count: 1, running: 0 },
     reportFolder: { path: '/가짜/문서/Stardraft/Reports/Sentry', isDefault: true },
+    draftFolder: { path: '/가짜/문서/Stardraft/Reports/Flow', isDefault: true },
     update: { status: { kind: 'idle' }, justUpdated: null, restartConfirm: null, dismissedBanners: [] },
     ...overrides,
   };

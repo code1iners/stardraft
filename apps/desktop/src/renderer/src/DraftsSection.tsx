@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from 'react';
-import { EXTRA_INSTRUCTIONS_MAX_LENGTH, SECRET_PATTERN_MAX_LENGTH, type AppSnapshot, type DraftSettingsSnapshot } from '../../shared/ipc';
+import { EXTRA_INSTRUCTIONS_MAX_LENGTH, SECRET_PATTERN_MAX_LENGTH, type AppSnapshot, type DraftSettingsSnapshot, type ExportFolderSnapshot } from '../../shared/ipc';
+import { ExportFolderField } from './ExportFolderField';
 import { InlineConfirm } from './InlineConfirm';
 import { ManualCheckButton, ManualCheckModal } from './ManualCheck';
 import { useSaveOnWindowClose } from './useSaveOnWindowClose';
@@ -165,7 +166,26 @@ export function SecretPatternsField({ draftSettings }: DraftSettingsFieldProps) 
   );
 }
 
-/** 설정 "초안" 칸. 추가 지침, 비밀 파일 패턴, [최근 멘션 확인] 순서다. */
+/** "초안을 내보낼 폴더" 항목에 넘기는 값. */
+interface DraftFolderFieldProps {
+  /** 초안을 내보낼 폴더. */
+  draftFolder: ExportFolderSnapshot;
+}
+
+/** "초안을 내보낼 폴더". "Sentry" 칸의 보고서 폴더 항목과 모양이 같다. */
+export function DraftFolderField({ draftFolder }: DraftFolderFieldProps) {
+  return (
+    <ExportFolderField
+      label="초안을 내보낼 폴더"
+      help="[내보내기]를 누르면 초안과 원문이 이 폴더에 마크다운 파일로 만들어집니다."
+      folder={draftFolder}
+      pickCommand="pick-draft-folder"
+      openCommand="open-draft-folder"
+    />
+  );
+}
+
+/** 설정 "초안" 칸. 추가 지침, 비밀 파일 패턴, [최근 멘션 확인], 초안을 내보낼 폴더 순서다. */
 export function DraftsSection({ snapshot }: DraftsSectionProps) {
   return (
     <>
@@ -177,6 +197,7 @@ export function DraftsSection({ snapshot }: DraftsSectionProps) {
         <ManualCheckButton manualCheck={snapshot.manualCheck} window="settings" noteClassName="field-note muted" />
         {snapshot.manualCheck.sheet?.window === 'settings' && <ManualCheckModal sheet={snapshot.manualCheck.sheet} />}
       </div>
+      <DraftFolderField draftFolder={snapshot.draftFolder} />
     </>
   );
 }

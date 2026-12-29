@@ -14,7 +14,7 @@ import { HttpSentryApi } from '../core/sentry/http-sentry-api';
 import { SentryConnection, type SentryConnectionState } from '../core/sentry/sentry-connection';
 import { SentryDetection } from '../core/sentry/sentry-detection';
 import { DiagnosisAttachmentFolders } from '../core/sentry/diagnosis-attachments';
-import { DraftExports } from '../core/drafts/draft-exports';
+import { DraftExportFolder, DraftExports } from '../core/drafts/draft-exports';
 import { DiagnosisExports, DiagnosisReportFolder } from '../core/sentry/diagnosis-exports';
 import { SentryDiagnoses } from '../core/sentry/sentry-diagnoses';
 import { ReproductionMcpLoader } from '../core/reproduction/mcp-loading';
@@ -601,10 +601,17 @@ function start(): void {
       }
       shownConfirm = restartConfirm;
     });
-    /** Flow 초안을 작업 지시서 파일로 내보낸다. 폴더는 사용자 문서 폴더 아래 `Stardraft/Reports/Flow`다. */
+    /** 초안을 내보낼 폴더. 고르지 않았으면 사용자 문서 폴더 아래 `Stardraft/Reports/Flow`다. */
+    const draftFolder = new DraftExportFolder({
+      settingsStore: appData.settingsStore,
+      defaultFolder: join(app.getPath('documents'), 'Stardraft', 'Reports', 'Flow'),
+      logger,
+    });
+    await draftFolder.load();
+    /** Flow 초안을 작업 지시서 파일로 내보낸다. */
     const draftExports = new DraftExports({
       bundles: mentionBundles,
-      folder: { path: () => join(app.getPath('documents'), 'Stardraft', 'Reports', 'Flow') },
+      folder: draftFolder,
       sourceOf: (bundle) => {
         /** 참여 목록에서 찾은 Flow 프로젝트를 돌려주는 함수. */
         const projectOf = projectLookup(repoMappings);
@@ -625,6 +632,7 @@ function start(): void {
       diagnosisExports,
       draftExports,
       reportFolder,
+      draftFolder,
       globalProblems,
       agentConnections,
       agentPreferences,

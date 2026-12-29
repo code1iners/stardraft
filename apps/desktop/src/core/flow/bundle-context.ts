@@ -1,6 +1,6 @@
 import { activeMentions, type MentionBundle } from '../bundles/mention-bundle';
 import { mentionLocationOf, type MentionLocation } from '../detection/mention';
-import type { FlowApi, FlowApiFailure, FlowApiResult, FlowComment, FlowPost, FlowRemarkAuthorship, FlowReply } from '../ports/flow-api';
+import type { FlowApi, FlowApiFailure, FlowApiResult, FlowComment, FlowImage, FlowPost, FlowRemarkAuthorship, FlowReply } from '../ports/flow-api';
 import { compareAlarmIds } from './alarm-id';
 import { readableFlowTime } from './flow-time';
 import { myAnswersAmong, type MyAnswer } from './mention-judgement';
@@ -37,8 +37,10 @@ export interface ContextWriting {
   registeredDateTime: string;
   /** 글. 멘션 표기가 그대로 들어 있다. 에이전트에게 넘길 때 이름 표기로 바꾼다. */
   contents: string;
-  /** 첨부 파일 이름. 이미지는 넣지 않는다. */
+  /** 첨부 파일 이름. 댓글과 대댓글은 이미지인 첨부의 이름도 들고, 게시물 본문의 이미지는 들지 않는다. */
   attachments: string[];
+  /** 글에 붙은 이미지. 없으면 이 값이 없다. 맥락 문서와 화면에는 넣지 않고, 이것만 달라진 글은 수정된 글이 아니다. */
+  images?: FlowImage[];
   /** 묶음의 멘션인지 여부. 게시물 본문은 본문 묶음이면 참이다. */
   mention: boolean;
 }
@@ -76,6 +78,8 @@ export interface BundleContext {
   otherComments: ContextComment[];
   /** 첨부가 붙은 댓글을 거르지 않고 모았다는 표시. 첨부가 붙은 댓글을 시스템 댓글로 보고 빼던 때 저장한 맥락에는 없다. */
   includesAttachmentRemarks?: true;
+  /** 글의 이미지를 함께 담았다는 표시. 이미지 정보를 저장하기 전의 맥락에는 없어, 이미지가 있었는지 알 수 없다. */
+  includesImages?: true;
 }
 
 /** 맥락을 모으지 못한 이유. Flow API 실패이거나, 대상 댓글 스레드의 머리 댓글이 목록에 없다. */
@@ -237,6 +241,7 @@ export async function collectBundleContext(api: FlowApi, bundle: ContextTarget, 
           .map((reply) => remarkOf(reply.replyId, reply)),
       })),
     includesAttachmentRemarks: true,
+    includesImages: true,
   };
   return {
     ok: true,
@@ -270,6 +275,7 @@ export function contextPostOf(post: FlowPost): ContextPost {
     registeredDateTime: post.registeredDateTime,
     contents: post.textComponents.map(({ contents }) => contents).join('\n'),
     attachments: [...post.attachments],
+    ...imagesOf(post),
     mention: false,
   };
 }
@@ -320,7 +326,7 @@ function isHumanRemark(remark: FlowComment | FlowReply): boolean {
 }
 
 /** 댓글이나 대댓글을 맥락의 글로 바꾼다. 멘션 표시는 `markContextMentions`가 한다. */
-function remarkOf(id: string, remark: FlowRemarkAuthorship & { contents: string; attachments: string[] }): ContextRemark {
+function remarkOf(id: string, remark: FlowRemarkAuthorship & { contents: string; attachments: string[]; images?: FlowImage[] }): ContextRemark {
   return {
     id,
     authorId: remark.registerId,
@@ -328,8 +334,14 @@ function remarkOf(id: string, remark: FlowRemarkAuthorship & { contents: string;
     registeredDateTime: remark.registeredDateTime,
     contents: remark.contents,
     attachments: [...remark.attachments],
+    ...imagesOf(remark),
     mention: false,
   };
+}
+
+/** 맥락의 글에 둘 이미지. 이미지가 있을 때만 `images`를 둔다. */
+function imagesOf({ images }: { images?: FlowImage[] }): { images?: FlowImage[] } {
+  return images ? { images: images.map((image) => ({ ...image })) } : {};
 }
 
 /** 글을 쓴 시각, 같으면 ID 크기로 비교하는 함수. 시각이 없는 글은 ID로만 비교한다. 맥락의 댓글과 대댓글이 이 순서다. */

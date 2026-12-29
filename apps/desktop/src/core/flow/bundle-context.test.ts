@@ -634,3 +634,59 @@ describe('담당 업무의 지금 담당 여부', () => {
     expect(result).toMatchObject({ ok: true, assigned: null });
   });
 });
+
+describe('맥락 수집: 글에 붙은 이미지', () => {
+  /** 본문, 머리 댓글, 대댓글, 다른 댓글과 그 대댓글에 이미지가 붙은 게시물. `images`가 거짓이면 이미지 정보만 뺀 같은 글이다. */
+  function flowWith(images: boolean): FakeFlowApi {
+    /** 이름과 주소가 있는 이미지. */
+    const image = (name: string) => (images ? { images: [{ name, url: `https://flow.team/fake/${name}` }] } : {});
+    const flow = new FakeFlowApi();
+    flow.addPost({ postId: POST_ID, title: '화면 문의', textComponents: [{ contents: '본문', mentions: [] }], ...image('본문.png') });
+    flow.addComment(POST_ID, {
+      commentId: '900000102',
+      contents: `${MY_MARKUP} 이 화면처럼 바꿔 주세요.`,
+      registeredDateTime: at(2),
+      systemCode: 'S13',
+      attachments: ['머리.png'],
+      ...image('머리.png'),
+    });
+    flow.addReply(POST_ID, '900000102', { replyId: '9000101', contents: '여기요', registeredDateTime: at(3), attachments: ['대댓글.png'], ...image('대댓글.png') });
+    flow.addComment(POST_ID, {
+      commentId: '900000103',
+      contents: '다른 댓글',
+      registeredDateTime: at(4),
+      replies: [{ replyId: '9000102', contents: '다른 대댓글', registeredDateTime: at(5), attachments: ['다른.png'], ...image('다른.png') }],
+    });
+    return flow;
+  }
+
+  /** 머리 댓글의 댓글 스레드 묶음으로 맥락을 모은다. */
+  async function collect(flow: FakeFlowApi): Promise<BundleContext> {
+    const result = await collectBundleContext(flow, bundle('900000102', [mention({ remarkId: '900000102' })]), NOW, [ME]);
+    if (!result.ok) throw new Error('맥락을 모으지 못했습니다.');
+    return result.context;
+  }
+
+  it('게시물 본문, 댓글, 대댓글의 이미지를 글마다 담고 이미지 정보를 담았다는 표시를 남긴다', async () => {
+    const context = await collect(flowWith(true));
+
+    expect(context.includesImages).toBe(true);
+    expect(context.post.images).toEqual([{ name: '본문.png', url: 'https://flow.team/fake/본문.png' }]);
+    expect(context.targetThread!.images).toEqual([{ name: '머리.png', url: 'https://flow.team/fake/머리.png' }]);
+    expect(context.targetThread!.replies[0]!.images).toEqual([{ name: '대댓글.png', url: 'https://flow.team/fake/대댓글.png' }]);
+    expect(context.otherComments[0]!.replies[0]!.images).toEqual([{ name: '다른.png', url: 'https://flow.team/fake/다른.png' }]);
+    expect(context.otherComments[0]).not.toHaveProperty('images');
+  });
+
+  it('초안 실행에 넘기는 맥락 문서는 이미지 목록이 있어도 없을 때와 같다', async () => {
+    /** 이미지가 있는 맥락의 문서. */
+    const withImages = contextDocument(await collect(flowWith(true)));
+    /** 이미지 정보만 뺀 맥락의 문서. */
+    const without = contextDocument(await collect(flowWith(false)));
+
+    expect(withImages).toEqual(without);
+    expect(withImages.text).toContain('첨부 있음(머리.png)');
+    expect(withImages.text).not.toContain('flow.team');
+    expect(withImages.text).not.toContain('본문.png');
+  });
+});

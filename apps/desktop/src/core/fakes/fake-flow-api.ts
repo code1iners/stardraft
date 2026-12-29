@@ -8,6 +8,7 @@ import type {
   FlowCreatedComment,
   FlowCreatedReply,
   FlowEmployee,
+  FlowImage,
   FlowPost,
   FlowProject,
   FlowRemarkAuthorship,
@@ -28,10 +29,10 @@ const REPLIES_WITH_COMMENT = 10;
 
 /** 가짜 Flow API가 들고 있는 게시물. 제목·"Flow에서 열기" 주소·작성자·첨부는 주지 않으면 비어 있다. */
 export type FakeFlowPost = Pick<FlowPost, 'postId' | 'textComponents'> &
-  Partial<Pick<FlowPost, 'title' | 'connectUrl' | 'registerId' | 'registerName' | 'registeredDateTime' | 'attachments' | 'tasks' | 'editedDateTime'>>;
+  Partial<Pick<FlowPost, 'title' | 'connectUrl' | 'registerId' | 'registerName' | 'registeredDateTime' | 'attachments' | 'images' | 'tasks' | 'editedDateTime'>>;
 
-/** 가짜 Flow API가 들고 있는 대댓글. 쓴 사람·시각·시스템 댓글 종류·첨부는 주지 않으면 비어 있다. */
-export type FakeFlowCommentReply = Pick<FlowReply, 'replyId' | 'contents'> & Partial<FlowRemarkAuthorship> & { attachments?: string[] };
+/** 가짜 Flow API가 들고 있는 대댓글. 쓴 사람·시각·시스템 댓글 종류·첨부·이미지는 주지 않으면 비어 있다. */
+export type FakeFlowCommentReply = Pick<FlowReply, 'replyId' | 'contents'> & Partial<FlowRemarkAuthorship> & { attachments?: string[]; images?: FlowImage[] };
 
 /** 가짜 Flow API가 들고 있는 댓글. 대댓글은 모두 들고 있다가 Flow처럼 처음 10개만 댓글과 함께 준다. */
 export interface FakeFlowComment extends Partial<FlowRemarkAuthorship> {
@@ -41,6 +42,8 @@ export interface FakeFlowComment extends Partial<FlowRemarkAuthorship> {
   contents: string;
   /** 첨부 파일 이름. */
   attachments?: string[];
+  /** 이미지인 첨부. */
+  images?: FlowImage[];
   /** 대댓글 전부. `replyId` 오름차순으로 둔다. */
   replies?: FakeFlowCommentReply[];
 }
@@ -269,11 +272,12 @@ export class FakeFlowApi implements FlowApi {
       /** 이 쪽. */
       const page = pageOf(this.comments.get(postId) ?? [], cursor, this.commentPageSize);
       return {
-        comments: page.items.map(({ commentId, contents, replies = [], attachments = [], ...authorship }) => ({
+        comments: page.items.map(({ commentId, contents, replies = [], attachments = [], images, ...authorship }) => ({
           commentId,
           contents,
           ...authorshipOf(authorship),
           attachments: [...attachments],
+          ...(images ? { images: structuredClone(images) } : {}),
           replies: replies.slice(0, REPLIES_WITH_COMMENT).map(replyOf),
           replyHasNext: replies.length > REPLIES_WITH_COMMENT,
         })),
@@ -361,8 +365,8 @@ function authorshipOf({
 }
 
 /** 응답으로 줄 대댓글. */
-function replyOf({ replyId, contents, attachments = [], ...authorship }: FakeFlowCommentReply): FlowReply {
-  return { replyId, contents, ...authorshipOf(authorship), attachments: [...attachments] };
+function replyOf({ replyId, contents, attachments = [], images, ...authorship }: FakeFlowCommentReply): FlowReply {
+  return { replyId, contents, ...authorshipOf(authorship), attachments: [...attachments], ...(images ? { images: structuredClone(images) } : {}) };
 }
 
 /** 없는 글을 조회했다는 표시. */

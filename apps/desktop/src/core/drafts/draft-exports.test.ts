@@ -469,6 +469,69 @@ describe('초안 내보내기: 원문과 대화의 범위와 초안 이후 표�
   });
 });
 
+/** 주소가 있는 이미지. 주소는 파일에 나오면 안 되는 값이다. */
+function image(name: string, key = name) {
+  return { name, url: `https://flow.team/fake-image/${key}` };
+}
+
+describe('초안 내보내기: 글에 붙은 이미지', () => {
+  it('이미지가 있던 글 바로 아래에 [이미지: 이름]을 적고, 이미지는 첨부 이름 줄에서 빼며, 주소는 적지 않는다', async () => {
+    const context = threadContext({
+      includesImages: true,
+      // 본문 이미지는 첨부 이름에 들지 않으므로, 이름이 같은 파일 첨부는 따로 남는다.
+      post: { ...threadContext().post, attachments: ['화면.png'], images: [image('화면.png'), image('', 'unnamed')] },
+      targetThread: {
+        ...remark('700', `${MY_MARKUP} 이 화면처럼 바꿔 주세요.`, { attachments: ['캡처.png', '로그.txt'], images: [image('캡처.png')] }),
+        replies: [remark('701', '여기도요', { attachments: ['image.png', 'image.png'], images: [image('image.png', 'a'), image('image.png', 'b')] })],
+      },
+      otherComments: [{ ...remark('600', '', { attachments: ['참고\n## 요구.jpg'], images: [image('참고\n## 요구.jpg', 'c')] }), replies: [] }],
+    });
+    const markdown = await exportedText(readyBundle({ context }));
+    const conversation = section(markdown, '원문과 대화');
+
+    expect(conversation).toContain('> 배포 일정입니다.\n\n[이미지: 화면.png]\n\n[이미지: 이름 없음]\n\n첨부 있음(화면.png)');
+    expect(conversation).toContain('> @테스트 사용자 이 화면처럼 바꿔 주세요.\n\n[이미지: 캡처.png]\n\n첨부 있음(로그.txt)');
+    expect(conversation.endsWith('> 여기도요\n\n[이미지: image.png]\n\n[이미지: image.png]\n\n### 다른 댓글\n\n**댓글 · 김철수 · 2026-10-20 08:50**\n\n(빈 글)\n\n[이미지: 참고 ## 요구.jpg]')).toBe(true);
+    expect(markdown).not.toContain('fake-image');
+  });
+
+  it('길이 상한으로 빠진 글의 이미지는 적지 않는다', async () => {
+    const context = threadContext({
+      includesImages: true,
+      targetThread: {
+        ...threadContext().targetThread!,
+        replies: [remark('701', '나'.repeat(20_000), { images: [image('빠진.png')] }), remark('702', '다'.repeat(20_000), { images: [image('남은.png')] })],
+      },
+      otherComments: [{ ...remark('600', '빠진 다른 댓글', { images: [image('다른.png')] }), replies: [] }],
+    });
+    const conversation = section(await exportedText(readyBundle({ context })), '원문과 대화');
+
+    expect(conversation).toContain('[대댓글 1개 생략]');
+    expect(conversation.match(/\[이미지: [^\]]*\]/g)).toEqual(['[이미지: 남은.png]']);
+  });
+
+  it('이미지 정보를 저장하기 전의 맥락은 기록되지 않았다고 적고, 정보가 있으면 이미지가 없어도 적지 않는다', async () => {
+    const sentence = '이 자료에는 이미지가 있었는지 기록되지 않았다.';
+    /** 이미지 정보를 저장하기 전의 맥락. */
+    const old = threadContext({ targetThread: { ...threadContext().targetThread!, attachments: ['캡처.png'] } });
+
+    /** 옛 맥락으로 내보낸 파일. */
+    const oldText = await exportedText(readyBundle({ context: old }));
+    expect(oldText).toContain(sentence);
+    expect(oldText).toContain('첨부 있음(캡처.png)');
+    expect(await exportedText(readyBundle({ context: threadContext({ includesImages: true }) }))).not.toContain(sentence);
+  });
+
+  it('로그에 이미지 이름과 주소를 남기지 않는다', async () => {
+    const context = threadContext({ includesImages: true, targetThread: { ...threadContext().targetThread!, images: [image('캡처.png')] } });
+    const { exports, logLines, id } = await setup(readyBundle({ context }));
+
+    await exports.export(id);
+
+    for (const secret of ['캡처.png', 'fake-image']) expect(logLines.join('')).not.toContain(secret);
+  });
+});
+
 describe('초안 내보내기: 대상과 파일 이름', () => {
   it.each<BundleStatus>(['ready', 'post-failed', 'posted', 'completed', 'already-answered', 'source-gone'])(
     '초안이 있는 %s 묶음을 내보내고, 상태와 처리한 시각을 바꾸지 않는다',
@@ -627,6 +690,27 @@ describe('초안 내보내기: 다시 내보내기', () => {
     await bundles.load();
 
     await expect(exports.export(id)).resolves.toMatchObject({ existing: false, fileName: first.fileName.replace('.md', '-2.md') });
+  });
+
+  it.each<[string, ReturnType<typeof image>[]]>([
+    ['이미지가 늘었으면', [image('캡처.png'), image('추가.png')]],
+    ['같은 이름의 다른 이미지로 바뀌었으면', [image('캡처.png', 'replaced')]],
+    ['이미지가 빠졌으면', []],
+  ])('%s 다른 내용이라 -2로 새로 만든다', async (_name, images) => {
+    /** 이미지가 붙은 댓글 하나의 맥락. */
+    const contextWith = (list: ReturnType<typeof image>[], fetchedAt: number) =>
+      threadContext({ fetchedAt, includesImages: true, targetThread: { ...threadContext().targetThread!, images: list } });
+    const { exports, stateStore, bundles, first, id } = await exportedOnce(readyBundle({ context: contextWith([image('캡처.png')], NOW - 120_000) }));
+    /** 변화 감시가 `list`를 본 뒤 내보낸다. */
+    const exportAfter = async (list: ReturnType<typeof image>[]) => {
+      await stateStore.saveBundle({ ...bundles.get(id)!, watchedContext: contextWith(list, NOW) });
+      await bundles.load();
+      return exports.export(id);
+    };
+
+    // 조회 시각만 바뀌고 이미지가 그대로면 기존 파일이다.
+    await expect(exportAfter([image('캡처.png')])).resolves.toMatchObject({ existing: true, fileName: first.fileName });
+    await expect(exportAfter(images)).resolves.toMatchObject({ existing: false, fileName: first.fileName.replace('.md', '-2.md') });
   });
 
   it('내보낸 파일이 사라졌으면 새로 만든다', async () => {

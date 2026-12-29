@@ -16,6 +16,7 @@ import {
 } from '../flow/bundle-context';
 import { commentKey, mentionWritingKey, POST_WRITING_KEY, replyKey } from '../flow/context-changes';
 import { namedMentionText } from '../flow/mention-markup';
+import type { FlowImage } from '../ports/flow-api';
 import type { Draft, DraftRepositoryState } from './draft';
 import { bundleEditorText } from './post-body';
 
@@ -39,7 +40,9 @@ type ExportedItem =
       text: string;
       /** 길이 상한 때문에 뒷부분을 잘랐는지 여부. */
       truncated: boolean;
-      /** 첨부 파일 이름. */
+      /** 글 아래에 적을 이미지. 주소는 파일에 적지 않고, 어느 이미지인지 가리는 지문에만 든다. */
+      images: FlowImage[];
+      /** 이미지로 싣지 않는 첨부 파일 이름. */
       attachments: string[];
       /** 초안을 만든 뒤 생기거나 고쳐진 글인지 여부. */
       changedAfterDraft: boolean;
@@ -75,6 +78,8 @@ export interface DraftExportContent {
   };
   /** 원문과 대화. */
   threads: ExportedThread[];
+  /** 원문과 대화의 이미지 정보가 있는지 여부. 없으면 이미지가 있었는지 알 수 없다. */
+  imagesRecorded: boolean;
   /** 내 답변. */
   answer: {
     /** 답변의 글. */
@@ -115,6 +120,7 @@ export function draftExportContent(bundle: DraftedBundle): DraftExportContent {
     title: oneLine(cleanText(bundle.postTitle || shown?.post.title || '')),
     requirement: { text: cleanText(bundle.fixedRequirement ?? bundle.draft.requirement.text), fixed: bundle.fixedRequirement !== null },
     threads: exportedThreads(bundle, shown),
+    imagesRecorded: shown?.includesImages === true,
     answer: { text: cleanText(postedBody ?? bundleEditorText(bundle) ?? ''), posted: postedBody !== null },
     // 값을 남기기 전에 만든 초안은 저장소를 모두 모름으로 둔다.
     repositories: bundle.draft.repositories.map((repository) => {
@@ -211,6 +217,18 @@ function shownMentions(bundle: Pick<MentionBundle, 'mentions'>): BundledMention[
   return active.length > 0 ? active : bundle.mentions;
 }
 
+/** 첨부 이름에서 이미지로 싣는 것을 뺀다. 이름이 같은 첨부가 여럿이면 이미지 수만큼만 뺀다. */
+function withoutImageNames({ attachments, images = [] }: ContextWriting): string[] {
+  /** 남은 첨부 이름. */
+  const rest = [...attachments];
+  for (const { name } of images) {
+    /** 이 이미지의 첨부 이름 자리. */
+    const index = rest.indexOf(name);
+    if (index !== -1) rest.splice(index, 1);
+  }
+  return rest;
+}
+
 /** 원문과 대화의 글. 범위와 생략은 맥락 문서와 같다. 확인한 내용에 없는 멘션은 알림으로 받은 글을 따로 싣는다. */
 function exportedThreads(bundle: DraftedBundle, shown: BundleContext | null): ExportedThread[] {
   /** 초안을 만든 뒤의 변화. */
@@ -225,7 +243,9 @@ function exportedThreads(bundle: DraftedBundle, shown: BundleContext | null): Ex
       heading: `${kind === null ? '' : `${kind} · `}${[oneLine(cleanText(byline(writing))), ...marks].join(' ')}`,
       text: cleanText(writing.contents),
       truncated: false,
-      attachments: writing.attachments.map((name) => oneLine(cleanText(name))),
+      images: (writing.images ?? []).map(({ name, url }) => ({ name: oneLine(cleanText(name)), url })),
+      // 댓글과 대댓글만 이미지의 이름이 첨부 이름에도 있다.
+      attachments: ('id' in writing ? withoutImageNames(writing) : writing.attachments).map((name) => oneLine(cleanText(name))),
       changedAfterDraft: marks.length > 0,
     };
   };
@@ -315,7 +335,13 @@ const TASKS = [
 /** 글 하나나 생략 표시를 문서의 덩어리로 쓴다. */
 function itemBlocks(item: ExportedItem): string[] {
   if ('omitted' in item) return [item.omitted];
-  return [`**${item.heading}**`, quote(item.text), ...(item.truncated ? [OMISSION_TEXT.postBody] : []), ...attachmentLines(item.attachments, '')];
+  return [
+    `**${item.heading}**`,
+    quote(item.text),
+    ...(item.truncated ? [OMISSION_TEXT.postBody] : []),
+    ...item.images.map(({ name }) => `[이미지: ${name || '이름 없음'}]`),
+    ...attachmentLines(item.attachments, ''),
+  ];
 }
 
 /** 근거 칸. 저장소마다 기준을 적고, 저장소가 둘 이상이면 경로를 어느 저장소에서 찾을지 알린 뒤 근거를 늘어놓는다. */
@@ -348,7 +374,7 @@ function draftMarkdown(bundle: DraftedBundle, content: DraftExportContent, sourc
     '## 원문과 대화',
     `조회한 시각: ${fetchedAt === undefined ? '모름' : localTime(fetchedAt)}`,
     ...(changedAfterDraft ? [`${ADDED_MARK}이나 ${EDITED_MARK}이 붙은 글이 있다. 요구, 내 답변, 근거는 이 표시가 붙은 글을 반영하지 않았다.`] : []),
-    '이 자료에는 이미지가 있었는지 기록되지 않았다.',
+    ...(content.imagesRecorded ? [] : ['이 자료에는 이미지가 있었는지 기록되지 않았다.']),
     ...content.threads.flatMap(({ title, items }) => [`### ${title}`, ...items.flatMap(itemBlocks)]),
     '## 내 답변',
     content.answer.posted ? '이미 Flow에 게시한 답변이다.' : '아직 게시하지 않은 초안이다. 사실로 믿지 말고 코드로 확인한다.',

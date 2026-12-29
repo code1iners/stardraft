@@ -214,6 +214,11 @@ describe('렌더러가 보낸 명령 검사', () => {
     expect(parseAppCommand({ type: 'open-report-folder', path: '/아무데나' })).toEqual({ type: 'open-report-folder' });
   });
 
+  it('초안 폴더 명령은 인자가 없고, 경로를 받지 않는다', () => {
+    expect(parseAppCommand({ type: 'pick-draft-folder', path: '/아무데나' })).toEqual({ type: 'pick-draft-folder' });
+    expect(parseAppCommand({ type: 'open-draft-folder', path: '/아무데나' })).toEqual({ type: 'open-draft-folder' });
+  });
+
   it('내보낸 파일 열기 명령은 진단 ID(양의 정수)만 받고 경로는 받지 않는다', () => {
     expect(parseAppCommand({ type: 'open-diagnosis-export', diagnosisId: 7, path: '/etc/passwd' })).toEqual({ type: 'open-diagnosis-export', diagnosisId: 7 });
     for (const diagnosisId of [0, -1, 2.5, '7', undefined]) expect(parseAppCommand({ type: 'open-diagnosis-export', diagnosisId })).toBeNull();

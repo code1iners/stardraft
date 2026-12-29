@@ -3,13 +3,14 @@ import { globalProblemText } from '../../shared/global-problem-text';
 import {
   SENTRY_TOKEN_MAX_LENGTH,
   type AppSnapshot,
-  type ReportFolderSnapshot,
+  type ExportFolderSnapshot,
   type SentryConnectionSnapshot,
   type SentryProjectSnapshot,
   type SentryProjectsSnapshot,
   type SentryTokenCheckFailure,
 } from '../../shared/ipc';
 import { Loop } from 'loading-dev';
+import { ExportFolderField } from './ExportFolderField';
 import { InlineConfirm } from './InlineConfirm';
 import { HelpTip } from './HelpTip';
 import { SentryProjectModal } from './SentryProjectModal';
@@ -36,7 +37,7 @@ interface SentrySectionProps {
   /** 진단하려고 등록한 프로젝트와 등록할 수 있는 프로젝트 목록. */
   projects: SentryProjectsSnapshot;
   /** 보고서를 내보낼 폴더. 토큰이 없어도 보인다. */
-  reportFolder: ReportFolderSnapshot;
+  reportFolder: ExportFolderSnapshot;
   /** 실행 중인 OS. 읽을 수 없는 이유의 문구가 OS마다 다르다. */
   platform: AppSnapshot['platform'];
 }
@@ -167,36 +168,15 @@ export function SentrySection({ sentry, projects, reportFolder, platform }: Sent
           )}
         </form>
       )}
-      <ReportFolderField reportFolder={reportFolder} />
+      {/* 칸 맨 아래 항목이다. 토큰이 없어도 보인다. */}
+      <ExportFolderField
+        label="보고서를 내보낼 폴더"
+        help="[내보내기]를 누르면 진단 보고서가 이 폴더에 마크다운 파일로 만들어집니다."
+        folder={reportFolder}
+        pickCommand="pick-report-folder"
+        openCommand="open-report-folder"
+      />
     </>
-  );
-}
-
-/** "보고서를 내보낼 폴더" 항목에 넘기는 값. */
-interface ReportFolderFieldProps {
-  /** 보고서를 내보낼 폴더. */
-  reportFolder: ReportFolderSnapshot;
-}
-
-/** 칸 맨 아래의 "보고서를 내보낼 폴더". 경로와 [바꾸기…]·[폴더 열기]를 보인다. 토큰이 없어도 보인다. */
-function ReportFolderField({ reportFolder }: ReportFolderFieldProps) {
-  return (
-    <div className="field">
-      <span className="field-label">보고서를 내보낼 폴더</span>
-      <p className="field-help muted">[내보내기]를 누르면 진단 보고서가 이 폴더에 마크다운 파일로 만들어집니다.</p>
-      <div className="row">
-        <code className="path-text" title={reportFolder.path}>
-          {reportFolder.path}
-        </code>
-        {reportFolder.isDefault && <span className="muted small">기본 폴더</span>}
-        <button type="button" className="btn sm" onClick={() => void window.stardraft.send({ type: 'pick-report-folder' })}>
-          바꾸기…
-        </button>
-        <button type="button" className="btn sm" onClick={() => void window.stardraft.send({ type: 'open-report-folder' })}>
-          폴더 열기
-        </button>
-      </div>
-    </div>
   );
 }
 

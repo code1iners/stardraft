@@ -1,10 +1,19 @@
 import { canExportBundle, type MentionBundle } from '../bundles/mention-bundle';
 import type { MentionBundles } from '../bundles/mention-bundles';
-import type { ExportFolder } from '../export/export-folder';
+import { ExportFolder, type ExportFolderOptions } from '../export/export-folder';
 import { FileExports, type FileExportResult } from '../export/file-exports';
 import type { Logger } from '../logging/logger';
 import type { Clock } from '../ports/clock';
 import { draftExportContent, exportDraft, fingerprintOf, type DraftExportSource } from './draft-export';
+
+/**
+ * 설정 "초안" 칸의 "초안을 내보낼 폴더". 보고서 폴더와 따로 저장하고, 기본 폴더는 사용자 문서 폴더 아래 `Stardraft/Reports/Flow`다.
+ */
+export class DraftExportFolder extends ExportFolder {
+  constructor(options: ExportFolderOptions) {
+    super({ ...options, settingKey: 'draftExportFolder', logScope: 'draft-export-folder' });
+  }
+}
 
 /** 초안 내보내기에 필요한 것. */
 export interface DraftExportsOptions {

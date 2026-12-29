@@ -88,6 +88,8 @@ export interface Settings {
   parallelWorkCount: number;
   /** 진단 보고서를 내보낼 폴더(절대 경로). `null`이면 기본 폴더(사용자 문서 폴더 아래 `Stardraft/Reports/Sentry/`)다. 이 값이 없던 옛 파일은 `null`로 읽는다. */
   diagnosisReportFolder: string | null;
+  /** Flow 초안을 내보낼 폴더(절대 경로). `null`이면 기본 폴더(사용자 문서 폴더 아래 `Stardraft/Reports/Flow/`)다. 이 값이 없던 옛 파일은 `null`로 읽는다. */
+  draftExportFolder: string | null;
   /** 에디터에서 열기에 쓸 에디터. 아직 고르지 않았으면 `null`. */
   editor: EditorChoice | null;
   /** 로그인 시 자동 시작 여부. */
@@ -114,6 +116,7 @@ export const DEFAULT_SETTINGS: Settings = {
   extraInstructions: '',
   parallelWorkCount: 1,
   diagnosisReportFolder: null,
+  draftExportFolder: null,
   editor: null,
   launchAtLogin: false,
   detectionStarted: false,

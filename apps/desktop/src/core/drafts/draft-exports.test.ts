@@ -9,10 +9,14 @@ import { FAKE_ME, FakeFlowApi } from '../fakes/fake-flow-api';
 import { MemoryStateStore } from '../fakes/memory-state-store';
 import { RecordingNotifier } from '../fakes/recording-notifier';
 import { collectBundleContext, contextDocument, type BundleContext, type ContextRemark } from '../flow/bundle-context';
+import type { ExportFolder } from '../export/export-folder';
 import { MentionJudge } from '../flow/mention-judgement';
 import { createLogger } from '../logging/logger';
+import { DiagnosisReportFolder } from '../sentry/diagnosis-exports';
+import { FileSettingsStore } from '../storage/file-settings-store';
+import { SETTINGS_SCHEMA_VERSION } from '../ports/settings-store';
 import type { Draft } from './draft';
-import { DraftExports } from './draft-exports';
+import { DraftExportFolder, DraftExports } from './draft-exports';
 
 /** 지금 시각. PC 시간대로 2026-10-20 12:30이다. */
 const NOW = new Date(2026, 9, 20, 12, 30).getTime();
@@ -127,7 +131,7 @@ function readyBundle(overrides: Partial<UnsavedBundle> = {}): UnsavedBundle {
 }
 
 /** 저장해 둔 묶음 하나로 멘션 묶음과 초안 내보내기를 만든다. 파일은 임시 폴더에 실제로 쓴다. */
-async function setup(seed: UnsavedBundle = readyBundle()) {
+async function setup(seed: UnsavedBundle = readyBundle(), folderSetting?: Pick<ExportFolder, 'path'>) {
   /** 가짜 시계. */
   const clock = new FakeClock(NOW);
   /** 진단 로그에 남은 줄. */
@@ -161,7 +165,7 @@ async function setup(seed: UnsavedBundle = readyBundle()) {
   /** 초안 내보내기. */
   const exports = new DraftExports({
     bundles,
-    folder: { path: () => folder.current },
+    folder: folderSetting ?? { path: () => folder.current },
     sourceOf: () => source,
     clock,
     logger,
@@ -697,5 +701,99 @@ describe('초안 내보내기: 실패와 로그', () => {
     expect(log).toContain('draft-exports.exported');
     expect(log).toContain(`"bundleId":${id}`);
     for (const secret of [folder.current, '웹-개편', '가짜', '재시도', '.md']) expect(log).not.toContain(secret);
+  });
+});
+
+/** 임시 `settings.json` 하나를 쓰는 두 폴더 설정. `restart`는 앱을 다시 켠 것처럼 파일에서 새로 읽는다. */
+async function folderSettings() {
+  /** 진단 로그에 남은 줄. */
+  const logLines: string[] = [];
+  /** 진단 로그. */
+  const logger = createLogger([{ write: (line) => logLines.push(line) }], new FakeClock(NOW));
+  /** 설정 파일. */
+  const settingsPath = join(makeDir(), 'settings.json');
+  /** 문서 폴더 아래의 기본 폴더 둘. */
+  const documents = makeDir();
+  const defaults = { draft: join(documents, 'Reports', 'Flow'), report: join(documents, 'Reports', 'Sentry') };
+  const restart = async () => {
+    const settingsStore = new FileSettingsStore(settingsPath, '0.1.0');
+    const draft = new DraftExportFolder({ settingsStore, defaultFolder: defaults.draft, logger });
+    const report = new DiagnosisReportFolder({ settingsStore, defaultFolder: defaults.report, logger });
+    await draft.load();
+    await report.load();
+    return { draft, report };
+  };
+  return { settingsPath, defaults, logLines, restart, ...(await restart()) };
+}
+
+describe('초안을 내보낼 폴더 설정', () => {
+  it('값이 없는 옛 설정 파일은 기본 폴더로 읽는다', async () => {
+    const { settingsPath, defaults, restart } = await folderSettings();
+    writeFileSync(settingsPath, JSON.stringify({ schemaVersion: SETTINGS_SCHEMA_VERSION, diagnosisReportFolder: null }));
+
+    const { draft } = await restart();
+
+    expect(draft.path()).toBe(defaults.draft);
+    expect(draft.isDefault()).toBe(true);
+  });
+
+  it('폴더를 바꾸면 다음 새 파일부터 그 폴더에 생기고 앱을 다시 켜도 남으며, 보고서 폴더는 그대로다', async () => {
+    const { draft, defaults, restart } = await folderSettings();
+    const { exports, id } = await setup(readyBundle(), draft);
+    const picked = makeDir();
+
+    await draft.set(picked);
+    const result = await exports.export(id);
+
+    expect(readdirSync(picked)).toEqual([result!.fileName]);
+    expect(existsSync(defaults.draft)).toBe(false);
+    const again = await restart();
+    expect(again.draft.path()).toBe(picked);
+    expect(again.report.path()).toBe(defaults.report);
+  });
+
+  it('보고서 폴더를 바꿔도 초안 폴더는 그대로다', async () => {
+    const { report, defaults, restart } = await folderSettings();
+    const picked = makeDir();
+
+    await report.set(picked);
+
+    const again = await restart();
+    expect(again.report.path()).toBe(picked);
+    expect(again.draft.path()).toBe(defaults.draft);
+  });
+
+  it('폴더를 바꾼 뒤에도 이미 내보낸 같은 내용은 예전 폴더의 파일을 보인다', async () => {
+    const { draft } = await folderSettings();
+    const { exports, revealed, id } = await setup(readyBundle(), draft);
+    const first = (await exports.export(id))!;
+    const picked = makeDir();
+
+    await draft.set(picked);
+
+    await expect(exports.export(id)).resolves.toEqual({ ...first, existing: true });
+    expect(revealed).toEqual([first.path, first.path]);
+    expect(readdirSync(picked)).toEqual([]);
+  });
+
+  it('폴더를 열면 없는 폴더를 만들어 열고, 바꾸거나 열지 못해도 로그에 폴더 경로를 남기지 않는다', async () => {
+    const { draft, defaults, logLines } = await folderSettings();
+    const opened: string[] = [];
+
+    await draft.open(async (path) => (opened.push(path), ''));
+    expect(opened).toEqual([defaults.draft]);
+    expect(existsSync(defaults.draft)).toBe(true);
+
+    const blocked = join(makeDir(), 'file');
+    writeFileSync(blocked, '');
+    await draft.set(join(blocked, 'Flow'));
+    await draft.open(async () => '');
+    await draft.set(defaults.draft);
+    await draft.open(async (path) => `${path}를 열 수 없습니다`);
+
+    const log = logLines.join('');
+    expect(log).toContain('draft-export-folder.changed');
+    expect(log.match(/draft-export-folder\.open-failed/g)).toHaveLength(2);
+    for (const secret of [blocked, defaults.draft]) expect(log).not.toContain(secret);
   });
 });

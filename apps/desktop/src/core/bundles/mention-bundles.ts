@@ -41,6 +41,7 @@ import {
   listGroupOf,
   mentionSetKey,
   type BundledMention,
+  type BundleExport,
   type BundleStatus,
   type MentionBundle,
   type MinimalRecord,
@@ -951,6 +952,16 @@ export class MentionBundles {
     });
   }
 
+  /**
+   * 초안을 내보낸 기록을 남긴다. 상태와 처리한 시각은 바꾸지 않는다. `draftCreatedAt`은 내보낸 초안을 만든 시각이다.
+   * 내보내는 사이 다시 만들어 그 초안이 없어졌으면 기록하지 않는다. 이미 만든 파일은 그대로 남는다.
+   */
+  async recordExport(bundleId: number, draftCreatedAt: number, exported: BundleExport): Promise<void> {
+    await this.change(bundleId, 'bundle.export-recorded', (bundle) =>
+      bundle.draft?.createdAt === draftCreatedAt ? { ...bundle, lastExport: exported } : null,
+    );
+  }
+
   /** "원래 초안으로 되돌리기". 준비됨 묶음의 편집본을 버려, 편집기 텍스트가 원래 초안으로 돌아가고 근거 번호가 다시 보인다. */
   async revertDraftEdit(bundleId: number): Promise<void> {
     await this.change(bundleId, 'bundle.draft-reverted', (bundle) =>
@@ -1526,6 +1537,7 @@ function newBundle(mention: Pick<Mention, 'postId' | 'remarkId' | 'projectId'>, 
     posting: null,
     quitDuringCountdown: false,
     manual: false,
+    lastExport: null,
   };
 }
 

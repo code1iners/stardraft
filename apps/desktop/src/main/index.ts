@@ -14,6 +14,7 @@ import { HttpSentryApi } from '../core/sentry/http-sentry-api';
 import { SentryConnection, type SentryConnectionState } from '../core/sentry/sentry-connection';
 import { SentryDetection } from '../core/sentry/sentry-detection';
 import { DiagnosisAttachmentFolders } from '../core/sentry/diagnosis-attachments';
+import { DraftExports } from '../core/drafts/draft-exports';
 import { DiagnosisExports, DiagnosisReportFolder } from '../core/sentry/diagnosis-exports';
 import { SentryDiagnoses } from '../core/sentry/sentry-diagnoses';
 import { ReproductionMcpLoader } from '../core/reproduction/mcp-loading';
@@ -57,7 +58,8 @@ import { APP_ID, appPlatform, applyAppIdentity, dataFolderPath, logsFolderPath }
 import { createAppLogger } from './app-logger';
 import { AppWindows } from './app-windows';
 import { editorSystem } from './editor-system';
-import { globalProblemSnapshot, registerIpc } from './ipc';
+import { globalProblemSnapshot, projectLookup, registerIpc } from './ipc';
+import { flowUrlOf } from './review-snapshot';
 import { OsNotifier } from './os-notifier';
 import { ReviewSections } from './review-sections';
 import { hardenRenderers } from './security';
@@ -598,6 +600,19 @@ function start(): void {
       }
       shownConfirm = restartConfirm;
     });
+    /** Flow 초안을 작업 지시서 파일로 내보낸다. 폴더는 사용자 문서 폴더 아래 `Stardraft/Reports/Flow`다. */
+    const draftExports = new DraftExports({
+      bundles: mentionBundles,
+      folder: { path: () => join(app.getPath('documents'), 'Stardraft', 'Reports', 'Flow') },
+      sourceOf: (bundle) => {
+        /** 참여 목록에서 찾은 Flow 프로젝트를 돌려주는 함수. */
+        const projectOf = projectLookup(repoMappings);
+        return { projectTitle: projectOf(bundle.projectId)?.title || null, url: flowUrlOf(bundle, projectOf) };
+      },
+      clock: systemClock,
+      reveal: (path) => shell.showItemInFolder(path),
+      logger,
+    });
     registerIpc({
       windows: appWindows,
       logger,
@@ -607,6 +622,7 @@ function start(): void {
       reproduction,
       sentryDiagnoses,
       diagnosisExports,
+      draftExports,
       reportFolder,
       globalProblems,
       agentConnections,

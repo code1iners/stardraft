@@ -114,6 +114,7 @@ function seededBundle(commentId: string, alarmId: string, overrides: Partial<Uns
     posting: null,
     quitDuringCountdown: false,
     manual: false,
+    lastExport: null,
     ...overrides,
   };
 }

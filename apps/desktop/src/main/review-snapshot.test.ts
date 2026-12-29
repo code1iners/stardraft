@@ -58,6 +58,7 @@ function bundle(overrides: Partial<MentionBundle> = {}): MentionBundle {
     posting: null,
     quitDuringCountdown: false,
     manual: false,
+    lastExport: null,
     ...overrides,
   };
 }
@@ -134,6 +135,8 @@ describe('묶음 스냅숏', () => {
       quitDuringCountdown: false,
       changes: { newWritingCount: 0, edited: false, goneMentionCount: 0 },
       manual: false,
+      canExport: false,
+      exporting: false,
     });
     expect(snapshot.mentions[0]?.text).toEqual([
       { text: '@테스트 사용자', mention: true },
@@ -1020,6 +1023,7 @@ describe('진단 스냅숏', () => {
       rediagnosisFailure: null,
       completedAt: null,
       canExport: false,
+      exporting: false,
       canRestore: false,
       lastExportedPath: null,
       canOpenInSentry: false,
@@ -1132,6 +1136,27 @@ describe('진단 스냅숏', () => {
       [false, null],
       [false, '/내보냄/a.md'],
     ]);
+  });
+
+  it('내보내는 중인 진단과 묶음을 표시한다', () => {
+    /** 묶음 7과 진단 2를 내보내는 중인 검토 화면. */
+    const review = reviewSnapshot(
+      [bundle({ id: 7 }), bundle({ id: 8 })],
+      [diagnosis(1), diagnosis(2)],
+      { compact: {}, expanded: {} } as never,
+      () => null,
+      () => null,
+      () => 'unmapped',
+      null,
+      () => null,
+      () => null,
+      () => false,
+      () => false,
+      ({ kind, id }) => (kind === 'draft' ? id === 7 : id === 2),
+    );
+
+    expect(review.bundles.map(({ id, exporting }) => [id, exporting])).toEqual([[7, true], [8, false]]);
+    expect(review.diagnoses.map(({ id, exporting }) => [id, exporting])).toEqual([[1, false], [2, true]]);
   });
 
   it('완료한 진단을 되돌릴 수 있는지는 진단 ID로 물은 답을 그대로 넘긴다', () => {

@@ -37,6 +37,7 @@ import {
   type RediagnoseChoice,
 } from './diagnosis-text';
 import { circledNumber, formatTime } from './review-text';
+import { ExportButton } from './ExportButton';
 import { FooterMenu } from './FooterMenu';
 import { LimitedTextarea } from './LimitedTextarea';
 import { useUnsentDirective } from './useUnsentDirective';
@@ -887,11 +888,7 @@ export function DiagnosisFooter({ diagnosis, windowKind = 'expanded', directiveP
     case 'completed':
       return (
         <footer className="review-foot">
-          {diagnosis.canExport && (
-            <button type="button" className="btn" onClick={() => send('export-diagnosis')}>
-              내보내기
-            </button>
-          )}
+          {diagnosis.canExport && <ExportButton exporting={diagnosis.exporting} onClick={() => send('export-diagnosis')} />}
           <span className="small muted">{completedFooterText(diagnosis)}</span>
           <span className="spacer" />
           {diagnosis.canRestore && (
@@ -943,7 +940,7 @@ function ReadyFooter({ diagnosis, directivePane: given, onComplete, onExport }: 
       </footer>
     );
   }
-  return <ReadyFooterView onComplete={onComplete} onExport={onExport} onRediagnose={handleRediagnose} />;
+  return <ReadyFooterView exporting={diagnosis.exporting} onComplete={onComplete} onExport={onExport} onRediagnose={handleRediagnose} />;
 }
 
 /** 지시 입력에 넘기는 값. */
@@ -1058,6 +1055,8 @@ function RediagnoseMenu({ onPick }: RediagnoseMenuProps) {
 
 /** 검토 대기 바닥 줄의 모양에 넘기는 값. */
 export interface ReadyFooterViewProps {
+  /** 보고서를 내보내는 중인지 여부. */
+  exporting: boolean;
   /** [내보내기]를 눌렀다. */
   onExport: () => void;
   /** [다시 진단 ▾]에서 항목을 골랐다. */
@@ -1067,12 +1066,10 @@ export interface ReadyFooterViewProps {
 }
 
 /** 검토 대기 바닥 줄의 모양. 왼쪽 [내보내기], 오른쪽 [다시 진단 ▾]와 주 버튼 [완료]다. */
-export function ReadyFooterView({ onExport, onRediagnose, onComplete }: ReadyFooterViewProps) {
+export function ReadyFooterView({ exporting, onExport, onRediagnose, onComplete }: ReadyFooterViewProps) {
   return (
     <footer className="review-foot">
-      <button type="button" className="btn" onClick={onExport}>
-        내보내기
-      </button>
+      <ExportButton exporting={exporting} onClick={onExport} />
       <span className="spacer" />
       <RediagnoseMenu onPick={onRediagnose} />
       <button type="button" className="btn primary" onClick={onComplete}>

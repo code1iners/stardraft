@@ -336,6 +336,7 @@ function bundle(mentions: BundledMention[], overrides: Partial<UnsavedBundle> = 
     posting: null,
     quitDuringCountdown: false,
     manual: false,
+    lastExport: null,
     ...overrides,
   };
 }
@@ -1695,4 +1696,39 @@ it('형식 30에서 올리면 게시됨과 무시함이 보관 중인 계정까�
   ]);
   expect(db.pragma('foreign_key_check')).toEqual([]);
   db.close();
+});
+
+it('형식 31에서 올리면 옛 묶음은 내보낸 적 없는 묶음으로 열리고, 내보낸 기록은 앱을 다시 켜도 남으며 최소 기록으로 옮기지 않는다', async () => {
+  /** `state.db` 경로. */
+  const path = join(dir, 'state.db');
+  /** 내보낸 기록 칸이 없는 형식 31로 만든 DB. */
+  const old = openDb(path, STATE_MIGRATIONS.slice(0, 31), '0.1.16');
+  old.exec(`
+    INSERT INTO account (user_id, name, division, email, active, last_used_at) VALUES ('old@example.test', '옛 사용자', '옛 팀', 'old@example.test', 1, 1000);
+    INSERT INTO mention_bundle (account_id, post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at)
+      VALUES ('old@example.test', '90000011', '-1', '900001', 'completed', '가짜 게시물', NULL, 0, 1000, 2000);
+  `);
+  old.close();
+
+  /** 마지막 형식으로 올린 저장소. */
+  const upgradedDb = openDb(path, STATE_MIGRATIONS, '0.1.17');
+  const upgraded = new SqliteStateStore(upgradedDb);
+  /** 올린 뒤 읽은 묶음. */
+  const [loaded] = await upgraded.listBundles();
+  expect(loaded).toMatchObject({ status: 'completed', processedAt: 2000, lastExport: null });
+  /** 내보낸 기록. */
+  const lastExport = { path: '/내보냄/a.md', at: 3000, fingerprint: 'abc' };
+  await upgraded.saveBundle({ ...loaded!, lastExport });
+  upgradedDb.close();
+
+  /** 다시 연 저장소. */
+  const reopenedDb = openDb(path, STATE_MIGRATIONS, '0.1.17');
+  try {
+    expect((await new SqliteStateStore(reopenedDb).listBundles())[0]?.lastExport).toEqual(lastExport);
+    /** 최소 기록 표의 칸 이름. */
+    const columns = (reopenedDb.pragma('table_info(minimal_record)') as { name: string }[]).map(({ name }) => name);
+    expect(columns).not.toContain('last_export');
+  } finally {
+    reopenedDb.close();
+  }
 });

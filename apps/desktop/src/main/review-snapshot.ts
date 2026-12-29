@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { bundleChanges, type BundleChanges } from '../core/bundles/bundle-changes';
-import { activeMentions, repoWaitKey, canEditDraft, canRegenerate, isRepoUndetermined, isUnassignedBlocked, isProcessed, listGroupOf, type MentionBundle, type RepoCheck } from '../core/bundles/mention-bundle';
+import { activeMentions, repoWaitKey, canEditDraft, canExportBundle, canRegenerate, isRepoUndetermined, isUnassignedBlocked, isProcessed, listGroupOf, type MentionBundle, type RepoCheck } from '../core/bundles/mention-bundle';
 import type { Draft } from '../core/drafts/draft';
 import { bundleRecipients, draftEditorText, isPostable, postBody } from '../core/drafts/post-body';
 import { bundleSourceWords, developerTerms } from '../core/drafts/style-check';
@@ -60,6 +60,14 @@ export type DiagnosisProgressLookup = (diagnosisId: number) => DiagnosisProgress
 /** 묶음 ID로 게시 카운트다운이 끝날 시각을 찾는다. 카운트다운 중이 아니면 `null`. */
 export type CountdownLookup = (bundleId: number) => number | null;
 
+/** 묶음이나 진단을 내보내는 중인지 본다. */
+export type ExportingLookup = (target: {
+  /** 대상 종류. */
+  kind: 'draft' | 'diagnosis';
+  /** 묶음 ID나 진단 ID. */
+  id: number;
+}) => boolean;
+
 /** 작은 창과 펼친 창이 그릴 묶음과 진단 상태. `bundles`는 대기열 순서 그대로 넘긴다. 진단은 묶음과 따로 감지한 순서로 넘긴다. */
 export function reviewSnapshot(
   bundles: readonly MentionBundle[],
@@ -73,6 +81,7 @@ export function reviewSnapshot(
   diagnosisProgressOf: DiagnosisProgressLookup = () => null,
   reproductionAllowedOf: (projectId: string) => boolean = () => false,
   canRestoreDiagnosis: (diagnosisId: number) => boolean = () => false,
+  exportingOf: ExportingLookup = () => false,
 ): ReviewSnapshot {
   /** 프로젝트와 사유별로 기다리는 저장소 대기 묶음 수. 바닥 줄 글의 "기다리는 n건"이다. */
   const waitCounts = new Map<string, number>();
@@ -83,8 +92,8 @@ export function reviewSnapshot(
     waitCounts.set(key, (waitCounts.get(key) ?? 0) + 1);
   }
   return {
-    bundles: bundles.map((bundle) => bundleSnapshot(bundle, projectOf, generationOf, mappingOf, countdownOf, (item) => waitCounts.get(repoWaitKey(item)) ?? 1)),
-    diagnoses: diagnosisSnapshots(diagnoses, diagnosisProgressOf, reproductionAllowedOf, canRestoreDiagnosis),
+    bundles: bundles.map((bundle) => bundleSnapshot(bundle, projectOf, generationOf, mappingOf, countdownOf, (item) => waitCounts.get(repoWaitKey(item)) ?? 1, exportingOf)),
+    diagnoses: diagnosisSnapshots(diagnoses, diagnosisProgressOf, reproductionAllowedOf, canRestoreDiagnosis, exportingOf),
     sections: { compact: { ...sections.compact }, expanded: { ...sections.expanded } },
     repoPicker: repoPicker && repoPickerSnapshot(repoPicker),
   };
@@ -99,6 +108,7 @@ export function diagnosisSnapshots(
   progressOf: DiagnosisProgressLookup = () => null,
   reproductionAllowedOf: (projectId: string) => boolean = () => false,
   canRestoreOf: (diagnosisId: number) => boolean = () => false,
+  exportingOf: ExportingLookup = () => false,
 ): DiagnosisSnapshot[] {
   /** 프로젝트와 사유별로 기다리는 진단 수. */
   const waitCounts = new Map<string, number>();
@@ -128,6 +138,7 @@ export function diagnosisSnapshots(
       rediagnosisFailure: diagnosis.rediagnosisFailure && failureSnapshot(diagnosis.rediagnosisFailure),
       completedAt: diagnosis.completedAt,
       canExport: canExportDiagnosis(diagnosis),
+      exporting: exportingOf({ kind: 'diagnosis', id: diagnosis.id }),
       canRestore: canRestoreOf(diagnosis.id),
       lastExportedPath: diagnosis.lastExport?.path ?? null,
       canOpenInSentry: openableSentryUrl(issue.permalink) !== null,
@@ -293,6 +304,7 @@ export function bundleSnapshot(
   mappingOf: MappingLookup = () => 'unmapped',
   countdownOf: CountdownLookup = () => null,
   repoWaitCountOf: (bundle: MentionBundle) => number = () => 1,
+  exportingOf: ExportingLookup = () => false,
 ): BundleSnapshot {
   /** 묶음에 남은 멘션. */
   const active = activeMentions(bundle);
@@ -338,6 +350,8 @@ export function bundleSnapshot(
     quitDuringCountdown: bundle.status === 'ready' && bundle.quitDuringCountdown,
     changes: { newWritingCount: changes.newWritings.length, edited: changes.editedWritings.length > 0, goneMentionCount: changes.goneMentions },
     manual: bundle.manual,
+    canExport: canExportBundle(bundle),
+    exporting: exportingOf({ kind: 'draft', id: bundle.id }),
   };
 }
 

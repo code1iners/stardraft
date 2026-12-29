@@ -90,6 +90,22 @@ export function isWatched(status: BundleStatus): boolean {
   return status === 'ready' || status === 'failed' || status === 'post-failed' || status === 'repo-check-needed';
 }
 
+/** 초안을 내보낼 수 있는 상태. 만드는 중이거나 게시하는 중에는 내용이 덜 정해져 넘기지 않는다. */
+const EXPORTABLE_STATUSES: ReadonlySet<BundleStatus> = new Set([
+  'ready',
+  'post-failed',
+  'posted',
+  'completed',
+  'already-answered',
+  'source-gone',
+  'unassigned',
+]);
+
+/** 초안을 작업 지시서 파일로 내보낼 수 있는지 본다. 초안이 있어야 하고, 생성 중과 게시 중(카운트다운 포함)에는 할 수 없다. */
+export function canExportBundle<T extends Pick<MentionBundle, 'status' | 'draft'>>(bundle: T): bundle is T & { draft: Draft } {
+  return bundle.draft !== null && EXPORTABLE_STATUSES.has(bundle.status);
+}
+
 /** 저장소 선택 창으로 고른 구성으로 만들 수 있는 상태인지 본다. 준비됨(다른 저장소로 다시 만들기)과 저장소 확인 필요(저장소를 골라 만들기)다. */
 export function canPickRepos(status: BundleStatus): boolean {
   return status === 'ready' || status === 'repo-check-needed';
@@ -373,6 +389,18 @@ export interface MentionBundle extends BundlePlace {
    * 초안 실행 직전에 "이미 답함"을 판정하지 않으며, 대기열에서는 사용자 행동 자리에 든다.
    */
   manual: boolean;
+  /** 마지막으로 내보낸 기록. 다시 만들거나 완료해도 남고, 최소 기록에는 옮기지 않는다. 내보낸 적이 없으면 `null`. */
+  lastExport: BundleExport | null;
+}
+
+/** 묶음의 초안을 작업 지시서 파일로 내보낸 기록. */
+export interface BundleExport {
+  /** 내보낸 마크다운 파일의 절대 경로. 렌더러와 로그에 넘기지 않는다. */
+  path: string;
+  /** 내보낸 시각(Unix epoch 밀리초). */
+  at: number;
+  /** 파일에 담은 자료의 지문. 지금 자료의 지문과 같으면 새로 만들지 않고 이 파일을 보인다. */
+  fingerprint: string;
 }
 
 /**

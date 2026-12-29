@@ -1868,7 +1868,7 @@ button.cite:hover {
   user-select: text;
 }
 
-/* 상세 바닥 줄. 초안은 왼쪽에 완료, 진단은 왼쪽에 내보내기와 오른쪽 끝에 완료. 끝낸 항목이면 안내와 되돌리기. */
+/* 상세 바닥 줄. 초안과 진단 모두 왼쪽 끝이 내보내기, 오른쪽 끝이 완료다. 끝낸 항목이면 내보내기, 안내, 되돌리기. */
 .review-foot {
   anchor-name: --review-foot;
   font-variant-numeric: tabular-nums;

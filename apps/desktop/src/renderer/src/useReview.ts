@@ -241,12 +241,12 @@ export interface StoppedToastState {
   stop: PostStopSnapshot;
 }
 
-/** 진단 보고서 내보내기 토스트 하나. 내보냈거나 내보내지 못한 결과를 알린다. */
+/** 내보내기 토스트 하나. 초안이나 진단을 내보냈거나 내보내지 못한 결과를 알린다. */
 export interface ExportToastState {
   /** 토스트를 가려내는 번호. */
   key: number;
-  /** 내보낸(또는 내보내지 못한) 진단 ID. [파일 위치 보기]가 이 진단의 파일을 연다. */
-  diagnosisId: number;
+  /** 내보낸(또는 내보내지 못한) 초안이나 진단. [파일 위치 보기]가 이 항목의 파일을 연다. */
+  target: QueueItem;
   /** 내보낸 파일 이름. 내보내지 못했으면 `null`. */
   fileName: string | null;
   /** 새로 만들지 않고 이미 내보낸 파일을 보여 줬는지 여부. */
@@ -272,7 +272,7 @@ export interface ReviewActions {
   failedToasts: FailedToastState[];
   /** 보이는 멈춘 게시 토스트. 띄운 순서다. */
   stoppedToasts: StoppedToastState[];
-  /** 보이는 보고서 내보내기 토스트. 띄운 순서다. */
+  /** 보이는 내보내기 토스트. 띄운 순서다. */
   exportToasts: ExportToastState[];
   /** 멈춘 게시 토스트의 [되돌리기]나 [보기]를 눌렀다. 토스트를 닫고 그 묶음을 되돌리거나 보인다. */
   followStopped: (toast: StoppedToastState) => void;
@@ -315,7 +315,7 @@ export function useReviewActions({
   const [failedToasts, dismissFailed] = useEventToasts(failedToastOf);
   /** 멈춘 게시 토스트. */
   const [stoppedToasts, dismissStopped] = useEventToasts(stoppedToastOf);
-  /** 보고서 내보내기 토스트. */
+  /** 내보내기 토스트. */
   const [exportToasts, dismissExport] = useEventToasts(exportToastOf);
   /** 처리됨 묶음을 되돌리고 그 묶음을 보인다. */
   const restore = (bundleId: number) => {
@@ -411,10 +411,20 @@ function stoppedToastOf(event: AppEvent): Omit<StoppedToastState, 'key'> | null 
   return event.type === 'post-stopped' ? { bundleId: event.bundleId, stop: event.stop } : null;
 }
 
-/** main 알림에서 보고서 내보내기 토스트의 값을 꺼낸다. 내보내기 결과 알림이 아니면 `null`. */
+/** main 알림에서 내보내기 토스트의 값을 꺼낸다. 내보내기 결과 알림이 아니면 `null`. */
 export function exportToastOf(event: AppEvent): Omit<ExportToastState, 'key'> | null {
-  if (event.type === 'diagnosis-exported') return { diagnosisId: event.diagnosisId, fileName: event.fileName, existing: event.existing };
-  return event.type === 'diagnosis-export-failed' ? { diagnosisId: event.diagnosisId, fileName: null, existing: false } : null;
+  switch (event.type) {
+    case 'bundle-exported':
+      return { target: { kind: 'draft', id: event.bundleId }, fileName: event.fileName, existing: event.existing };
+    case 'bundle-export-failed':
+      return { target: { kind: 'draft', id: event.bundleId }, fileName: null, existing: false };
+    case 'diagnosis-exported':
+      return { target: { kind: 'diagnosis', id: event.diagnosisId }, fileName: event.fileName, existing: event.existing };
+    case 'diagnosis-export-failed':
+      return { target: { kind: 'diagnosis', id: event.diagnosisId }, fileName: null, existing: false };
+    default:
+      return null;
+  }
 }
 
 /**

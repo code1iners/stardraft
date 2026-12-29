@@ -1,14 +1,7 @@
-import { copyFile, lstat, mkdir, open, rm } from 'node:fs/promises';
+import { copyFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { localDate, namePart, writeExportFile, type ExportedFile } from '../export/export-file';
 import type { DiagnosisReport, DiagnosisReproduction, ReproductionImpossibleReason, SentryDiagnosis } from './sentry-diagnosis';
-
-/** 내보낸 보고서 하나. */
-export interface ExportedDiagnosisReport {
-  /** 내보낸 마크다운 파일의 절대 경로. */
-  path: string;
-  /** 파일 이름(확장자 포함). 토스트에 보인다. */
-  fileName: string;
-}
 
 /** 내보내기에 필요한 것. */
 export interface ExportDiagnosisOptions {
@@ -22,106 +15,27 @@ export interface ExportDiagnosisOptions {
   attachmentsDir: string;
 }
 
-/** 파일 이름 한 조각의 최대 길이. 프로젝트 이름과 짧은 ID에 각각 적용한다. */
-const NAME_PART_MAX = 60;
-
-/** 이름 번호를 이만큼까지 붙여 보고 그래도 겹치면 실패한다. 무한히 도는 것을 막는 상한이다. */
-const MAX_NAME_ATTEMPTS = 1000;
-
 /**
  * 진단 보고서를 마크다운 파일로 내보낸다. 파일 이름은 `YYYY-MM-DD-<Sentry 프로젝트 이름>-<짧은 ID>.md`이고 날짜는 오류 이슈를 감지한 날(PC의 시간대)이다.
- * 같은 이름이 있으면 덮어쓰지 않고 `-2`, `-3`을 붙인다. 보고서와 같은 이름의 폴더가 이미 있어도 그 이름은 건너뛰어 첨부가 섞이지 않게 한다.
- * 첨부가 있으면 보고서와 같은 이름의 폴더에 복사하고 상대 링크로 건다. 중간에 실패하면 이번에 만든 파일을 지우고 오류를 던진다.
+ * 첨부가 있으면 보고서 옆 폴더에 복사하고 상대 링크로 건다. 이름 겹침과 실패 처리는 `writeExportFile`의 규칙을 따른다.
  */
-export async function exportDiagnosisReport({ diagnosis, folder, attachmentNames, attachmentsDir }: ExportDiagnosisOptions): Promise<ExportedDiagnosisReport> {
+export async function exportDiagnosisReport({ diagnosis, folder, attachmentNames, attachmentsDir }: ExportDiagnosisOptions): Promise<ExportedFile> {
   /** 내보낼 보고서. */
   const { report } = diagnosis;
   if (!report) throw new Error('내보낼 보고서가 없습니다.');
-  await mkdir(folder, { recursive: true });
-  /** 이름이 겹치지 않게 잡은 파일. 다른 내보내기와 겹쳐도 같은 이름을 쓰지 않게 배타적으로 만든다. */
-  const reserved = await reserveFile(folder, baseName(diagnosis));
-  /** 첨부를 복사할 폴더. 첨부가 없으면 만들지 않는다. */
-  const attachmentFolder = join(folder, reserved.name);
-  try {
-    if (attachmentNames.length > 0) {
-      await mkdir(attachmentFolder);
-      for (const name of attachmentNames) await copyFile(join(attachmentsDir, name), join(attachmentFolder, name));
-    }
-    await reserved.handle.writeFile(reportMarkdown(diagnosis, report, reserved.name, attachmentNames), 'utf8');
-  } catch (error) {
-    await reserved.handle.close().catch(() => {});
-    await rm(reserved.path, { force: true });
-    await rm(attachmentFolder, { recursive: true, force: true });
-    throw error;
-  }
-  await reserved.handle.close();
-  return { path: reserved.path, fileName: `${reserved.name}.md` };
-}
-
-/** 이름을 잡아 둔 빈 파일. */
-interface ReservedFile {
-  /** 확장자를 뺀 이름. 첨부 폴더 이름도 이것이다. */
-  name: string;
-  /** 파일의 절대 경로. */
-  path: string;
-  /** 쓰기용으로 열어 둔 파일. 부른 쪽이 닫는다. */
-  handle: Awaited<ReturnType<typeof open>>;
-}
-
-/** `base`, `base-2`, `base-3`… 순서로 아직 없는 이름을 찾아 빈 파일로 만들어 잡는다. 같은 이름의 폴더가 있는 이름은 건너뛴다. */
-async function reserveFile(folder: string, base: string): Promise<ReservedFile> {
-  for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
-    /** 이번에 시도할 이름. */
-    const name = attempt === 1 ? base : `${base}-${attempt}`;
-    if (await exists(join(folder, name))) continue;
-    /** 이번에 시도할 파일 경로. */
-    const path = join(folder, `${name}.md`);
-    try {
-      // `wx`는 파일이 이미 있으면 실패하므로 확인과 만들기 사이에 같은 이름이 생겨도 덮어쓰지 않는다.
-      return { name, path, handle: await open(path, 'wx') };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    }
-  }
-  throw new Error('보고서 파일 이름을 정하지 못했습니다.');
-}
-
-/** 경로에 무언가(파일, 폴더, 깨진 링크)가 있는지 본다. */
-async function exists(path: string): Promise<boolean> {
-  try {
-    await lstat(path);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-    throw error;
-  }
+  return writeExportFile({
+    folder,
+    baseName: baseName(diagnosis),
+    attachments: attachmentNames.map((name) => ({ name, writeTo: (path) => copyFile(join(attachmentsDir, name), path) })),
+    markdown: (name) => reportMarkdown(diagnosis, report, name, attachmentNames),
+  });
 }
 
 /** 번호를 붙이기 전의 파일 이름(확장자 없음): `YYYY-MM-DD-<프로젝트 이름>-<짧은 ID>`. */
 export function baseName(diagnosis: Pick<SentryDiagnosis, 'detectedAt' | 'issueId' | 'issue'>): string {
   /** 짧은 ID. 없으면 오류 이슈 ID로 대신한다. */
   const shortId = namePart(diagnosis.issue.shortId) || namePart(`issue-${diagnosis.issueId}`);
-  return `${dateOf(diagnosis.detectedAt)}-${namePart(diagnosis.issue.projectName) || 'sentry'}-${shortId}`;
-}
-
-/** 시각의 날짜(`YYYY-MM-DD`). PC의 시간대로 센다. */
-function dateOf(at: number): string {
-  /** 시각. */
-  const date = new Date(at);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-/** 파일 이름에 쓸 수 없는 글자를 `-`로 바꾸고 공백은 `-`로 잇는다. 앞뒤의 `.`과 `-`는 떼고 길이를 줄인다. 남는 것이 없으면 빈 문자열이다. */
-function namePart(text: string): string {
-  return (
-    text
-      // eslint-disable-next-line no-control-regex -- 제어 문자도 파일 이름에 넣지 않는다.
-      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
-      .replace(/\s+/g, '-')
-      .replace(/-{2,}/g, '-')
-      .slice(0, NAME_PART_MAX)
-      .replace(/^[.-]+|[.-]+$/g, '')
-  );
+  return `${localDate(diagnosis.detectedAt)}-${namePart(diagnosis.issue.projectName) || 'sentry'}-${shortId}`;
 }
 
 /** 확신도의 이름. */
@@ -204,7 +118,7 @@ function facts(entries: readonly (readonly [string, string | null])[]): string {
 function priorDiagnosisFacts(prior: DiagnosisReport['priorDiagnosis']): (readonly [string, string | null])[] {
   if (prior === null) return [];
   if (prior.kind === 'in-review') return [['앞선 진단', '검토 대기 중인 앞선 보고서가 있음']];
-  return [['앞선 진단', `앞서 진단함(${dateOf(prior.completedAt)})`], ['앞서 내보낸 파일', prior.exportPath]];
+  return [['앞선 진단', `앞서 진단함(${localDate(prior.completedAt)})`], ['앞서 내보낸 파일', prior.exportPath]];
 }
 
 /** 커밋 해시를 줄여 보일 글자 수. 전체 해시는 실행 정보에 있다. */
@@ -216,7 +130,7 @@ const SHORT_HASH_LENGTH = 7;
  */
 function recurrenceLines(prior: DiagnosisReport['priorDiagnosis']): string[] {
   if (prior?.kind !== 'completed') return [];
-  return [`> 이 오류는 앞서 진단하고 완료한 뒤(${dateOf(prior.completedAt)}) 재발했다.${prior.exportPath === null ? '' : ` 앞선 보고서: \`${prior.exportPath}\``}`];
+  return [`> 이 오류는 앞서 진단하고 완료한 뒤(${localDate(prior.completedAt)}) 재발했다.${prior.exportPath === null ? '' : ` 앞선 보고서: \`${prior.exportPath}\``}`];
 }
 
 /** 머리말. 이 문서가 무엇이고 어느 커밋을 읽었는지, 원인이 아직 확인할 가설이라는 것을 받은 에이전트가 먼저 알게 한다. */

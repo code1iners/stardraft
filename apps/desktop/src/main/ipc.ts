@@ -12,6 +12,7 @@ import type { AgentConnections } from '../core/agent/agent-connections';
 import type { AgentPreferences, AgentPreferencesState } from '../core/agent/agent-preferences';
 import type { FlowAccount, FlowAccountState, FlowKeyCheckOutcome } from '../core/account/flow-account';
 import type { SentryConnection, SentryConnectionState, SentryTokenCheckOutcome } from '../core/sentry/sentry-connection';
+import type { ExportFolder } from '../core/export/export-folder';
 import type { DiagnosisExports, DiagnosisReportFolder } from '../core/sentry/diagnosis-exports';
 import type { SentryDiagnoses } from '../core/sentry/sentry-diagnoses';
 import { openableSentryUrl } from '../core/sentry/sentry-diagnosis';
@@ -537,7 +538,7 @@ async function runCommand(services: IpcServices, command: AppCommand): Promise<v
       return;
     }
     case 'open-report-folder':
-      await openReportFolder(services);
+      await openExportFolder(services.reportFolder, services.logger);
       return;
     case 'open-diagnosis-export':
       await services.diagnosisExports.openLastExport(command.diagnosisId);
@@ -758,12 +759,12 @@ async function exportDiagnosis({ diagnosisExports, windows, logger }: IpcService
   }
 }
 
-/** 보고서를 내보낼 폴더를 OS 파일 관리자로 연다. 아직 없으면 만들어서 연다. 열지 못하면 로그만 남긴다. 경로는 로그에 남기지 않는다. */
-async function openReportFolder({ reportFolder, logger }: IpcServices): Promise<void> {
+/** 내보낼 폴더를 OS 파일 관리자로 연다. 아직 없으면 만들어서 연다. 열지 못하면 로그만 남긴다. 경로는 로그에 남기지 않는다. */
+async function openExportFolder(folder: Pick<ExportFolder, 'path'>, logger: Logger): Promise<void> {
   try {
-    await mkdir(reportFolder.path(), { recursive: true });
+    await mkdir(folder.path(), { recursive: true });
     /** 실패했을 때 OS가 돌려준 오류 문구. 성공하면 빈 문자열이다. */
-    const failure = await shell.openPath(reportFolder.path());
+    const failure = await shell.openPath(folder.path());
     if (failure) logger.warn('report-folder.open-failed', { errorMessage: failure });
   } catch (error) {
     logger.warn('report-folder.open-failed', errorFields(error));

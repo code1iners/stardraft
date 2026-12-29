@@ -153,6 +153,16 @@ describe('보고서 내보내기 흐름', () => {
     expect(readdirSync(reportDir)).toEqual([first!.fileName]);
   });
 
+  it('같은 진단을 겹쳐 내보내도 하나씩 해서 파일은 하나다', async () => {
+    const { exports, ready, reportDir } = await setup();
+    const id = await ready();
+
+    const [first, second] = await Promise.all([exports.export(id), exports.export(id)]);
+
+    expect(second).toEqual({ ...first, existing: true });
+    expect(readdirSync(reportDir)).toEqual([first!.fileName]);
+  });
+
   it('기존 파일을 보여 줄 때 사용자가 고친 내용과 내보낸 기록은 그대로다', async () => {
     const { exports, clock, diagnoses, ready } = await setup();
     const id = await ready();

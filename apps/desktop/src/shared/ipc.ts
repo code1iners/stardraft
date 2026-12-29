@@ -580,7 +580,7 @@ export interface ManualCheckSnapshot {
   sheet: ManualCheckSheetSnapshot | null;
 }
 
-/** 멘션 묶음의 상태. 생성 중, 준비됨, 저장소 확인 필요, 게시 중, 실패, 게시 실패, 게시됨, 무시함, 이미 답함, 원문 사라짐, 담당 해제다. */
+/** 멘션 묶음의 상태. 생성 중, 준비됨, 저장소 확인 필요, 게시 중, 실패, 게시 실패, 게시됨, 완료함, 이미 답함, 원문 사라짐, 담당 해제다. */
 export type BundleStatusSnapshot =
   | 'generating'
   | 'ready'
@@ -589,7 +589,7 @@ export type BundleStatusSnapshot =
   | 'failed'
   | 'post-failed'
   | 'posted'
-  | 'ignored'
+  | 'completed'
   | 'already-answered'
   | 'source-gone'
   | 'unassigned';
@@ -620,8 +620,8 @@ export type PostingSnapshot =
   /** 게시 요청을 보냈고 결과를 기다린다. 취소할 수 없다. */
   | { phase: 'sending' };
 
-/** 묶음이 상태로 든 그룹. 검토 대기·생성 중·실패·처리됨이다. 바닥 줄과 처리됨 구분에 쓰고, 펼친 창 목록은 종류별로 묶는다. */
-export const BUNDLE_GROUPS = ['awaiting-review', 'generating', 'failed', 'processed'] as const;
+/** 묶음이 상태로 든 그룹. 검토 대기·생성 중·실패·게시됨·처리됨이다. 대기열 순서와 바닥 줄, 처리됨 구분에 쓰고, 펼친 창 목록은 종류별로 묶는다. */
+export const BUNDLE_GROUPS = ['awaiting-review', 'generating', 'failed', 'posted', 'processed'] as const;
 
 /** 묶음의 상태 그룹 하나. */
 export type BundleGroup = (typeof BUNDLE_GROUPS)[number];
@@ -748,7 +748,7 @@ export interface DraftSnapshot {
   canRegenerate: boolean;
   /**
    * 저장소가 정해지지 않은 초안인지 여부. 사용자가 고른 저장소도 Flow 프로젝트의 저장소 매핑도 없다.
-   * 참이면 "다시 만들기"와 "지시를 덧붙여 다시 만들기"가 꺼지고 "다른 저장소로 다시 만들기"만 된다. 게시와 무시는 된다.
+   * 참이면 "다시 만들기"와 "지시를 덧붙여 다시 만들기"가 꺼지고 "다른 저장소로 다시 만들기"만 된다. 게시와 완료는 된다.
    */
   repoUndetermined: boolean;
   /** 받는 사람. 처음 멘션한 순서다. 사용자 ID는 main이 가지고 있다. */
@@ -886,7 +886,7 @@ export interface BundleSnapshot {
   id: number;
   /** 상태. */
   status: BundleStatusSnapshot;
-  /** 펼친 창 목록의 묶음. 처리됨이면 작은 창 대기열에 없다. */
+  /** 상태 그룹. 게시됨이면 작은 창 대기열의 맨 뒤에 서고, 처리됨이면 대기열에 없다. */
   group: BundleGroup;
   /** 본문 묶음(`post`)인지 댓글 스레드 묶음(`thread`)인지. */
   place: 'post' | 'thread';
@@ -904,7 +904,7 @@ export interface BundleSnapshot {
   directives: string[];
   /** 목록 행에 보일 시각. 가장 최근 멘션의 시각(Unix epoch 밀리초)이다. */
   lastMentionAt: number;
-  /** 처리한 시각(Unix epoch 밀리초). 처리됨이 아니면 `null`. */
+  /** 처리한 시각(Unix epoch 밀리초). 처리됨이 아니면 `null`이고, 게시됨도 `null`이다. */
   processedAt: number | null;
   /** 처리됨에서 되돌릴 수 있는지 여부. */
   canRestore: boolean;
@@ -1158,7 +1158,7 @@ export interface DiagnosisSnapshot {
 
 /** 작은 창과 펼친 창이 그릴 멘션 묶음과 진단 상태. */
 export interface ReviewSnapshot {
-  /** 묶음. 처리되지 않은 묶음이 작은 창 대기열 순서(가장 오래된 미처리 멘션 순)로 먼저 오고, 처리됨 묶음이 최근에 처리한 것부터 뒤에 온다. */
+  /** 묶음. 아직 볼 것이 남은 묶음이 가장 오래된 미처리 멘션 순으로 먼저 오고, 그 뒤에 게시됨 묶음이 게시한 순서로, 처리됨 묶음이 최근에 처리한 것부터 온다. */
   bundles: BundleSnapshot[];
   /** Sentry 진단. 묶음 배열과 따로 둔다. 감지한 순서다. */
   diagnoses: DiagnosisSnapshot[];
@@ -1482,8 +1482,8 @@ export type AppCommand =
   | { type: 'set-launch-at-login'; enabled: boolean }
   /** 병렬 작업 수를 바꾼다. 1~5의 정수만 받는다. 돌던 실행은 그대로 두고 다음 실행을 꺼낼 때부터 쓴다. */
   | { type: 'set-parallel-work-count'; count: number }
-  /** 묶음을 무시한다. 처리됨이면 main이 무시한다. */
-  | { type: 'ignore-bundle'; bundleId: number }
+  /** 묶음을 완료한다. 처리됨이거나 생성 중·게시 중이면 main이 무시한다. */
+  | { type: 'complete-bundle'; bundleId: number }
   /** 처리됨 묶음을 되돌린다. 되돌릴 수 없는 묶음이면 main이 무시한다. */
   | { type: 'restore-bundle'; bundleId: number }
   /** 생성 중 묶음의 초안 실행을 취소한다. 생성 중이 아니면 main이 무시한다. */
@@ -1832,7 +1832,7 @@ export function parseAppCommand(value: unknown): AppCommand | null {
       return isBundleIdInput(candidate.bundleId) && isRegenerationTextInput(candidate.requirement)
         ? { type: 'fix-requirement', bundleId: candidate.bundleId, requirement: candidate.requirement }
         : null;
-    case 'ignore-bundle':
+    case 'complete-bundle':
     case 'restore-bundle':
     case 'regenerate-bundle':
     case 'revert-draft-edit':

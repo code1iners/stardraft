@@ -189,7 +189,7 @@ describe('멘션 묶음: 합치기', () => {
     await poll(alarm('101', { remarkId: '700' }));
     /** 처음 묶음. */
     const first = bundles.state()[0]!;
-    await bundles.ignore(first.id);
+    await bundles.complete(first.id);
 
     flow.addReply(POST_ID, '700', { replyId: '801', contents: `${MY_MARKUP} 다시 질문`, registerId: SENDER });
     await poll(alarm('102', { remarkId: '700', replyId: '801', registeredDateTime: '20261020085500' }));
@@ -262,7 +262,7 @@ describe('멘션 묶음: 맥락', () => {
     await poll(alarm('101', { remarkId: '700' }));
     /** 묶음. */
     const bundle = bundles.state()[0]!;
-    await bundles.ignore(bundle.id);
+    await bundles.complete(bundle.id);
     clock.advance(5_000);
 
     await bundles.restore(bundle.id);
@@ -371,15 +371,15 @@ describe('멘션 묶음: 감지할 때의 이미 답함', () => {
   });
 });
 
-describe('멘션 묶음: 무시와 되돌리기', () => {
-  it('무시하면 처리됨의 "무시함"이 되어 트레이 숫자에서 빠지고, 되돌리면 저장소 확인 필요로 돌아온다', async () => {
+describe('멘션 묶음: 완료와 되돌리기', () => {
+  it('완료하면 처리됨의 "완료함"이 되어 트레이 숫자에서 빠지고, 되돌리면 저장소 확인 필요로 돌아온다', async () => {
     const { clock, bundles, poll } = await setup();
     await poll(alarm('101', { remarkId: '700' }));
     /** 묶음 ID. */
     const id = bundles.state()[0]!.id;
 
-    await bundles.ignore(id);
-    expect([bundles.state()[0]?.status, bundles.state()[0]?.processedAt, bundles.reviewCount()]).toEqual(['ignored', NOW, 0]);
+    await bundles.complete(id);
+    expect([bundles.state()[0]?.status, bundles.state()[0]?.processedAt, bundles.reviewCount()]).toEqual(['completed', NOW, 0]);
 
     clock.advance(1_000);
     await bundles.restore(id);
@@ -439,7 +439,7 @@ describe('멘션 묶음: 무시와 되돌리기', () => {
     expect(bundles.state().map(summary)).toEqual([{ place: [POST_ID, '700'], status: 'repo-check-needed', mentions: ['101'], answered: [] }]);
   });
 
-  it('무시함에서 되돌리면 내 답을 빼지 않아, 내가 이미 답한 앞선 멘션은 묶음에서 빠진 채로 둔다', async () => {
+  it('완료함에서 되돌리면 내 답을 빼지 않아, 내가 이미 답한 앞선 멘션은 묶음에서 빠진 채로 둔다', async () => {
     const { flow, bundles, poll } = await setup();
     flow.addReply(POST_ID, '700', { replyId: '890', contents: '첫 질문에 답함', registerId: ME, registeredDateTime: '20261020085100' });
     flow.addReply(POST_ID, '700', { replyId: '801', contents: `${MY_MARKUP} 이어서 질문`, registerId: SENDER });
@@ -450,34 +450,34 @@ describe('멘션 묶음: 무시와 되돌리기', () => {
     /** 묶음 ID. */
     const id = bundles.state()[0]!.id;
 
-    await bundles.ignore(id);
+    await bundles.complete(id);
     await bundles.restore(id);
 
     expect(bundles.state().map(summary)).toEqual([{ place: [POST_ID, '700'], status: 'repo-check-needed', mentions: ['102'], answered: ['101'] }]);
     expect(bundles.state()[0]?.answers.map((answer) => answer.excluded)).toEqual([false]);
   });
 
-  it('처리됨이 아닌 묶음은 되돌리지 않고, 처리됨 묶음은 다시 무시하지 않으며, 없는 묶음은 아무것도 하지 않는다', async () => {
+  it('처리됨이 아닌 묶음은 되돌리지 않고, 처리됨 묶음은 다시 완료하지 않으며, 없는 묶음은 아무것도 하지 않는다', async () => {
     const { bundles, poll } = await setup();
     await poll(alarm('101', { remarkId: '700' }));
     /** 묶음 ID. */
     const id = bundles.state()[0]!.id;
 
     await bundles.restore(id);
-    await bundles.ignore(999);
+    await bundles.complete(999);
     expect(bundles.state()[0]?.status).toBe('repo-check-needed');
 
-    await bundles.ignore(id);
-    /** 처음 무시한 시각. */
+    await bundles.complete(id);
+    /** 처음 완료한 시각. */
     const processedAt = bundles.state()[0]?.processedAt;
-    await bundles.ignore(id);
+    await bundles.complete(id);
     expect(bundles.state()[0]?.processedAt).toBe(processedAt);
   });
 
-  it('무시와 되돌리기는 상태 저장소에 남아, 다시 읽어도 같다', async () => {
+  it('완료와 되돌리기는 상태 저장소에 남아, 다시 읽어도 같다', async () => {
     const { stateStore, notifier, clock, bundles, poll } = await setup();
     await poll(alarm('101', { remarkId: '700' }));
-    await bundles.ignore(bundles.state()[0]!.id);
+    await bundles.complete(bundles.state()[0]!.id);
 
     /** 같은 저장소를 다시 읽은 멘션 묶음. */
     const reloaded = new MentionBundles({
@@ -508,15 +508,15 @@ describe('멘션 묶음: 대기열과 트레이 숫자', () => {
     await poll(alarm('103', { remarkId: '702', registeredDateTime: '20261020085000' }), alarm('104', { remarkId: '700', registeredDateTime: '20261020083000' }));
     /** 자리(댓글)로 찾은 묶음 ID. */
     const idOf = (remarkId: string) => bundles.state().find((bundle) => bundle.remarkId === remarkId)!.id;
-    await bundles.ignore(idOf('703'));
+    await bundles.complete(idOf('703'));
     clock.advance(1_000);
-    await bundles.ignore(idOf('702'));
+    await bundles.complete(idOf('702'));
 
     expect(bundles.state().map((bundle) => [bundle.remarkId, bundle.status])).toEqual([
       ['700', 'repo-check-needed'],
       ['701', 'repo-check-needed'],
-      ['702', 'ignored'],
-      ['703', 'ignored'],
+      ['702', 'completed'],
+      ['703', 'completed'],
     ]);
     // 저장소 대기 묶음 둘이 같은 프로젝트라 1로 센다.
     expect(bundles.reviewCount()).toBe(1);
@@ -628,7 +628,7 @@ describe('멘션 묶음: 초안 편집과 받는 사람', () => {
 
   it('준비됨이 아닌 묶음은 편집하거나 받는 사람을 빼지 않는다', async () => {
     const { bundles, bundleId } = await readyBundle();
-    await bundles.ignore(bundleId);
+    await bundles.complete(bundleId);
 
     await bundles.editDraft(bundleId, '고친 초안');
     await bundles.removeRecipient(bundleId, 0, '보낸 사람');

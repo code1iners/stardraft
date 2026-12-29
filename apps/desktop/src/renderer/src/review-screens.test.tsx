@@ -19,7 +19,8 @@ import { PopoverContent, queueKeyTarget } from './PopoverView';
 import { PopoverMenu, menuKeyAction } from './PopoverMenu';
 import { ReviewContent } from './ReviewView';
 import { completedToastText } from './diagnosis-text';
-import { exportToastOf, itemAfterDiagnosis, nextBundleAfter, resolveSelection, useReviewActions, type ReviewActions } from './useReview';
+import { completedBundleText } from './review-text';
+import { exportToastOf, itemAfter, queueItems, resolveSelection, useReviewActions, type ReviewActions } from './useReview';
 import { UNSUPPORTED_REPRODUCTION } from './reproduction-fixtures';
 
 /** 창마다 처음 영역 펼침 상태. */
@@ -165,7 +166,8 @@ describe('작은 창: 멘션 묶음', () => {
     expect(text.indexOf('@테스트 사용자 첫 질문입니다')).toBeLessThan(text.indexOf('둘째 질문입니다'));
     expect(text).toContain('가짜 게시물 1');
     expect(text).toContain('Flow에서 열기');
-    expect(text).toContain('무시');
+    expect(text).toContain('완료');
+    expect(text).not.toContain('무시');
     expect(text).not.toContain('가짜 게시물 2');
     expect(text).not.toContain('검토할 항목이 없습니다');
   });
@@ -528,6 +530,14 @@ const FAILED = bundle(6, {
   failure: { reason: 'timed-out', detail: null, lastStep: '검색 중: retry', runKind: 'draft' },
   run: { kind: 'draft', agent: 'claude-code', durationMs: 600_000, contextOmitted: false },
 });
+/** 게시됨 묶음. 초안은 그대로 있지만 고치거나 다시 만들거나 게시할 수 없다. */
+const POSTED: BundleSnapshot = {
+  ...READY,
+  id: 12,
+  status: 'posted',
+  group: 'posted',
+  draft: { ...READY.draft!, canEdit: false, canRegenerate: false, canPost: false },
+};
 
 describe('작은 창: 초안 실행', () => {
   it('준비됨 묶음은 원문 → 에이전트가 이해한 요구 → 문장마다 근거 번호가 붙은 초안 순으로 보이고, 근거 없는 문장에는 "근거 없음"을, 머리에 실행 줄을 보인다', () => {
@@ -577,7 +587,7 @@ describe('작은 창: 초안 실행', () => {
     expect(text).not.toContain('run.sh');
   });
 
-  it('생성 중 묶음은 진행 단계 한 줄과 읽은 파일 수, [취소]를 보이고 [무시]는 두지 않는다. 기다리는 묶음은 차례를 기다린다고 보인다', () => {
+  it('생성 중 묶음은 진행 단계 한 줄과 읽은 파일 수, [취소]를 보이고 [완료]는 두지 않는다. 기다리는 묶음은 차례를 기다린다고 보인다', () => {
     const text = textOf(<PopoverContent snapshot={snapshot([GENERATING])} />);
     const waiting = textOf(<PopoverContent snapshot={snapshot([bundle(7, { status: 'generating', group: 'generating', generation: { status: 'waiting' } })])} />);
 
@@ -585,12 +595,12 @@ describe('작은 창: 초안 실행', () => {
     expect(text).toContain('파일 읽는 중: RetryConfig.kt');
     expect(text).toContain('읽은 파일 2개');
     expect(text).toContain('취소');
-    expect(text).not.toContain('무시');
+    expect(text).not.toContain('완료');
     expect(text).not.toContain('에이전트가 이해한 요구');
     expect(waiting).toContain('차례를 기다리는 중');
   });
 
-  it('실패 묶음은 오류와 마지막 단계, [다시 시도]와 [무시]를 보인다', () => {
+  it('실패 묶음은 오류와 마지막 단계, [다시 시도]와 [완료]를 보인다', () => {
     const text = textOf(<PopoverContent snapshot={snapshot([FAILED])} />);
     const withDetail = textOf(
       <PopoverContent
@@ -603,7 +613,7 @@ describe('작은 창: 초안 실행', () => {
     expect(text).toContain('마지막 단계: 검색 중: retry');
     expect(text).toContain('Claude Code · 10분');
     expect(text).toContain('다시 시도');
-    expect(text).toContain('무시');
+    expect(text).toContain('완료');
     expect(withDetail).toContain('Claude usage limit reached.');
     expect(withDetail).not.toContain('마지막 단계');
   });
@@ -670,7 +680,7 @@ describe('저장소 확인 필요와 자동 선택', () => {
     expect(popoverText(missing)).toContain('연결한 저장소 폴더를 찾을 수 없습니다.');
   });
 
-  it('노란 바닥 줄은 왼쪽 [무시], 오른쪽 [저장소를 골라 만들기]와 주 버튼이다. 주 버튼은 매핑이 없으면 [저장소 매핑하기], 폴더가 없으면 [매핑 고치기]다', () => {
+  it('노란 바닥 줄은 왼쪽 [완료], 오른쪽 [저장소를 골라 만들기]와 주 버튼이다. 주 버튼은 매핑이 없으면 [저장소 매핑하기], 폴더가 없으면 [매핑 고치기]다', () => {
     /** 저장소 매핑 필요 묶음. */
     const unmapped = bundle(30, { repoCheck: { kind: 'unmapped', waitingCount: 1 } });
     /** 폴더가 없어 멈춘 묶음. */
@@ -683,16 +693,16 @@ describe('저장소 확인 필요와 자동 선택', () => {
       /** 바닥 줄 마크업. */
       const foot = popoverMarkup(item).slice(popoverMarkup(item).indexOf('<footer'));
       expect(foot).toContain('review-foot warn compact');
-      expect(foot).toMatch(/<button[^>]*class="btn repo-wait-ignore"[^>]*>무시<\/button>/);
+      expect(foot).toMatch(/<button[^>]*class="btn repo-wait-complete"[^>]*>완료<\/button>/);
       expect(foot).toMatch(/<button[^>]*>저장소를 골라 만들기<\/button>/);
       expect(foot).toMatch(new RegExp(`<button[^>]*class="btn primary"[^>]*>${main}</button>`));
-      expect(foot.indexOf('무시')).toBeLessThan(foot.indexOf('repo-wait-text'));
+      expect(foot.indexOf('>완료<')).toBeLessThan(foot.indexOf('repo-wait-text'));
     }
     // 펼친 창은 한 줄 배치 클래스를 쓴다.
     expect(renderToStaticMarkup(<ReviewContent snapshot={snapshot([unmapped])} />)).toContain('review-foot warn expanded');
   });
 
-  it('저장소가 정해지지 않은 초안은 알림 줄에 까닭을 알리고, 다시 만들기와 지시를 덧붙여 다시 만들기를 끄며 다른 저장소로 다시 만들기는 둔다. 게시와 무시는 된다', () => {
+  it('저장소가 정해지지 않은 초안은 알림 줄에 까닭을 알리고, 다시 만들기와 지시를 덧붙여 다시 만들기를 끄며 다른 저장소로 다시 만들기는 둔다. 게시와 완료는 된다', () => {
     /** 저장소가 정해지지 않은 초안. */
     const undetermined = bundle(32, { ...READY, id: 32, draft: { ...READY.draft!, repoUndetermined: true, canRegenerate: false } });
     /** 마크업. */
@@ -705,7 +715,7 @@ describe('저장소 확인 필요와 자동 선택', () => {
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>지시를 덧붙여 다시 만들기<\/button>/);
     expect(markup).not.toMatch(/<button[^>]*disabled[^>]*>다른 저장소로 다시 만들기<\/button>/);
     expect(markup).toMatch(/<button[^>]*>다른 저장소로 다시 만들기<\/button>/);
-    expect(markup).toMatch(/<button[^>]*>무시<\/button>/);
+    expect(markup).toMatch(/<button[^>]*>완료<\/button>/);
     expect(markup).not.toMatch(/<button[^>]*disabled[^>]*>게시<\/button>/);
     // 알림 줄에 [저장소 매핑하기]가 있고, 저장소 구역에는 "정해진 저장소가 없습니다."만 있다.
     expect(markup).toMatch(/<button[^>]*>저장소 매핑하기<\/button>/);
@@ -897,17 +907,17 @@ describe('초안 편집기와 받는 사람', () => {
   });
 
   it('고칠 수 없는 묶음(처리됨)의 초안은 받는 사람을 뺄 수 없고 되돌리기도 없으며, 편집본은 글로만 보인다', () => {
-    /** 편집한 뒤 무시한 묶음. */
-    const ignored: BundleSnapshot = {
+    /** 편집한 뒤 완료한 묶음. */
+    const completed: BundleSnapshot = {
       ...edited('고친 초안입니다.'),
-      status: 'ignored',
+      status: 'completed',
       group: 'processed',
       canRestore: true,
       processedAt: Date.UTC(2026, 9, 20, 0, 0),
       draft: { ...edited('고친 초안입니다.').draft!, canEdit: false },
     };
     /** 그린 HTML. */
-    const html = renderToStaticMarkup(<ReviewContent snapshot={snapshot([ignored])} initialBundleId={4} />);
+    const html = renderToStaticMarkup(<ReviewContent snapshot={snapshot([completed])} initialBundleId={4} />);
 
     expect(html).toContain('고친 초안입니다.');
     expect(html).not.toContain('<textarea');
@@ -936,10 +946,10 @@ describe('재생성', () => {
 
   it('준비됨 묶음은 "에이전트가 이해한 요구" 제목 옆에 요구를 고치는 망치 버튼을 두고, 고칠 수 없는 묶음에는 두지 않는다', () => {
     /** 처리됨 묶음. */
-    const ignored: BundleSnapshot = { ...READY, status: 'ignored', group: 'processed', canRestore: true, draft: { ...READY.draft!, canEdit: false, canRegenerate: false } };
+    const completed: BundleSnapshot = { ...READY, status: 'completed', group: 'processed', canRestore: true, draft: { ...READY.draft!, canEdit: false, canRegenerate: false } };
 
     expect(renderToStaticMarkup(<PopoverContent snapshot={snapshot([READY])} />)).toContain('aria-label="요구 고치기"');
-    expect(renderToStaticMarkup(<ReviewContent snapshot={snapshot([ignored])} initialBundleId={4} />)).not.toContain('aria-label="요구 고치기"');
+    expect(renderToStaticMarkup(<ReviewContent snapshot={snapshot([completed])} initialBundleId={4} />)).not.toContain('aria-label="요구 고치기"');
   });
 
   it('손댄 준비됨 묶음에 새 멘션이 합쳐졌으면 "새 멘션 1건"과 [다시 만들기]를, 저장소 확인 필요 묶음에는 "새 멘션 1건"만 보인다', () => {
@@ -1112,7 +1122,7 @@ describe('게시', () => {
     expect(textOf(<PopoverContent snapshot={snapshot([READY])} />)).not.toContain('게시할까요');
   });
 
-  it('카운트다운 중인 게시 중 묶음은 "게시 중" 태그와, 바닥 줄에 남은 초와 [취소]만 둔다. [무시]·[게시]·재생성 메뉴는 없다', () => {
+  it('카운트다운 중인 게시 중 묶음은 "게시 중" 태그와, 바닥 줄에 남은 초와 [취소]만 둔다. [완료]·[게시]·재생성 메뉴는 없다', () => {
     /** 그린 HTML. */
     const html = renderToStaticMarkup(<PopoverContent snapshot={snapshot([countingDown()])} initialBundleId={8} />);
     const text = textOf(<PopoverContent snapshot={snapshot([countingDown()])} initialBundleId={8} />);
@@ -1120,7 +1130,7 @@ describe('게시', () => {
     expect(text).toContain('게시 중');
     expect(text).toContain('5초 뒤 게시합니다.');
     expect(text).toContain('취소');
-    expect(text).not.toContain('무시');
+    expect(text).not.toContain('완료');
     expect(postButton(html)).toBeUndefined();
     expect(text).not.toContain('다시 만들기 ▾');
     expect(html).not.toContain('<textarea');
@@ -1174,15 +1184,14 @@ describe('게시', () => {
     expect(html).toContain('<span aria-hidden="true">5초 뒤 게시합니다: 보낸 사람, 다른 사람님 멘션</span>');
   });
 
-  it('펼친 창에서 게시 중 묶음과 게시됨 묶음은 같은 초안 묶음에 태그로 보이고, 게시됨 묶음은 되돌릴 수 없다', () => {
+  it('펼친 창에서 게시 중 묶음과 게시됨 묶음은 같은 초안 묶음에 태그로 보이고, 게시됨 묶음에는 [되돌리기]가 없다', () => {
     /** 게시됨 묶음. */
-    const posted: BundleSnapshot = { ...READY, id: 10, status: 'posted', group: 'processed', processedAt: Date.UTC(2026, 9, 20, 0, 5), draft: { ...READY.draft!, canEdit: false, canRegenerate: false, canPost: false } };
+    const posted: BundleSnapshot = { ...READY, id: 10, status: 'posted', group: 'posted', draft: { ...READY.draft!, canEdit: false, canRegenerate: false, canPost: false } };
     const list = textOf(<ReviewContent snapshot={snapshot([countingDown(), posted])} initialBundleId={10} />);
 
     expect(list).toContain('초안 2');
     expect(list).toContain('게시 중');
     expect(list).toContain('게시됨');
-    expect(list).toContain('게시한 묶음입니다. 되돌릴 수 없습니다.');
     expect(list).not.toContain('되돌리기');
   });
 });
@@ -1203,13 +1212,13 @@ describe('게시 실패', () => {
     return html.match(/<button[^>]*>다시 게시<\/button>/)?.[0];
   }
 
-  it('작은 창은 "게시 실패" 태그와 상세 머리의 쉬운 말 사유, 초안 편집기, [무시]와 [다시 게시]를 보인다. 재생성 메뉴와 망치는 없다', () => {
+  it('작은 창은 "게시 실패" 태그와 상세 머리의 쉬운 말 사유, 초안 편집기, [완료]와 [다시 게시]를 보인다. 재생성 메뉴와 망치는 없다', () => {
     const html = renderToStaticMarkup(<PopoverContent snapshot={snapshot([POST_FAILED])} />);
     const text = textOf(<PopoverContent snapshot={snapshot([POST_FAILED])} />);
 
     expect(text).toContain('게시 실패');
     expect(text).toContain('이 글에 댓글을 쓸 권한이 없습니다');
-    expect(text).toContain('무시');
+    expect(text).toContain('완료');
     expect(repostButton(html)).toBeDefined();
     expect(repostButton(html)).not.toContain('disabled');
     expect(text).not.toContain('다시 만들기 ▾');
@@ -1289,20 +1298,122 @@ describe('게시를 누를 때의 확인으로 멈춘 게시', () => {
   });
 });
 
-describe('게시하거나 무시한 뒤 넘어갈 묶음', () => {
+describe('완료하거나 게시한 뒤 넘어갈 항목', () => {
   /** 준비됨, 생성 중, 저장소 확인 필요, 실패, 게시 중 묶음이 섞인 대기열. */
   const queue = [{ ...READY, id: 1 }, GENERATING, bundle(2), FAILED, { ...READY, id: 3, status: 'posting' as const }, { ...READY, id: 4 }];
+  /** 초안을 떠날 때 넘어갈 칸. 진단은 없다. */
+  const afterDraft = (bundles: BundleSnapshot[], id: number) => itemAfter(bundles, [], { kind: 'draft', id });
 
   it('떠나는 묶음 뒤에서 검토할 수 있는 다음 묶음(준비됨, 저장소 확인 필요)으로 넘어가고, 뒤에 없으면 앞에서 찾는다', () => {
-    expect(nextBundleAfter(queue, 1)?.id).toBe(2);
-    expect(nextBundleAfter(queue, 2)?.id).toBe(4);
-    expect(nextBundleAfter(queue, 4)?.id).toBe(1);
+    expect(afterDraft(queue, 1)).toEqual({ kind: 'draft', id: 2 });
+    expect(afterDraft(queue, 2)).toEqual({ kind: 'draft', id: 4 });
+    expect(afterDraft(queue, 4)).toEqual({ kind: 'draft', id: 1 });
   });
 
-  it('검토할 수 있는 묶음이 없으면 바로 뒤, 그것도 없으면 바로 앞 묶음이고, 떠나는 묶음뿐이면 없다', () => {
-    expect(nextBundleAfter([{ ...READY, id: 1 }, GENERATING], 1)?.id).toBe(GENERATING.id);
-    expect(nextBundleAfter([FAILED, { ...READY, id: 1 }], 1)?.id).toBe(FAILED.id);
-    expect(nextBundleAfter([{ ...READY, id: 1 }], 1)).toBeNull();
+  it('검토할 수 있는 묶음이 없으면 남은 게시됨으로 넘어간다', () => {
+    expect(afterDraft([{ ...READY, id: 1 }, GENERATING, POSTED, { ...POSTED, id: 13 }], 1)).toEqual({ kind: 'draft', id: 12 });
+    // 게시됨을 완료해도 검토할 묶음이 먼저다.
+    expect(afterDraft([{ ...READY, id: 1 }, POSTED, { ...POSTED, id: 13 }], 12)).toEqual({ kind: 'draft', id: 1 });
+    expect(afterDraft([POSTED, { ...POSTED, id: 13 }], 13)).toEqual({ kind: 'draft', id: 12 });
+  });
+
+  it('검토할 묶음도 게시됨도 없으면 바로 뒤, 그것도 없으면 바로 앞 묶음이고, 떠나는 묶음과 처리됨뿐이면 없다', () => {
+    expect(afterDraft([{ ...READY, id: 1 }, GENERATING], 1)).toEqual({ kind: 'draft', id: GENERATING.id });
+    expect(afterDraft([FAILED, { ...READY, id: 1 }], 1)).toEqual({ kind: 'draft', id: FAILED.id });
+    expect(afterDraft([{ ...READY, id: 1 }, ANSWERED], 1)).toBeNull();
+  });
+});
+
+describe('게시됨과 완료함', () => {
+  /** 게시한 뒤 완료한 묶음. */
+  const COMPLETED: BundleSnapshot = { ...POSTED, id: 14, status: 'completed', group: 'processed', canRestore: true, processedAt: Date.UTC(2026, 9, 20, 0, 5) };
+  /** 목록 맨 아래의 보관 안내. */
+  const RETENTION = '끝낸 항목은 7일이 지나면 목록에서 사라집니다.';
+  /** 고른 것도 떠난 것도 없는 선택. */
+  const NOTHING = { id: null, skip: null, shown: null, moved: null };
+
+  /** 창의 바닥 줄에 보이는 글. */
+  function footerOf(view: Parameters<typeof renderToStaticMarkup>[0]): string {
+    /** 바닥 줄 마크업. */
+    const footer = /<footer class="review-foot[\s\S]*?<\/footer>/.exec(renderToStaticMarkup(view))?.[0] ?? '';
+    return footer.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  it('게시됨은 두 창 모두 바닥 줄에 [완료]만 있고, 편집·받는 사람 빼기·다시 만들기·게시가 없다', () => {
+    for (const view of [<PopoverContent snapshot={snapshot([POSTED])} />, <ReviewContent snapshot={snapshot([POSTED])} />]) {
+      /** 그린 HTML. */
+      const html = renderToStaticMarkup(view);
+
+      expect(textOf(view)).toContain('게시됨');
+      expect(footerOf(view)).toBe('완료');
+      expect(html).not.toContain('<textarea');
+      expect(html).not.toContain('빼기"');
+      expect(html).not.toContain('요구 고치기');
+      expect(html).not.toMatch(/<button[^>]*>게시<\/button>/);
+    }
+  });
+
+  it('완료함은 "완료했습니다. 7일이 지나면 지워집니다."와 [되돌리기]를 보인다', () => {
+    for (const view of [<PopoverContent snapshot={snapshot([COMPLETED])} initialBundleId={14} />, <ReviewContent snapshot={snapshot([COMPLETED])} initialBundleId={14} />]) {
+      expect(textOf(view)).toContain('완료함');
+      expect(footerOf(view)).toBe('완료했습니다. 7일이 지나면 지워집니다. 되돌리기');
+    }
+  });
+
+  it('게시됨만 있으면 목록에 7일 안내가 없고, 완료함이 있으면 있다', () => {
+    expect(textOf(<ReviewContent snapshot={snapshot([READY, POSTED])} />)).not.toContain(RETENTION);
+    expect(textOf(<ReviewContent snapshot={snapshot([READY, COMPLETED])} />)).toContain(RETENTION);
+  });
+
+  it('담당에서 빠진 업무라도 이미 게시했으면 게시할 수 없다는 줄을 보이지 않는다', () => {
+    /** 게시한 뒤 담당에서 빠진 업무 묶음. */
+    const unassigned: BundleSnapshot = { ...POSTED, assignment: { text: [], blockedByUnassignment: true } };
+
+    expect(renderToStaticMarkup(<PopoverContent snapshot={snapshot([unassigned])} />)).not.toContain('post-status-line');
+    expect(renderToStaticMarkup(<PopoverContent snapshot={snapshot([{ ...unassigned, status: 'ready', group: 'awaiting-review' }])} />)).toContain('post-status-line');
+  });
+
+  it('창을 막 열면 볼 것이 남은 묶음이 먼저고, 없으면 게시됨을 보인다. 완료하지 않은 진단이 있으면 게시됨을 고르지 않는다', () => {
+    expect(resolveSelection([FAILED, POSTED], NOTHING).selected?.id).toBe(FAILED.id);
+    expect(resolveSelection([POSTED, { ...POSTED, id: 13 }], NOTHING).selected?.id).toBe(12);
+    expect(resolveSelection([POSTED], NOTHING, true).selected).toBeNull();
+    expect(resolveSelection([COMPLETED], NOTHING).selected).toBeNull();
+  });
+
+  it('막 떠난 묶음은 상태가 바뀌어 올 때까지만 다시 고르지 않는다', () => {
+    /** 마지막 준비됨 묶음을 막 떠난 선택. */
+    const left = { ...NOTHING, skip: { id: READY.id, status: READY.status } };
+    expect(resolveSelection([READY], left).selected).toBeNull();
+
+    /** 완료됐다는 상태가 온 뒤의 선택. */
+    const settled = resolveSelection([{ ...READY, status: 'completed', group: 'processed' }], left);
+    expect([settled.selected, settled.selection.skip]).toEqual([null, null]);
+    // 다른 창에서 되돌리면 다시 보인다.
+    expect(resolveSelection([READY], settled.selection).selected?.id).toBe(READY.id);
+    // 마지막 묶음을 게시했으면 게시됨으로 다시 보인다.
+    expect(resolveSelection([{ ...READY, status: 'posted', group: 'posted' }], left).selected?.id).toBe(READY.id);
+  });
+
+  it('[완료]는 그 묶음을 떠나며 완료 명령을 보내고, 누구의 멘션인지 적은 되돌리기 토스트를 띄운다', () => {
+    /** 일어난 일의 순서. */
+    const calls: unknown[] = [];
+    vi.stubGlobal('window', { stardraft: { send: (command: unknown) => calls.push(command) } });
+    try {
+      /** 창이 쓰는 행동. */
+      let actions: ReviewActions | null = null;
+      /** 훅이 돌려준 행동을 꺼내는 화면. */
+      const Capture = () => {
+        actions = useReviewActions({ selectBundle: () => {}, selectDiagnosis: () => {}, leave: (item) => calls.push(['leave', item]) });
+        return null;
+      };
+      renderToStaticMarkup(<Capture />);
+      actions!.complete(POSTED);
+      expect(calls).toEqual([['leave', { kind: 'draft', id: 12 }], { type: 'complete-bundle', bundleId: 12 }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(completedBundleText(READY)).toBe('완료했습니다: 보낸 사람, 다른 사람님 멘션');
+    expect(completedBundleText({ ...READY, assignment: { text: [], blockedByUnassignment: false } })).toBe('완료했습니다: 담당 업무 초안');
   });
 });
 
@@ -1430,7 +1541,7 @@ describe('준비된 뒤의 변화', () => {
 });
 
 describe('시험 폐지', () => {
-  it('준비된 묶음은 [게시]를 두고 "시험" 표시·안내·[시험 끝내기]는 어느 창에도 없다. 재생성 메뉴와 [무시]는 그대로다', () => {
+  it('준비된 묶음은 [게시]를 두고 "시험" 표시·안내·[시험 끝내기]는 어느 창에도 없다. 재생성 메뉴와 [완료]는 그대로다', () => {
     /** 작은 창 HTML. */
     const html = renderToStaticMarkup(<PopoverContent snapshot={snapshot([READY])} />);
     /** 펼친 창 HTML. */
@@ -1438,7 +1549,7 @@ describe('시험 폐지', () => {
 
     expect(html).toMatch(/<button[^>]*>게시<\/button>/);
     expect(textOf(<PopoverContent snapshot={snapshot([READY])} />)).toContain('다시 만들기 ▾');
-    expect(textOf(<PopoverContent snapshot={snapshot([READY])} />)).toContain('무시');
+    expect(textOf(<PopoverContent snapshot={snapshot([READY])} />)).toContain('완료');
     for (const rendered of [html, expanded]) {
       expect(rendered).not.toContain('tag trial');
       expect(rendered).not.toContain('시험 끝내기');
@@ -2836,18 +2947,36 @@ describe('펼친 창: 진단', () => {
         readyDiagnosis(5, { status: 'completed', completedAt: DETECTED_AT }),
       ];
 
-      expect(itemAfterDiagnosis(bundles, diagnoses, 1)).toEqual({ kind: 'diagnosis', id: 4 });
-      expect(itemAfterDiagnosis(bundles, diagnoses, 4)).toEqual({ kind: 'draft', id: 10 });
-      expect(itemAfterDiagnosis([], diagnoses, 4)).toEqual({ kind: 'diagnosis', id: 1 });
+      expect(itemAfter(bundles, diagnoses, { kind: 'diagnosis', id: 1 })).toEqual({ kind: 'diagnosis', id: 4 });
+      expect(itemAfter(bundles, diagnoses, { kind: 'diagnosis', id: 4 })).toEqual({ kind: 'draft', id: 10 });
+      // 초안을 떠날 때도 같은 대기열을 본다.
+      expect(itemAfter(bundles, diagnoses, { kind: 'draft', id: 10 })).toEqual({ kind: 'diagnosis', id: 1 });
+      expect(itemAfter([], diagnoses, { kind: 'diagnosis', id: 4 })).toEqual({ kind: 'diagnosis', id: 1 });
+    });
+
+    it('대기열은 볼 것이 남은 초안, 진단, 게시됨 순서이고, 검토할 항목이 없으면 게시됨으로 넘어간다. 고른 것이 없는 창도 그 순서로 보인다', () => {
+      /** 게시됨 묶음. */
+      const posted = bundle(20, { status: 'posted', group: 'posted' });
+      /** 만들고 있는 묶음과 처리됨 묶음을 함께 둔 묶음 배열. */
+      const bundles = [bundle(10, { status: 'generating', group: 'generating' }), posted, bundle(30, { status: 'completed', group: 'processed' })];
+
+      expect(queueItems(bundles, [readyDiagnosis(1), readyDiagnosis(2, { status: 'completed' })])).toEqual([
+        { kind: 'draft', id: 10 },
+        { kind: 'diagnosis', id: 1 },
+        { kind: 'draft', id: 20 },
+      ]);
+      expect(itemAfter(bundles, [readyDiagnosis(1)], { kind: 'diagnosis', id: 1 })).toEqual({ kind: 'draft', id: 20 });
+      expect(textOf(<PopoverContent snapshot={withDiagnoses([readyDiagnosis(1)], [posted])} />)).toContain('1 / 2 진단');
+      expect(textOf(<PopoverContent snapshot={withDiagnoses([], [posted])} />)).toContain('1 / 1 게시됨');
     });
 
     it('검토할 항목이 없으면 바로 뒤나 앞의 남은 항목으로 넘어가고, 완료한 진단과 처리됨 묶음만 남으면 넘어갈 항목이 없다', () => {
       /** 줄 서 있는 진단. */
       const queued = diagnosis(2, { status: 'queued', repoWait: null });
 
-      expect(itemAfterDiagnosis([], [readyDiagnosis(1), queued], 1)).toEqual({ kind: 'diagnosis', id: 2 });
-      expect(itemAfterDiagnosis([], [queued, readyDiagnosis(3)], 3)).toEqual({ kind: 'diagnosis', id: 2 });
-      expect(itemAfterDiagnosis([bundle(10, { group: 'processed', status: 'ignored' })], [readyDiagnosis(1), readyDiagnosis(2, { status: 'completed' })], 1)).toBeNull();
+      expect(itemAfter([], [readyDiagnosis(1), queued], { kind: 'diagnosis', id: 1 })).toEqual({ kind: 'diagnosis', id: 2 });
+      expect(itemAfter([], [queued, readyDiagnosis(3)], { kind: 'diagnosis', id: 3 })).toEqual({ kind: 'diagnosis', id: 2 });
+      expect(itemAfter([bundle(10, { group: 'processed', status: 'completed' })], [readyDiagnosis(1), readyDiagnosis(2, { status: 'completed' })], { kind: 'diagnosis', id: 1 })).toBeNull();
     });
 
     it('완료하면 그 진단을 떠나며 완료 명령을 보내고, 되돌리면 그 진단을 보이며 되돌리기 명령을 보낸다', () => {
@@ -2862,8 +2991,7 @@ describe('펼친 창: 진단', () => {
           actions = useReviewActions({
             selectBundle: (id) => calls.push(['select-bundle', id]),
             selectDiagnosis: (id) => calls.push(['select-diagnosis', id]),
-            leaveBundle: (id) => calls.push(['leave-bundle', id]),
-            leaveDiagnosis: (id) => calls.push(['leave-diagnosis', id]),
+            leave: (item) => calls.push(['leave', item]),
           });
           return null;
         };
@@ -2874,7 +3002,7 @@ describe('펼친 창: 진단', () => {
         actions!.undo({ target: { kind: 'draft', id: 10 }, text: '' });
 
         expect(calls).toEqual([
-          ['leave-diagnosis', 7],
+          ['leave', { kind: 'diagnosis', id: 7 }],
           { type: 'complete-diagnosis', diagnosisId: 7 },
           ['select-diagnosis', 7],
           { type: 'restore-diagnosis', diagnosisId: 7 },

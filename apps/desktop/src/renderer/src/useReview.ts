@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AppEvent, BundleSnapshot, DiagnosisSnapshot, PostStopSnapshot } from '../../shared/ipc';
 import { completedToastText } from './diagnosis-text';
-import { ignoredText, postStoppedAction } from './review-text';
+import { completedBundleText, postStoppedAction } from './review-text';
 
 /** 카운트다운의 남은 초를 다시 셀 간격(밀리초). 초가 바뀌는 때를 크게 놓치지 않을 만큼 짧다. */
 const COUNTDOWN_TICK_MS = 250;
@@ -10,8 +10,8 @@ const COUNTDOWN_TICK_MS = 250;
 export interface Selection {
   /** 고른 묶음 ID. 고르지 않았으면 `null`이고 대기열 첫 묶음을 보인다. */
   id: number | null;
-  /** 막 떠난 묶음 ID. 처리됐다는 상태가 오기 전에 그 묶음을 다시 고르지 않는다. */
-  skip: number | null;
+  /** 막 떠난 묶음과 떠날 때의 상태. 바뀐 상태가 오기 전에 그 묶음을 다시 고르지 않으려는 것이라, 상태가 바뀌면 지운다. */
+  skip: Pick<BundleSnapshot, 'id' | 'status'> | null;
   /** 지난번에 보인 묶음과 그때 처리됨이었는지 여부. 보는 사이 처리됨으로 옮겨졌는지 가린다. 보인 묶음이 없으면 `null`. */
   shown: { id: number; processed: boolean } | null;
   /** 보는 사이 변화 감시로 이미 답함·원문 사라짐이 된 묶음 ID. 다른 묶음을 보거나 되돌리면 지운다. */
@@ -26,71 +26,57 @@ export interface BundleSelection {
   movedWhileViewing: boolean;
   /** 묶음을 고른다. */
   select: (bundleId: number) => void;
-  /** 게시하거나 무시한 묶음을 떠나 다음 준비된 묶음으로 넘어간다. 넘어갈 묶음은 `nextBundleAfter`가 고르고, 없으면 빈 화면이다. */
-  leave: (bundleId: number) => void;
-  /** 고른 묶음을 푼다. 대기열 첫 묶음이 보이고, 대기열이 비었으면 빈 화면이다. */
-  clear: () => void;
+  /** 막 떠난 묶음(`leaving`)을 두고 `nextId` 묶음으로 넘어간다. `nextId`가 `null`이면 고른 묶음을 풀고, 진단을 떠났으면 `leaving`이 `null`이다. */
+  leave: (nextId: number | null, leaving: BundleSnapshot | null) => void;
 }
 
 /** 변화 감시가 묶음을 옮기는 처리됨 상태. 보던 묶음이 이 상태가 되면 화면을 넘기지 않는다. */
 const AUTO_PROCESSED: readonly BundleSnapshot['status'][] = ['already-answered', 'source-gone'];
 
-/** 게시, 무시, 완료한 뒤 넘어가도 검토할 것이 있는 상태. 준비됨과 저장소 확인 필요다. */
+/** 게시하거나 완료한 뒤 넘어가도 검토할 것이 있는 상태. 준비됨과 저장소 확인 필요다. */
 const REVIEWABLE: readonly BundleSnapshot['status'][] = ['ready', 'repo-check-needed'];
-
-/**
- * 대기열의 한 자리를 떠날 때 넘어갈 것. 뒤의 첫 검토할 것이고, 뒤에 없으면 앞에서 찾는다. 검토할 것이 없으면 바로 뒤, 그것도 없으면 바로 앞이다.
- * 떠나는 것이 대기열에 없으면(`index`가 -1) 처음부터 찾는다. 넘어갈 것이 없으면 `null`.
- */
-function nextInQueue<Item>(queue: readonly Item[], index: number, isReviewable: (item: Item) => boolean): Item | null {
-  /** 떠나는 자리의 뒤와 앞. 뒤가 먼저다. */
-  const others = [...queue.slice(index + 1), ...queue.slice(0, Math.max(index, 0))];
-  return others.find(isReviewable) ?? queue[index + 1] ?? queue[index - 1] ?? null;
-}
-
-/**
- * 게시하거나 무시한 묶음을 떠날 때 넘어갈 묶음. 대기열에서 떠나는 묶음 뒤의 첫 준비된 묶음(준비됨, 저장소 확인 필요)이고, 뒤에 없으면 앞에서 찾는다.
- * 준비된 묶음이 없으면 바로 뒤, 그것도 없으면 바로 앞 묶음이다. 넘어갈 묶음이 없으면 `null`.
- */
-export function nextBundleAfter(queue: readonly BundleSnapshot[], bundleId: number): BundleSnapshot | null {
-  /** 떠나는 묶음의 대기열 위치. */
-  const index = queue.findIndex((bundle) => bundle.id === bundleId);
-  return nextInQueue(queue, index, (bundle) => REVIEWABLE.includes(bundle.status));
-}
 
 /**
  * 창이 보일 묶음과 기억할 선택. 고른 묶음이 있으면 처리됨이 되어도 그 묶음을 보인다.
  * 지난번에 보던 묶음이 보는 사이 변화 감시로 이미 답함·원문 사라짐이 되었으면 다음 묶음으로 넘기지 않고 그 묶음을 고른 것으로 둔다.
- * 그 밖에 고른 묶음이 없거나 사라졌으면 대기열에서 막 떠난 묶음을 뺀 첫 묶음이다. 보일 묶음이 없으면 `null`.
+ * 그 밖에 고른 묶음이 없거나 사라졌으면 대기열에서 막 떠난 묶음을 뺀 첫 묶음이다. 게시됨은 진단보다 뒤라, 완료하지 않은 진단이 있으면(`hasOpenDiagnosis`)
+ * 게시됨으로 넘어가지 않는다. 보일 묶음이 없으면 `null`.
  * 선택이 그대로면 받은 선택을 그대로 돌려준다.
  */
 export function resolveSelection(
   bundles: readonly BundleSnapshot[],
   selection: Selection,
+  hasOpenDiagnosis = false,
 ): { selected: BundleSnapshot | null; movedWhileViewing: boolean; selection: Selection } {
   /** 지난번에 보인 묶음의 지금 모습. */
   const previous = selection.shown ? bundles.find((bundle) => bundle.id === selection.shown?.id) : undefined;
   /** 보는 사이 변화 감시로 처리됨이 된 묶음. 처리되지 않은 채 보이다가 옮겨졌거나, 그렇게 옮겨진 뒤 계속 보고 있다. */
   const moved =
     previous && AUTO_PROCESSED.includes(previous.status) && (selection.moved === previous.id || selection.shown?.processed === false) ? previous : undefined;
+  /** 막 떠났고 바뀐 상태가 아직 오지 않은 묶음. */
+  const leaving = selection.skip && bundles.some(({ id, status }) => id === selection.skip?.id && status === selection.skip.status) ? selection.skip : null;
+  /** 고른 묶음이 없을 때 보일 수 있는 묶음. 막 떠난 묶음과 처리됨 묶음은 뺀다. */
+  const candidates = bundles.filter(({ id, group }) => group !== 'processed' && id !== leaving?.id);
   /** 보일 묶음. */
   const selected =
     bundles.find((bundle) => bundle.id === selection.id) ??
     moved ??
-    bundles.find((bundle) => bundle.group !== 'processed' && bundle.id !== selection.skip) ??
+    candidates.find((bundle) => bundle.group !== 'posted') ??
+    (hasOpenDiagnosis ? undefined : candidates[0]) ??
     null;
   /** 옮겨진 묶음을 계속 보는지 여부. */
   const viewingMoved = moved !== undefined && selected?.id === moved.id;
   /** 다음 선택. 옮겨진 묶음은 고른 것으로 두어, 되돌린 뒤에도 그 묶음에 남는다. */
   const next: Selection = {
     id: viewingMoved ? moved.id : selection.id,
-    skip: selection.skip,
+    skip: leaving,
     shown: selected && { id: selected.id, processed: selected.group === 'processed' },
     moved: viewingMoved ? moved.id : null,
   };
   /** 선택이 바뀌었는지 여부. */
   const changed =
     next.id !== selection.id ||
+    next.skip !== selection.skip ||
     next.moved !== selection.moved ||
     next.shown?.id !== selection.shown?.id ||
     next.shown?.processed !== selection.shown?.processed;
@@ -100,8 +86,9 @@ export function resolveSelection(
 /**
  * 창에서 고른 묶음. 묶음 상태는 main의 스냅숏에서 읽고, 무엇을 보고 있는지만 창이 기억한다.
  * 창을 열 때 주소에 실린 묶음을 먼저 고르고, OS 알림을 눌러 main이 묶음을 보내면 그 묶음으로 바꾼다.
+ * `hasOpenDiagnosis`는 완료하지 않은 진단이 있는지다.
  */
-export function useBundleSelection(bundles: readonly BundleSnapshot[], initialBundleId: number | null): BundleSelection {
+export function useBundleSelection(bundles: readonly BundleSnapshot[], initialBundleId: number | null, hasOpenDiagnosis: boolean): BundleSelection {
   /** 고른 묶음. */
   const [selection, setSelection] = useState<Selection>({ id: initialBundleId, skip: null, shown: null, moved: null });
 
@@ -111,10 +98,8 @@ export function useBundleSelection(bundles: readonly BundleSnapshot[], initialBu
     });
   }, []);
 
-  /** 작은 창 대기열. */
-  const queue = bundles.filter((bundle) => bundle.group !== 'processed');
   /** 보이는 묶음과 기억할 선택. */
-  const resolved = resolveSelection(bundles, selection);
+  const resolved = resolveSelection(bundles, selection, hasOpenDiagnosis);
   // 보인 묶음을 기억해 다음 스냅숏에서 보는 사이 옮겨졌는지 가린다. 이전 렌더의 값에서 다음 값을 정하는 것이라 렌더 중에 바꾼다.
   if (resolved.selection !== selection) setSelection(resolved.selection);
 
@@ -122,10 +107,7 @@ export function useBundleSelection(bundles: readonly BundleSnapshot[], initialBu
     selected: resolved.selected,
     movedWhileViewing: resolved.movedWhileViewing,
     select: (bundleId) => setSelection((current) => ({ ...current, id: bundleId, skip: null, moved: null })),
-    leave: (bundleId) => {
-      setSelection((current) => ({ ...current, id: nextBundleAfter(queue, bundleId)?.id ?? null, skip: bundleId, moved: null }));
-    },
-    clear: () => setSelection({ id: null, skip: null, shown: null, moved: null }),
+    leave: (nextId, leaving) => setSelection({ id: nextId, skip: leaving && { id: leaving.id, status: leaving.status }, shown: null, moved: null }),
   };
 }
 
@@ -137,28 +119,38 @@ export interface QueueItem {
   id: number;
 }
 
-/** 작은 창 대기열. 처리되지 않은 묶음 뒤에 완료하지 않은 진단이 감지한 순서로 선다. */
+/** 작은 창 대기열. 아직 볼 것이 남은 묶음, 완료하지 않은 진단(감지한 순서), 게시됨 묶음(게시한 순서)이 차례로 선다. */
 export function queueItems(bundles: readonly BundleSnapshot[], diagnoses: readonly DiagnosisSnapshot[]): QueueItem[] {
+  /** 묶음의 칸. */
+  const draftItem = ({ id }: BundleSnapshot): QueueItem => ({ kind: 'draft', id });
   return [
-    ...bundles.filter((bundle) => bundle.group !== 'processed').map((bundle): QueueItem => ({ kind: 'draft', id: bundle.id })),
+    ...bundles.filter((bundle) => bundle.group !== 'posted' && bundle.group !== 'processed').map(draftItem),
     ...diagnoses.filter((diagnosis) => diagnosis.status !== 'completed').map((diagnosis): QueueItem => ({ kind: 'diagnosis', id: diagnosis.id })),
+    ...bundles.filter((bundle) => bundle.group === 'posted').map(draftItem),
   ];
 }
 
 /**
- * 진단을 완료하고 떠날 때 넘어갈 칸. 초안을 떠날 때(`nextBundleAfter`)와 같은 규칙을 대기열 전체에 쓴다.
- * 떠나는 진단 뒤의 첫 검토할 칸(준비됨, 저장소 대기)이고, 뒤에 없으면 앞에서 찾는다. 검토할 칸이 없으면 바로 뒤, 그것도 없으면 바로 앞이다.
+ * 완료하거나 게시해 떠난 칸에서 넘어갈 칸. 떠나는 칸 뒤의 첫 검토할 칸(준비됨, 저장소 대기)이고, 뒤에 없으면 앞에서 찾는다.
+ * 검토할 칸이 없으면 같은 순서로 찾은 게시됨 칸이다. 생성 중이나 실패처럼 그 밖의 칸만 남았으면 바로 뒤, 그것도 없으면 바로 앞이다.
  * 넘어갈 칸이 없으면 `null`.
  */
-export function itemAfterDiagnosis(bundles: readonly BundleSnapshot[], diagnoses: readonly DiagnosisSnapshot[], diagnosisId: number): QueueItem | null {
+export function itemAfter(bundles: readonly BundleSnapshot[], diagnoses: readonly DiagnosisSnapshot[], leaving: QueueItem): QueueItem | null {
   /** 대기열. */
   const items = queueItems(bundles, diagnoses);
-  /** 떠나는 진단의 대기열 위치. */
-  const index = items.findIndex((item) => item.kind === 'diagnosis' && item.id === diagnosisId);
-  /** 검토할 칸인지 본다. */
-  const isReviewable = ({ kind, id }: QueueItem) =>
-    REVIEWABLE.some((status) => status === (kind === 'draft' ? bundles.find((bundle) => bundle.id === id) : diagnoses.find((diagnosis) => diagnosis.id === id))?.status);
-  return nextInQueue(items, index, isReviewable);
+  /** 떠나는 칸의 대기열 위치. 대기열에 없으면 -1이고 처음부터 찾는다. */
+  const index = items.findIndex((item) => item.kind === leaving.kind && item.id === leaving.id);
+  /** 떠나는 칸의 뒤와 앞. 뒤가 먼저다. */
+  const others = [...items.slice(index + 1), ...items.slice(0, Math.max(index, 0))];
+  /** 칸에 든 묶음이나 진단의 상태. */
+  const statusOf = ({ kind, id }: QueueItem) => (kind === 'draft' ? bundles : diagnoses).find((item) => item.id === id)?.status;
+  return (
+    others.find((item) => REVIEWABLE.some((status) => status === statusOf(item))) ??
+    others.find((item) => statusOf(item) === 'posted') ??
+    items[index + 1] ??
+    items[index - 1] ??
+    null
+  );
 }
 
 /** 창에서 고른 초안이나 진단과 대기열. */
@@ -175,15 +167,13 @@ export interface ReviewSelection {
   selectBundle: (bundleId: number) => void;
   /** 진단을 고른다. */
   selectDiagnosis: (diagnosisId: number) => void;
-  /** 게시하거나 무시한 묶음을 떠나 다음 준비된 묶음으로 넘어간다. */
-  leaveBundle: (bundleId: number) => void;
-  /** 완료한 진단을 떠나 다음 검토할 칸으로 넘어간다. 넘어갈 칸은 `itemAfterDiagnosis`가 고르고, 없으면 빈 화면이다. */
-  leaveDiagnosis: (diagnosisId: number) => void;
+  /** 완료하거나 게시한 칸을 떠난다. 넘어갈 칸은 `itemAfter`가 고르고, 없으면 빈 화면이다. */
+  leave: (item: QueueItem) => void;
 }
 
 /**
- * 작은 창과 펼친 창이 같이 쓰는 선택. 묶음과 진단 가운데 하나를 보인다. 고른 진단이 없거나 목록에서 빠졌으면 묶음을 보이고, 보일 묶음도 없으면
- * 완료하지 않은 첫 진단을 보인다. 창이 떠 있는 동안 OS 알림을 눌러 main이 진단이나 묶음을 보내면 그 대상으로 바꾼다.
+ * 작은 창과 펼친 창이 같이 쓰는 선택. 묶음과 진단 가운데 하나를 보인다. 고른 진단이 없거나 목록에서 빠졌으면 묶음을 보인다.
+ * 고른 것이 아무것도 없으면 대기열 순서대로 볼 것이 남은 첫 묶음, 완료하지 않은 첫 진단, 첫 게시됨 묶음을 보인다. 창이 떠 있는 동안 OS 알림을 눌러 main이 진단이나 묶음을 보내면 그 대상으로 바꾼다.
  */
 export function useReviewSelection(
   bundles: readonly BundleSnapshot[],
@@ -191,8 +181,10 @@ export function useReviewSelection(
   initialBundleId: number | null,
   initialDiagnosisId: number | null,
 ): ReviewSelection {
+  /** 완료하지 않은 첫 진단. */
+  const firstOpenDiagnosis = diagnoses.find((item) => item.status !== 'completed');
   /** 고른 묶음. */
-  const bundleSelection = useBundleSelection(bundles, initialBundleId);
+  const bundleSelection = useBundleSelection(bundles, initialBundleId, firstOpenDiagnosis !== undefined);
   /** 고른 진단 ID. 묶음을 고르면 `null`이다. */
   const [diagnosisId, setDiagnosisId] = useState<number | null>(initialDiagnosisId);
 
@@ -204,8 +196,7 @@ export function useReviewSelection(
   }, []);
 
   /** 보이는 진단. */
-  const diagnosis =
-    diagnoses.find((item) => item.id === diagnosisId) ?? (bundleSelection.selected === null ? diagnoses.find((item) => item.status !== 'completed') : undefined) ?? null;
+  const diagnosis = diagnoses.find((item) => item.id === diagnosisId) ?? (bundleSelection.selected === null ? firstOpenDiagnosis : undefined) ?? null;
   /** 묶음을 고른다. */
   const selectBundle = (bundleId: number) => {
     setDiagnosisId(null);
@@ -219,14 +210,14 @@ export function useReviewSelection(
     movedWhileViewing: bundleSelection.movedWhileViewing,
     selectBundle,
     selectDiagnosis: setDiagnosisId,
-    leaveBundle: bundleSelection.leave,
-    leaveDiagnosis: (leavingId) => {
+    leave: (item) => {
       /** 넘어갈 칸. */
-      const next = itemAfterDiagnosis(bundles, diagnoses, leavingId);
-      if (next?.kind === 'draft') selectBundle(next.id);
-      else setDiagnosisId(next?.id ?? null);
-      // 넘어갈 칸이 없으면 앞서 골라 둔 처리됨 묶음이 다시 보이지 않게 빈 화면으로 둔다.
-      if (next === null) bundleSelection.clear();
+      const next = itemAfter(bundles, diagnoses, item);
+      /** 떠나는 묶음. 진단을 떠나면 `null`. */
+      const leaving = item.kind === 'draft' ? (bundles.find((bundle) => bundle.id === item.id) ?? null) : null;
+      setDiagnosisId(next?.kind === 'diagnosis' ? next.id : null);
+      // 진단이나 빈 화면으로 넘어가면 묶음 선택을 풀어, 앞서 골라 둔 처리됨 묶음이 다시 보이지 않게 한다.
+      bundleSelection.leave(next?.kind === 'draft' ? next.id : null, leaving);
     },
   };
 }
@@ -261,7 +252,7 @@ export interface ExportToastState {
   existing: boolean;
 }
 
-/** 되돌리기 토스트. 무시한 묶음이나 완료한 진단을 되돌리기로 살릴 수 있게 알린다. */
+/** 되돌리기 토스트. 완료한 묶음이나 진단을 되돌리기로 살릴 수 있게 알린다. */
 export interface UndoToastState {
   /** 되돌릴 묶음이나 진단. */
   target: QueueItem;
@@ -288,15 +279,15 @@ export interface ReviewActions {
   viewFailed: (toast: FailedToastState) => void;
   /** 토스트의 [닫기]를 눌렀다. 되돌리기 토스트는 `key`를 쓰지 않는다. */
   dismissToast: (kind: ToastKind, key: number) => void;
-  /** 묶음을 무시하고 다음 묶음으로 넘어가며, 되돌릴 수 있는 토스트를 띄운다. */
-  ignore: (bundle: BundleSnapshot) => void;
+  /** 묶음을 완료하고 다음 검토할 칸으로 넘어가며, 되돌릴 수 있는 토스트를 띄운다. */
+  complete: (bundle: BundleSnapshot) => void;
   /** 처리됨 묶음을 되돌리고 그 묶음을 보인다. */
   restore: (bundleId: number) => void;
   /** 생성 중 묶음의 초안 실행을 취소한다. 묶음은 "취소함" 실패가 되어 그대로 보인다. */
   cancel: (bundleId: number) => void;
   /** 실패 묶음을 다시 시도한다. 묶음은 생성 중이 되어 그대로 보인다. */
   retry: (bundleId: number) => void;
-  /** [게시]·[다시 게시]. 5초 카운트다운을 시작하고 다음 준비된 묶음으로 넘어간다. 카운트다운은 게시 토스트에 보인다. */
+  /** [게시]·[다시 게시]. 5초 카운트다운을 시작하고 다음 검토할 칸으로 넘어간다. 카운트다운은 게시 토스트에 보인다. */
   post: (bundle: BundleSnapshot) => void;
   /** 카운트다운 중인 게시를 취소하고 그 묶음을 보인다. */
   cancelPost: (bundleId: number) => void;
@@ -309,15 +300,14 @@ export interface ReviewActions {
 }
 
 /**
- * 작은 창과 펼친 창이 같이 쓰는 [무시]·[되돌리기]·[취소]·[다시 시도]·[게시]와 진단의 [완료]·[되돌리기]. 상태는 main이 바꾸고, 창은 보이는 것과 토스트만 바꾼다.
- * 생성 취소와 다시 시도는 묶음이 대기열에 남으므로 보고 있는 묶음을 바꾸지 않는다. 게시하거나 무시하면 다음 준비된 묶음으로, 진단을 완료하면 다음 검토할 칸으로 넘어간다.
+ * 작은 창과 펼친 창이 같이 쓰는 초안의 [완료]·[되돌리기]·[취소]·[다시 시도]·[게시]와 진단의 [완료]·[되돌리기]. 상태는 main이 바꾸고, 창은 보이는 것과 토스트만 바꾼다.
+ * 생성 취소와 다시 시도는 묶음이 대기열에 남으므로 보고 있는 묶음을 바꾸지 않는다. 게시하거나 완료하면 다음 검토할 칸으로 넘어간다.
  */
 export function useReviewActions({
   selectBundle,
   selectDiagnosis,
-  leaveBundle,
-  leaveDiagnosis,
-}: Pick<ReviewSelection, 'selectBundle' | 'selectDiagnosis' | 'leaveBundle' | 'leaveDiagnosis'>): ReviewActions {
+  leave,
+}: Pick<ReviewSelection, 'selectBundle' | 'selectDiagnosis' | 'leave'>): ReviewActions {
   /** 되돌리기 토스트. */
   const [undoToast, setUndoToast] = useUndoToast();
   /** 게시 실패 토스트. */
@@ -359,10 +349,12 @@ export function useReviewActions({
       else if (kind === 'stopped') dismissStopped(key);
       else dismissExport(key);
     },
-    ignore: (bundle) => {
-      leaveBundle(bundle.id);
-      setUndoToast({ target: { kind: 'draft', id: bundle.id }, text: ignoredText(bundle) });
-      void window.stardraft.send({ type: 'ignore-bundle', bundleId: bundle.id });
+    complete: (bundle) => {
+      /** 완료하는 칸. */
+      const target: QueueItem = { kind: 'draft', id: bundle.id };
+      leave(target);
+      setUndoToast({ target, text: completedBundleText(bundle) });
+      void window.stardraft.send({ type: 'complete-bundle', bundleId: bundle.id });
     },
     restore,
     cancel: (bundleId) => {
@@ -372,7 +364,7 @@ export function useReviewActions({
       void window.stardraft.send({ type: 'retry-bundle', bundleId });
     },
     post: (bundle) => {
-      leaveBundle(bundle.id);
+      leave({ kind: 'draft', id: bundle.id });
       void window.stardraft.send({ type: 'post-bundle', bundleId: bundle.id });
     },
     cancelPost: (bundleId) => {
@@ -380,8 +372,10 @@ export function useReviewActions({
       void window.stardraft.send({ type: 'cancel-posting', bundleId });
     },
     completeDiagnosis: (diagnosis) => {
-      leaveDiagnosis(diagnosis.id);
-      setUndoToast({ target: { kind: 'diagnosis', id: diagnosis.id }, text: completedToastText(diagnosis) });
+      /** 완료하는 칸. */
+      const target: QueueItem = { kind: 'diagnosis', id: diagnosis.id };
+      leave(target);
+      setUndoToast({ target, text: completedToastText(diagnosis) });
       void window.stardraft.send({ type: 'complete-diagnosis', diagnosisId: diagnosis.id });
     },
     restoreDiagnosis,
@@ -452,7 +446,7 @@ function useEventToasts<T extends object>(pick: (event: AppEvent) => T | null): 
   return [toasts, (key) => setToasts((current) => current.filter((item) => item.key !== key))];
 }
 
-/** 되돌리기 토스트. [되돌리기]가 있으므로 저절로 사라지지 않고, [닫기]를 누르거나 다른 묶음을 무시하거나 다른 진단을 완료해 바뀔 때까지 남는다. */
+/** 되돌리기 토스트. [되돌리기]가 있으므로 저절로 사라지지 않고, [닫기]를 누르거나 다른 묶음이나 진단을 완료해 바뀔 때까지 남는다. */
 function useUndoToast(): [UndoToastState | null, (toast: UndoToastState | null) => void] {
   return useState<UndoToastState | null>(null);
 }

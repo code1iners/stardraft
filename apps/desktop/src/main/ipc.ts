@@ -476,8 +476,8 @@ async function runCommand(services: IpcServices, command: AppCommand): Promise<v
     case 'set-parallel-work-count':
       await services.parallelWork.set(command.count);
       return;
-    case 'ignore-bundle':
-      await bundles.ignore(command.bundleId);
+    case 'complete-bundle':
+      await bundles.complete(command.bundleId);
       return;
     // 되돌리기와 [다시 시도]는 사용자 행동이라, 새로 만들게 되면 초안 대기열이 감지한 묶음보다 앞에 넣는다.
     case 'restore-bundle':

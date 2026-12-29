@@ -152,7 +152,7 @@ describe('게시: 위치와 게시 본문', () => {
     expect(flow.writes).toEqual([{ request: `POST /user/comments/${POST_ID}`, contents: `@[김철수](${SENDER}) ${DRAFT_TEXT}` }]);
     expect(bundles.get(bundleId)).toMatchObject({
       status: 'posted',
-      processedAt: NOW + POLL_MS + COUNTDOWN_MS,
+      processedAt: null,
       posting: { body: `@[김철수](${SENDER}) ${DRAFT_TEXT}`, postedId: '950000001' },
     });
   });
@@ -300,7 +300,7 @@ describe('게시: 보내기 전 기록과 성공 기록', () => {
       expect.objectContaining({
         id: bundleId,
         status: 'posted',
-        processedAt: sentAt,
+        processedAt: null,
         posting: { body: `@[김철수](${SENDER}) ${DRAFT_TEXT}`, sentAt, postedId: '950000001', failure: null, answeredMentions: [THREAD_MENTION] },
       }),
     ]);
@@ -337,12 +337,12 @@ describe('게시: [게시]를 끄는 경우', () => {
     expect(flow.writes.map((write) => write.contents.length)).toEqual([4_000]);
   });
 
-  it('게시 중 묶음은 다시 [게시]하거나 무시하거나 편집할 수 없다', async () => {
+  it('게시 중 묶음은 다시 [게시]하거나 완료하거나 편집할 수 없다', async () => {
     const { clock, flow, bundles, posting, bundleId } = await setup('post');
     await posting.post(bundleId);
 
     await posting.post(bundleId);
-    await bundles.ignore(bundleId);
+    await bundles.complete(bundleId);
     await bundles.editDraft(bundleId, '바꾼 글');
     clock.advance(COUNTDOWN_MS);
     await settle();
@@ -353,7 +353,7 @@ describe('게시: [게시]를 끄는 경우', () => {
 });
 
 describe('게시: 검토 대기와 트레이 숫자', () => {
-  it('게시 중 묶음은 검토 대기 목록에 남지만 트레이 숫자에서는 빠지고, 게시됨은 처리됨이 된다', async () => {
+  it('게시 중 묶음은 검토 대기 목록에 남지만 트레이 숫자에서는 빠지고, 게시됨도 세지 않는다', async () => {
     const { clock, bundles, posting, bundleId } = await setup('post');
     expect(bundles.reviewCount()).toBe(1);
 
@@ -760,7 +760,7 @@ describe('게시 실패 상태', () => {
     expect(bundles.get(bundleId)).toMatchObject({ status: 'posted', posting: { postedId: '950000001', failure: null } });
   });
 
-  it('게시 실패 묶음은 무시할 수 있지만 다시 만들 수는 없다', async () => {
+  it('게시 실패 묶음은 완료할 수 있지만 다시 만들 수는 없고, 되돌리면 초안 그대로 준비됨이 된다', async () => {
     const { clock, flow, bundles, posting, bundleId } = await setup('post');
     flow.failOn(`POST /user/comments/${POST_ID}`, { kind: 'http', status: 403 }, 1);
     await posting.post(bundleId);
@@ -770,7 +770,112 @@ describe('게시 실패 상태', () => {
     await bundles.regenerate(bundleId, { path: 'again' });
     expect(bundles.get(bundleId)).toMatchObject({ status: 'post-failed', draft: DRAFT });
 
-    await bundles.ignore(bundleId);
-    expect(bundles.get(bundleId)?.status).toBe('ignored');
+    await bundles.complete(bundleId);
+    expect(bundles.get(bundleId)?.status).toBe('completed');
+
+    await bundles.restore(bundleId);
+    expect(bundles.get(bundleId)).toMatchObject({ status: 'ready', processedAt: null, draft: DRAFT });
+  });
+});
+
+describe('게시: 게시됨과 완료', () => {
+  /** 댓글 스레드 묶음을 게시해 게시됨으로 둔다. */
+  async function setupPosted() {
+    /** 감지·묶음·게시. */
+    const context = await setup('thread');
+    await context.posting.post(context.bundleId);
+    context.clock.advance(COUNTDOWN_MS);
+    await settle();
+    expect(context.bundles.get(context.bundleId)?.status).toBe('posted');
+    return context;
+  }
+
+  it('게시됨을 완료하면 완료한 시각이 적히고, 되돌리면 게시 기록 그대로 게시됨이 되어 다시 게시할 수 없다', async () => {
+    const { clock, flow, bundles, posting, bundleId } = await setupPosted();
+    /** 완료하기 전의 게시됨 묶음. */
+    const posted = bundles.get(bundleId);
+
+    await bundles.complete(bundleId);
+    expect(bundles.get(bundleId)).toMatchObject({ status: 'completed', processedAt: clock.now(), draft: DRAFT, posting: { postedId: '950000001' } });
+
+    await bundles.restore(bundleId);
+    expect(bundles.get(bundleId)).toEqual(posted);
+
+    await posting.post(bundleId);
+    clock.advance(COUNTDOWN_MS);
+    await settle();
+    expect(flow.writes).toHaveLength(1);
+  });
+
+  it('트레이의 검토 수와 문제 표시는 게시됨도 완료함도 세지 않는다', async () => {
+    const { bundles, bundleId } = await setupPosted();
+    expect([bundles.reviewCount(), bundles.hasFailure()]).toEqual([0, false]);
+
+    await bundles.complete(bundleId);
+    expect([bundles.reviewCount(), bundles.hasFailure()]).toEqual([0, false]);
+  });
+
+  it('게시됨에서는 편집, 받는 사람 빼기, 다시 만들기, 다른 저장소로 다시 만들기, 다시 게시를 할 수 없다', async () => {
+    const { clock, flow, bundles, posting, bundleId } = await setupPosted();
+    /** 하기 전의 게시됨 묶음. */
+    const posted = bundles.get(bundleId);
+
+    await bundles.editDraft(bundleId, '바꾼 글');
+    await bundles.removeRecipient(bundleId, 0, '김철수');
+    await bundles.regenerate(bundleId, { path: 'again' });
+    await bundles.regenerateWithRepos(bundleId, ['/fake/work/repo']);
+    await posting.post(bundleId);
+    clock.advance(COUNTDOWN_MS);
+    await settle();
+
+    expect(bundles.get(bundleId)).toEqual(posted);
+    expect(flow.writes).toHaveLength(1);
+  });
+
+  it('게시됨과 같은 댓글 스레드에 새 멘션이 오면 합치지 않고 새 묶음이 되며, 작업 순서는 새 묶음이 앞이다', async () => {
+    const { flow, bundles, bundleId, poll } = await setupPosted();
+    flow.addReply(POST_ID, '700', { replyId: '801', contents: `${MY_MARKUP} 하나 더`, registerId: SENDER, registerName: '김철수', registeredDateTime: '20261020093000' });
+
+    await poll(alarm('102', { remarkId: '700', replyId: '801', registeredDateTime: '20261020093000' }));
+
+    expect(bundles.state().map(({ status, mentions }) => [status, mentions.map(({ alarmId }) => alarmId)])).toEqual([
+      ['repo-check-needed', ['102']],
+      ['posted', ['101']],
+    ]);
+    expect(bundles.get(bundleId)?.newMentionCount).toBe(0);
+  });
+
+  it.each(['posted', 'completed'] as const)('변화 감시는 %s 묶음을 건드리지 않는다. 원문이 지워지고 내 답이 더 있어도 그대로다', async (status) => {
+    const { flow, bundles, bundleId, poll } = await setupPosted();
+    if (status === 'completed') await bundles.complete(bundleId);
+    /** 감시하기 전의 묶음. */
+    const before = bundles.get(bundleId);
+    flow.addReply(POST_ID, '700', { replyId: '891', contents: '덧붙여 답함', registerId: ME, registeredDateTime: '20261020094000' });
+    await poll();
+    flow.failOn(`GET /user/posts/${POST_ID}`, { kind: 'http', status: 404 }, 1);
+    await poll();
+
+    expect(bundles.get(bundleId)).toEqual(before);
+  });
+
+  it('게시됨끼리는 게시한 순서로 서고, 되돌려도 그 자리다', async () => {
+    const { clock, flow, bundles, posting, bundleId, poll } = await setupPosted();
+    // 먼저 게시한 댓글 스레드의 멘션보다 앞선 본문 멘션을 나중에 게시한다.
+    await poll(alarm('102', { registeredDateTime: '20261020080000' }));
+    /** 나중에 게시할 본문 묶음. */
+    const later = bundles.state().find((bundle) => bundle.id !== bundleId)!.id;
+    await bundles.regenerateWithRepos(later, ['/fake/work/repo']);
+    await bundles.prepareRun(later);
+    await bundles.saveDraft(later, DRAFT, [], mentionSetKey(bundles.get(later)!));
+    await posting.post(later);
+    clock.advance(COUNTDOWN_MS);
+    await settle();
+    expect(flow.writes).toHaveLength(2);
+    expect(bundles.state().map(({ id }) => id)).toEqual([bundleId, later]);
+
+    await bundles.complete(bundleId);
+    expect(bundles.state().map(({ id }) => id)).toEqual([later, bundleId]);
+    await bundles.restore(bundleId);
+    expect(bundles.state().map(({ id }) => id)).toEqual([bundleId, later]);
   });
 });

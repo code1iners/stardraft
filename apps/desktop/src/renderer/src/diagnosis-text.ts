@@ -1,7 +1,7 @@
 import { AGENT_INFO } from '../../shared/agent-info';
 import { mcpServerFacts } from '../../shared/mcp-servers-text';
 import type { DiagnosisFailureSnapshot, DiagnosisProgressSnapshot, DiagnosisReportSnapshot, DiagnosisRepoWaitSnapshot, DiagnosisSnapshot } from '../../shared/ipc';
-import { evidenceLocation, failureText, formatDuration, formatTime, type RepoWaitText } from './review-text';
+import { COMPLETED_NOTE, completionText, evidenceLocation, failureText, formatDuration, formatTime, type RepoWaitText } from './review-text';
 
 /** 펼친 창 목록에서 Sentry 진단을 묶는 종류 이름. 초안 묶음보다 위에 온다. */
 export const DIAGNOSIS_KIND_LABEL = '진단';
@@ -310,12 +310,12 @@ export function exportToastText(fileName: string | null, existing: boolean): str
 
 /** 완료한 진단의 바닥 줄 글. 보고서도 실패 사유도 없으면 내용을 남기지 않던 때에 완료한 진단이라 지웠다고 알린다. */
 export function completedFooterText({ report, failure }: Pick<DiagnosisSnapshot, 'report' | 'failure'>): string {
-  return report || failure ? '완료했습니다. 7일이 지나면 지워집니다.' : '완료한 진단입니다. 보고서는 지웠습니다.';
+  return report || failure ? COMPLETED_NOTE : '완료한 진단입니다. 보고서는 지웠습니다.';
 }
 
 /** 완료 토스트 글. 대상은 오류 제목이고, 제목이 없으면 짧은 ID다. */
 export function completedToastText(diagnosis: DiagnosisSnapshot): string {
-  return `완료했습니다: ${diagnosisTitle(diagnosis)}`;
+  return completionText(diagnosisTitle(diagnosis));
 }
 
 /** 진단의 이름. 오류 제목이고, 제목이 없으면 짧은 ID다. */

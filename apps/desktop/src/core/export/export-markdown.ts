@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import type { DraftEvidence } from '../drafts/draft';
+import type { RepoGitState } from '../repos/repo-git-state';
 
 /** 한 줄 값을 표 칸이나 목록에 안전하게 넣는다. 줄바꿈은 공백으로 줄인다. */
 export function oneLine(text: string): string {
@@ -14,6 +15,22 @@ export function numbered(items: readonly string[]): string {
 /** 글머리 목록. 비어 있으면 "없습니다."다. */
 export function bullets(items: readonly string[]): string {
   return items.length === 0 ? '없습니다.' : items.map((item) => `- ${item.replace(/\r?\n/g, '\n  ')}`).join('\n');
+}
+
+/** 커밋 해시를 문서에 적을 때의 길이. */
+const SHORT_HASH_LENGTH = 7;
+
+/** 커밋 해시를 문서에 적을 길이로 줄인다. 모르면 `null`. */
+export function shortHashOf(headCommit: string | null): string | null {
+  return headCommit?.slice(0, SHORT_HASH_LENGTH) ?? null;
+}
+
+/** 근거의 줄 번호가 기준으로 삼은 커밋. 커밋을 모르면 변경 유무와 상관없이 "커밋 모름"이고, 변경 유무를 모르면 없었던 것과 같이 쓴다. */
+export function commitBasis({ headCommit, uncommittedChanges }: RepoGitState): string {
+  /** 줄인 해시. */
+  const shortHash = shortHashOf(headCommit);
+  if (shortHash === null) return '커밋 모름';
+  return `커밋 ${shortHash} 기준${uncommittedChanges === true ? ', 커밋하지 않은 변경 포함' : ''}`;
 }
 
 /**

@@ -251,6 +251,77 @@ describe('변화 감시: 원문 수정과 지켜볼 범위', () => {
   });
 });
 
+/**
+ * 첨부가 붙은 댓글을 거르던 업데이트 전에 만든 묶음으로 바꿔 저장하고 다시 읽는다.
+ * 비교 기준에는 그때 저장하던 값만 두고, `filteredIds`의 글(그때 걸러진 첨부 댓글)을 뺀다.
+ */
+async function asBeforeUpdate({ stateStore, bundles, bundleId }: Awaited<ReturnType<typeof setup>>, filteredIds: readonly string[]): Promise<void> {
+  /** 지금 묶음. */
+  const bundle = bundles.get(bundleId)!;
+  const { fetchedAt, post, targetThread, otherComments } = bundle.context!;
+  /** 그때 걸러지지 않은 글인지 본다. */
+  const kept = ({ id }: { id: string }) => !filteredIds.includes(id);
+  await stateStore.saveBundle({
+    ...bundle,
+    context: {
+      fetchedAt,
+      post,
+      targetThread: targetThread && { ...targetThread, replies: targetThread.replies.filter(kept) },
+      otherComments: otherComments.filter(kept),
+    },
+  });
+  await bundles.load();
+}
+
+describe('변화 감시: 첨부가 붙은 댓글', () => {
+  it('초안을 만든 뒤 올라온 첨부 댓글과 대댓글은 새 글로 알리고, 만들 때 있던 것은 알리지 않는다', async () => {
+    /** 댓글 스레드 묶음. */
+    const thread = await setup('thread', { ready: false });
+    thread.flow.addReply(POST_ID, '700', { replyId: '801', contents: '이 화면이요', registerId: COLLEAGUE, registeredDateTime: '20261020085500', systemCode: 'S13', attachments: ['화면.png'] });
+    await makeReady(thread.bundles, thread.bundleId);
+    thread.flow.addReply(POST_ID, '700', { replyId: '802', contents: '로그도요', registerId: COLLEAGUE, registeredDateTime: '20261020090130', systemCode: 'S14', attachments: ['로그.zip'] });
+    await thread.poll();
+    expect(bundleChanges(thread.bundles.get(thread.bundleId)!)).toEqual({ newWritings: ['reply:802'], editedWritings: [], goneMentions: 0 });
+
+    /** 본문 묶음. */
+    const post = await setup('post');
+    post.flow.addComment(POST_ID, { commentId: '710', contents: '', registerId: COLLEAGUE, registeredDateTime: '20261020090130', systemCode: 'S20', attachments: ['화면.png', '로그.zip'] });
+    await post.poll();
+    expect(bundleChanges(post.bundles.get(post.bundleId)!)).toEqual({ newWritings: ['comment:710'], editedWritings: [], goneMentions: 0 });
+  });
+
+  it('업데이트 뒤에 만든 초안에서는 Flow의 작성 시각이 조회한 시각보다 앞서도(PC 시계가 빠름) 비교 기준에 없던 첨부 댓글을 새 글로 알린다', async () => {
+    const { flow, bundles, bundleId, poll } = await setup('thread');
+    flow.addReply(POST_ID, '700', { replyId: '801', contents: '이 화면이요', registerId: COLLEAGUE, registeredDateTime: '20261020085959', systemCode: 'S13', attachments: ['화면.png'] });
+
+    await poll();
+
+    expect(bundleChanges(bundles.get(bundleId)!).newWritings).toEqual(['reply:801']);
+  });
+
+  it('업데이트 전에 만든 초안에서는 만들 때 이미 있던 첨부 댓글을 새 글로 알리지 않고, 그 뒤에 올라온 것만 알린다', async () => {
+    /** 댓글 스레드 묶음. 비교 기준은 09:01에 조회했다. */
+    const thread = await setup('thread', { ready: false });
+    thread.flow.addReply(POST_ID, '700', { replyId: '801', contents: '이 화면이요', registerId: COLLEAGUE, registeredDateTime: '20261020085500', systemCode: 'S13', attachments: ['화면.png'] });
+    await makeReady(thread.bundles, thread.bundleId);
+    await asBeforeUpdate(thread, ['801']);
+    await thread.poll();
+    expect(bundleChanges(thread.bundles.get(thread.bundleId)!).newWritings).toEqual([]);
+    thread.flow.addReply(POST_ID, '700', { replyId: '802', contents: '로그도요', registerId: COLLEAGUE, registeredDateTime: '20261020090130', systemCode: 'S14', attachments: ['로그.zip'] });
+    await thread.poll();
+    expect(bundleChanges(thread.bundles.get(thread.bundleId)!).newWritings).toEqual(['reply:802']);
+
+    /** 본문 묶음. 걸러진 첨부 댓글 710이 비교 기준의 가장 오래된 댓글 700보다 뒤에 있다. */
+    const post = await setup('post', { ready: false });
+    post.flow.addComment(POST_ID, { commentId: '710', contents: '이 화면이요', registerId: COLLEAGUE, registeredDateTime: '20261020085500', systemCode: 'S13', attachments: ['화면.png'] });
+    await makeReady(post.bundles, post.bundleId);
+    await asBeforeUpdate(post, ['710']);
+    post.flow.addComment(POST_ID, { commentId: '711', contents: '로그도요', registerId: COLLEAGUE, registeredDateTime: '20261020090130', systemCode: 'S14', attachments: ['로그.zip'] });
+    await post.poll();
+    expect(bundleChanges(post.bundles.get(post.bundleId)!).newWritings).toEqual(['comment:711']);
+  });
+});
+
 describe('변화 감시: 내 답이 생김', () => {
   it('준비됨 묶음의 댓글 스레드에 멘션보다 나중에 쓴 내 대댓글이 생기면 이미 답함으로 옮기고 초안은 편집본까지 그대로 둔다', async () => {
     const { clock, flow, bundles, bundleId, poll } = await setup('thread');

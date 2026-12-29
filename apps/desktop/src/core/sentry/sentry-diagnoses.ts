@@ -362,7 +362,7 @@ export class SentryDiagnoses {
     });
   }
 
-  /** 완료한 진단을 지금 되돌릴 수 있는지 본다. 완료함에서 사라진 진단은 목록에 없으므로 되돌릴 수 없다. */
+  /** 완료한 진단을 지금 되돌릴 수 있는지 본다. 완료한 지 7일이 됐으면 아직 정리하지 않았어도 되돌릴 수 없다. */
   canRestore(id: number): boolean {
     /** 볼 진단. */
     const diagnosis = this.find(id);
@@ -372,9 +372,15 @@ export class SentryDiagnoses {
   /**
    * 완료한 진단을 되돌린다. 보고서가 있으면 검토 대기, 실패였으면 진단 실패가 되고 진단을 다시 돌리지 않으며 알리지도 않는다.
    * 다시 완료하면 7일을 새로 센다. 같은 오류 이슈의 새 진단이 그사이 생겼어도 되돌리고 둘은 따로 남는다.
-   * 되돌릴 수 없으면(`canRestore()`가 거짓) 아무것도 하지 않고 거짓이다.
+   * 되돌릴 수 없으면(`canRestore()`가 거짓) 되돌리지 않고 거짓이다. 7일이 지나 되돌릴 수 없으면 지금 정리해 목록에서 뺀다.
    */
   async restore(id: number): Promise<boolean> {
+    /** 되돌릴 진단. */
+    const target = this.find(id);
+    if (target && isExpired(target, this.now())) {
+      await this.archiveExpired();
+      return false;
+    }
     return this.change(id, (diagnosis) => {
       /** 되돌린 뒤의 상태. 등록이 그사이 풀렸을 수 있어 바꾸기 직전에 정한다. */
       const status = this.restoredStatusOf(diagnosis);
@@ -627,6 +633,7 @@ export class SentryDiagnoses {
 
   /** 완료한 진단을 되돌리면 될 상태. 되돌릴 수 없으면 `null`. */
   private restoredStatusOf(diagnosis: SentryDiagnosis): 'ready' | 'failed' | null {
+    if (isExpired(diagnosis, this.now())) return null;
     return restoredStatus(diagnosis, this.options.isProjectRegistered?.(diagnosis.projectId) ?? true);
   }
 

@@ -340,6 +340,20 @@ describe('완료한 진단 되돌리기', () => {
     expect(await diagnoses.archiveExpired()).toBe(1);
   });
 
+  it('완료한 지 7일이 되면 아직 정리하지 않았어도 되돌릴 수 없고, 되돌리려 하면 그 자리에서 정리되어 목록에서 빠진다', async () => {
+    const { clock, diagnoses } = await setup();
+    const id = await makeReady(diagnoses, '101');
+    await diagnoses.complete(id);
+
+    clock.advance(7 * DAY - 1);
+    expect(diagnoses.canRestore(id)).toBe(true);
+
+    clock.advance(1);
+    expect(diagnoses.canRestore(id)).toBe(false);
+    expect(await diagnoses.restore(id)).toBe(false);
+    expect(diagnoses.get(id)).toBeUndefined();
+  });
+
   it('프로젝트 등록이 풀려 있으면 실패를 완료한 진단은 되돌릴 수 없고, 보고서가 있는 진단은 되돌릴 수 있다', async () => {
     const { diagnoses, unregistered } = await setup();
     const failed = await detect(diagnoses, '101');

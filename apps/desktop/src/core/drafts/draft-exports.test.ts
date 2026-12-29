@@ -374,11 +374,15 @@ describe('초안 내보내기: 작업 지시서의 내용', () => {
   });
 
   it('저장소마다 초안을 만들 때의 커밋과 커밋하지 않은 변경 포함을 적고, 읽지 못한 저장소만 "커밋 모름"으로 적는다', async () => {
+    /** 주어진 저장소 상태의 초안을 내보낸 근거 칸의 첫 덩어리. */
     const basis = async (repositoryStates: NonNullable<Draft['repositoryStates']>) => {
+      /** 읽은 저장소. */
       const repositories = repositoryStates.map((state) => state.repository);
       return section(await exportedText(readyBundle({ draft: draft({ evidence: [], repositories, repositoryStates }) })), '근거').split('\n\n')[0];
     };
+    /** 변경이 없는 첫 저장소. */
     const web = { repository: REPO, headCommit: '1234567890'.repeat(4), uncommittedChanges: false };
+    /** 커밋하지 않은 변경이 있는 둘째 저장소. */
     const api = { repository: '/fake/work/api', headCommit: 'abcdef0123'.repeat(4), uncommittedChanges: true };
 
     expect(await basis([web])).toBe('- /fake/work/web: 커밋 1234567 기준');
@@ -523,11 +527,15 @@ describe('초안 내보내기: 다시 내보내기', () => {
   }
 
   it('저장소의 커밋이나 커밋하지 않은 변경 유무가 다른 초안은 다른 내용이라 새 파일을 만든다', async () => {
+    /** 처음 초안의 저장소 상태. */
     const state = { repository: REPO, headCommit: '1'.repeat(40), uncommittedChanges: false };
+    /** 처음 초안을 가진 내보내기. */
     const { exports, stateStore, bundles, id } = await setup(readyBundle({ draft: draft({ repositoryStates: [state] }) }));
+    /** 처음 내보낸 파일. */
     const first = (await exports.export(id))!;
     /** 저장된 초안의 git 상태만 바꾼다. 초안을 다시 만든 것과 같다. */
     const remake = async (next: typeof state) => {
+      /** 지금 묶음. */
       const bundle = bundles.get(id)!;
       await stateStore.saveBundle({ ...bundle, draft: { ...bundle.draft!, repositoryStates: [next] } });
       await bundles.load();

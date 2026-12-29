@@ -163,7 +163,7 @@ export function reportMarkdown(diagnosis: SentryDiagnosis, report: DiagnosisRepo
     preamble(diagnosis, report, shortHash),
     `## 할 일\n\n${tasks(reproduction, uncommitted ? null : shortHash)}`,
     `## 원인과 확신도\n\n확신도: ${CONFIDENCE_TEXT[report.cause.confidence]}\n\n${report.cause.text}`,
-    `## 근거 (${commitBasis(run.headCommit, run.uncommittedChanges)})\n\n${bullets(report.evidence.map((evidence) => evidenceLine(evidence, run.repository)))}`,
+    `## 근거 (${commitBasis(run)})\n\n${bullets(report.evidence.map((evidence) => evidenceLine(evidence, run.repository)))}`,
     [
       '## 재현',
       reproductionLines.join('\n'),

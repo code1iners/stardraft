@@ -321,7 +321,7 @@ function itemBlocks(item: ExportedItem): string[] {
 /** 근거 칸. 저장소마다 기준을 적고, 저장소가 둘 이상이면 경로를 어느 저장소에서 찾을지 알린 뒤 근거를 늘어놓는다. */
 function evidenceSection({ repositories, evidence }: DraftExportContent): string {
   return [
-    ...(repositories.length > 0 ? [bullets(repositories.map(({ repository, headCommit, uncommittedChanges }) => `${repository}: ${commitBasis(headCommit, uncommittedChanges)}`))] : []),
+    ...(repositories.length > 0 ? [bullets(repositories.map((state) => `${state.repository}: ${commitBasis(state)}`))] : []),
     ...(repositories.length > 1 && evidence.length > 0 ? ['경로 앞에 저장소가 없는 근거는 첫 저장소의 파일이다.'] : []),
     bullets(evidence.map((item) => evidenceLine(item, repositories[0]?.repository ?? null))),
   ].join('\n\n');

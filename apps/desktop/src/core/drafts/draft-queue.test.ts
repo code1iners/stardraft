@@ -423,11 +423,13 @@ async function realAgent(tempRoot: string) {
 
 describe('초안 실행: 저장소의 커밋 기록', () => {
   it('초안 실행을 시작할 때 읽을 저장소마다의 HEAD와 커밋하지 않은 변경 유무를 초안에 담고, 다시 만든 초안은 그때의 값으로 바뀌며, 에이전트에게 넘기는 것은 그대로다', async () => {
+    /** 가짜 포트로 만든 초안 대기열. */
     const { executor, bundles, drafts, repos, gitStates, poll } = await setup();
     executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
     executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
 
     await poll(alarm('101'));
+    /** 처음 만든 묶음. */
     const [first] = bundles.state();
 
     expect(first?.draft?.repositoryStates).toEqual([
@@ -440,12 +442,14 @@ describe('초안 실행: 저장소의 커밋 기록', () => {
     await settle();
 
     expect(bundles.state()[0]?.draft?.repositoryStates?.[0]).toEqual({ repository: repos.a, headCommit: 'c'.repeat(40), uncommittedChanges: true });
+    /** 처음과 다시 만들기의 실행 입력. */
     const [before, after] = executor.requests;
     expect([after?.input, after?.instructions, after?.outputSchema]).toEqual([before?.input, before?.instructions, before?.outputSchema]);
     expect(after?.input).not.toContain('c'.repeat(7));
   });
 
   it('git 상태를 읽지 못해도 초안은 만들어지고 그 저장소만 모름으로 남는다', async () => {
+    /** 가짜 포트로 만든 초안 대기열. */
     const { executor, bundles, repos, gitStates, poll } = await setup();
     executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
     gitStates.delete(repos.b);

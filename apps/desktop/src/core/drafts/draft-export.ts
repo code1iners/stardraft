@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { bundleChanges } from '../bundles/bundle-changes';
 import { activeMentions, hasPostedAnswer, type BundledMention, type MentionBundle } from '../bundles/mention-bundle';
 import { localDate, namePart, writeExportFile, type ExportedFile } from '../export/export-file';
-import { bullets, evidenceLine, facts, numbered, oneLine } from '../export/export-markdown';
+import { bullets, commitBasis, evidenceLine, facts, numbered, oneLine } from '../export/export-markdown';
 import {
   attachmentLines,
   byline,
@@ -16,7 +16,7 @@ import {
 } from '../flow/bundle-context';
 import { commentKey, mentionWritingKey, POST_WRITING_KEY, replyKey } from '../flow/context-changes';
 import { namedMentionText } from '../flow/mention-markup';
-import type { Draft } from './draft';
+import type { Draft, DraftRepositoryState } from './draft';
 import { bundleEditorText } from './post-body';
 
 /** 묶음이 온 Flow 프로젝트와 원문의 자리. */
@@ -83,7 +83,7 @@ export interface DraftExportContent {
     posted: boolean;
   };
   /** 초안을 만들 때 읽은 저장소. 첫 저장소가 실행의 작업 폴더였다. */
-  repositories: string[];
+  repositories: DraftRepositoryState[];
   /** 근거. */
   evidence: Draft['evidence'];
 }
@@ -116,7 +116,12 @@ export function draftExportContent(bundle: DraftedBundle): DraftExportContent {
     requirement: { text: cleanText(bundle.fixedRequirement ?? bundle.draft.requirement.text), fixed: bundle.fixedRequirement !== null },
     threads: exportedThreads(bundle, shown),
     answer: { text: cleanText(postedBody ?? bundleEditorText(bundle) ?? ''), posted: postedBody !== null },
-    repositories: [...bundle.draft.repositories],
+    // 값을 남기기 전에 만든 초안은 저장소를 모두 모름으로 둔다.
+    repositories: bundle.draft.repositories.map((repository) => {
+      /** 초안을 만들 때 읽은 저장소 상태. */
+      const state = bundle.draft.repositoryStates?.find((item) => item.repository === repository);
+      return { repository, headCommit: state?.headCommit ?? null, uncommittedChanges: state?.uncommittedChanges ?? null };
+    }),
     evidence: bundle.draft.evidence.map((evidence) => ({ ...evidence, explanation: cleanText(evidence.explanation), path: oneLine(cleanText(evidence.path)) })),
   };
 }
@@ -316,9 +321,9 @@ function itemBlocks(item: ExportedItem): string[] {
 /** 근거 칸. 저장소마다 기준을 적고, 저장소가 둘 이상이면 경로를 어느 저장소에서 찾을지 알린 뒤 근거를 늘어놓는다. */
 function evidenceSection({ repositories, evidence }: DraftExportContent): string {
   return [
-    ...(repositories.length > 0 ? [bullets(repositories.map((repository) => `${repository}: 커밋 모름`))] : []),
+    ...(repositories.length > 0 ? [bullets(repositories.map(({ repository, headCommit, uncommittedChanges }) => `${repository}: ${commitBasis(headCommit, uncommittedChanges)}`))] : []),
     ...(repositories.length > 1 && evidence.length > 0 ? ['경로 앞에 저장소가 없는 근거는 첫 저장소의 파일이다.'] : []),
-    bullets(evidence.map((item) => evidenceLine(item, repositories[0] ?? null))),
+    bullets(evidence.map((item) => evidenceLine(item, repositories[0]?.repository ?? null))),
   ].join('\n\n');
 }
 

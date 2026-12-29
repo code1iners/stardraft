@@ -188,6 +188,7 @@ async function launch({ clock, flow, stateStore, executor, settingsStore, repo }
     stateStore,
     myName: () => FAKE_ME.name,
     projectTitle: async () => '가짜 프로젝트',
+    repoState: async () => ({ headCommit: null, uncommittedChanges: null }),
     clock,
     logger,
   });

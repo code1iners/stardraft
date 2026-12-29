@@ -1,7 +1,7 @@
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { localDate, namePart, writeExportFile, type ExportedFile } from '../export/export-file';
-import { bullets, evidenceLine, facts, numbered, oneLine } from '../export/export-markdown';
+import { bullets, evidenceLine, facts, numbered, oneLine, commitBasis, shortHashOf } from '../export/export-markdown';
 import type { DiagnosisReport, DiagnosisReproduction, ReproductionImpossibleReason, SentryDiagnosis } from './sentry-diagnosis';
 
 /** 내보내기에 필요한 것. */
@@ -90,9 +90,6 @@ function priorDiagnosisFacts(prior: DiagnosisReport['priorDiagnosis']): (readonl
   return [['앞선 진단', `앞서 진단함(${localDate(prior.completedAt)})`], ['앞서 내보낸 파일', prior.exportPath]];
 }
 
-/** 커밋 해시를 줄여 보일 글자 수. 전체 해시는 실행 정보에 있다. */
-const SHORT_HASH_LENGTH = 7;
-
 /**
  * 머리말의 재발 줄. 완료한 뒤 재발한 오류면 앞선 해법이 통하지 않았다는 것을 받은 에이전트가 먼저 알게 한다.
  * 앞선 보고서의 내용은 싣지 않고 완료한 날짜와 파일 경로만 적는다. 그 밖에는 줄이 없다.
@@ -157,18 +154,16 @@ export function reportMarkdown(diagnosis: SentryDiagnosis, report: DiagnosisRepo
   /** 첨부 링크들. */
   const attachments = attachmentNames.map((file) => `- ${isImage(file) ? '!' : ''}[${file}](${linkTarget(name, file)})`);
   /** 진단을 시작할 때의 HEAD를 줄인 해시. 모르면 `null`. */
-  const shortHash = run.headCommit?.slice(0, SHORT_HASH_LENGTH) ?? null;
+  const shortHash = shortHashOf(run.headCommit);
   /** 진단 당시 커밋하지 않은 변경이 있었는지 여부. 모르면 없었던 것과 같이 쓴다. */
   const uncommitted = run.uncommittedChanges === true;
-  /** 근거 칸 제목에 적을 기준 커밋. */
-  const evidenceBasis = shortHash === null ? '커밋 모름' : `커밋 ${shortHash} 기준${uncommitted ? ', 커밋하지 않은 변경 포함' : ''}`;
   /** 보고서의 칸들. */
   const sections = [
     `# ${oneLine(issue.title || issue.shortId)}`,
     preamble(diagnosis, report, shortHash),
     `## 할 일\n\n${tasks(reproduction, uncommitted ? null : shortHash)}`,
     `## 원인과 확신도\n\n확신도: ${CONFIDENCE_TEXT[report.cause.confidence]}\n\n${report.cause.text}`,
-    `## 근거 (${evidenceBasis})\n\n${bullets(report.evidence.map((evidence) => evidenceLine(evidence, run.repository)))}`,
+    `## 근거 (${commitBasis(run.headCommit, run.uncommittedChanges)})\n\n${bullets(report.evidence.map((evidence) => evidenceLine(evidence, run.repository)))}`,
     [
       '## 재현',
       reproductionLines.join('\n'),

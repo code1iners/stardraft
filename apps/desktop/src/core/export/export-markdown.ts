@@ -16,6 +16,22 @@ export function bullets(items: readonly string[]): string {
   return items.length === 0 ? '없습니다.' : items.map((item) => `- ${item.replace(/\r?\n/g, '\n  ')}`).join('\n');
 }
 
+/** 커밋 해시를 문서에 적을 때의 길이. */
+const SHORT_HASH_LENGTH = 7;
+
+/** 커밋 해시를 문서에 적을 길이로 줄인다. 모르면 `null`. */
+export function shortHashOf(headCommit: string | null): string | null {
+  return headCommit?.slice(0, SHORT_HASH_LENGTH) ?? null;
+}
+
+/** 근거의 줄 번호가 기준으로 삼은 커밋. 커밋을 모르면 변경 유무와 상관없이 "커밋 모름"이고, 변경 유무를 모르면 없었던 것과 같이 쓴다. */
+export function commitBasis(headCommit: string | null, uncommittedChanges: boolean | null): string {
+  /** 줄인 해시. */
+  const shortHash = shortHashOf(headCommit);
+  if (shortHash === null) return '커밋 모름';
+  return `커밋 ${shortHash} 기준${uncommittedChanges === true ? ', 커밋하지 않은 변경 포함' : ''}`;
+}
+
 /**
  * 근거 한 줄. `[근거 n] 설명 — `저장소 안 경로:줄``이고 위치를 찾지 못한 근거에는 그 사실을 적는다.
  * 받은 에이전트는 `repository`(실행의 첫 저장소) 안에서 일하므로, 다른 저장소의 근거에만 저장소 경로를 앞에 붙인다. 첫 저장소를 모르면(`null`) 늘 붙인다.

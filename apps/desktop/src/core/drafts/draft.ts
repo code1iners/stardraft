@@ -1,3 +1,4 @@
+import type { RepoGitState } from '../repos/repo-git-state';
 import type { GenerationRunKind, RetiredRunKind, RunFailureReason } from '../generation/generation-run';
 
 // 실행 기록과 대기열 자리는 생성 대기열의 것이다. 초안 쪽 코드가 지금처럼 이 모듈에서 읽도록 다시 내보낸다.
@@ -65,6 +66,12 @@ export type AutoSelection =
       reason: string;
     };
 
+/** 초안 실행을 시작할 때 읽은 저장소 하나의 git 상태. 근거의 줄 번호가 어느 커밋 기준인지 알린다. */
+export interface DraftRepositoryState extends RepoGitState {
+  /** 읽을 저장소(절대 경로). `repositories`의 하나다. */
+  repository: string;
+}
+
 /** 초안 실행이 만든 초안(원래 초안). 요구, 문단과 문장, 근거를 담는다. */
 export interface Draft {
   /** 에이전트가 이해한 요구. */
@@ -75,6 +82,8 @@ export interface Draft {
   evidence: DraftEvidence[];
   /** 초안을 만들 때 읽기 범위로 넘긴 저장소(절대 경로). 첫 저장소가 실행의 cwd였다. */
   repositories: string[];
+  /** 저장소마다의 git 상태. `repositories`와 같은 순서다. 이 값을 남기기 전에 만든 초안에는 없다. */
+  repositoryStates?: DraftRepositoryState[];
   /** 자동 선택으로 정한 초안이 남긴 옛 저장값. 읽지 않는다. 새 초안은 늘 `null`이다. */
   autoSelection: AutoSelection | null;
   /** 만든 시각(Unix epoch 밀리초). */

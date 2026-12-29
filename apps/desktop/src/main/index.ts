@@ -370,7 +370,7 @@ function start(): void {
     // 처리한 지 7일이 된 묶음과 완료한 지 7일이 된 진단을 지금 정리하고, 그 뒤 하루에 한 번 정리한다.
     retention = new BundleRetention({ bundles: mentionBundles, diagnoses: sentryDiagnoses, clock: systemClock, logger });
     retention.start();
-    /** 진단 보고서의 실행 정보에 적을 커밋하지 않은 변경 유무를 읽는다. */
+    /** 진단 보고서와 초안에 남길 커밋하지 않은 변경 유무를 읽는다. */
     const readGitStatus = gitStatusReader(process.platform);
     /**
      * 재현하는 진단의 사본. 홈 밖인 OS 임시 폴더에 둔다(Codex 권한 프로필은 홈 아래의 `.env`만 막을 수 있어, 사본의 `.env`를 열려면 사본이 홈 밖이어야 한다).
@@ -430,6 +430,7 @@ function start(): void {
       stateStore: appData.stateStore,
       myName: () => flowAccount.state().account?.name || null,
       projectTitle: (projectId) => repoMappings.projectTitle(projectId),
+      repoState: (repository) => readRepoGitState(repository, readGitStatus),
       clock: systemClock,
       logger,
       // Sentry 진단도 같은 대기열에서 병렬 작업 수를 함께 쓴다. 토큰 문제와 Sentry 미도달은 Sentry 어댑터만 멈춘다.

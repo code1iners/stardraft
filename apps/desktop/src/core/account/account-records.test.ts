@@ -162,6 +162,7 @@ async function openApp({ clock, flows, executor, settingsStore, dbPath }: Return
     stateStore,
     myName: () => flowAccount.state().account?.name ?? null,
     projectTitle: async () => '가짜 프로젝트',
+    repoState: async () => ({ headCommit: null, uncommittedChanges: null }),
     clock,
     logger,
   });

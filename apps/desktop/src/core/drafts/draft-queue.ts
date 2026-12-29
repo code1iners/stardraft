@@ -6,6 +6,7 @@ import type { Clock } from '../ports/clock';
 import type { GenerationQueueStore } from '../ports/generation-queue-store';
 import type { TargetAdapter } from '../generation/target-adapter';
 import type { TimeExtensionAnswer } from '../generation/time-extension';
+import type { RepoGitState } from '../repos/repo-git-state';
 import type { SettingsStore } from '../ports/settings-store';
 import { FLOW_TARGET_KIND, FlowTargetAdapter } from './flow-target-adapter';
 
@@ -45,6 +46,8 @@ export interface DraftQueueOptions {
   myName: () => string | null;
   /** Flow 프로젝트 이름. 모르면 `null`. */
   projectTitle: (projectId: string) => Promise<string | null>;
+  /** 저장소의 HEAD 커밋과 커밋하지 않은 변경 유무를 읽는다. 초안을 만들 때마다 읽는 저장소마다 부른다. */
+  repoState: (repository: string) => Promise<RepoGitState>;
   /** 실행 시작·종료 시각을 읽는 시계. */
   clock: Clock;
   /** 진단 로그. ID와 개수만 남기고 Flow 글과 초안은 남기지 않는다. */
@@ -74,6 +77,7 @@ export class DraftQueue {
       settingsStore: options.settingsStore,
       myName: options.myName,
       projectTitle: options.projectTitle,
+      repoState: options.repoState,
       clock: options.clock,
     });
     this.queue = new GenerationQueue({

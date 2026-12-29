@@ -6,8 +6,9 @@ import { contextDocument, omittedItemCount } from '../flow/bundle-context';
 import type { RunRecord } from '../generation/generation-run';
 import type { Preparation, PrepareContext, RunReading, TargetAdapter, TargetFailure, TargetRun } from '../generation/target-adapter';
 import type { Clock } from '../ports/clock';
+import type { RepoGitState } from '../repos/repo-git-state';
 import type { SettingsStore } from '../ports/settings-store';
-import { draftOutputSchema, readDraftOutput, sentenceCount, type ContextFailureReason, type Draft, type DraftOutput } from './draft';
+import { draftOutputSchema, readDraftOutput, sentenceCount, type ContextFailureReason, type Draft, type DraftOutput, type DraftRepositoryState } from './draft';
 import { checkDraftOutput } from './draft-check';
 import { draftInputDocument, draftInstructions, type RegenerationInput, type RunDataSource } from './draft-input';
 
@@ -50,6 +51,8 @@ export interface FlowTargetAdapterOptions {
   myName: () => string | null;
   /** Flow 프로젝트 이름. 모르면 `null`. */
   projectTitle: (projectId: string) => Promise<string | null>;
+  /** 저장소의 HEAD 커밋과 커밋하지 않은 변경 유무를 읽는다. 초안에만 남기고 에이전트에게는 넘기지 않는다. */
+  repoState: (repository: string) => Promise<RepoGitState>;
   /** 초안을 만든 시각을 읽는 시계. */
   clock: Clock;
 }
@@ -141,7 +144,10 @@ export class FlowTargetAdapter implements TargetAdapter<FlowTargetTypes> {
 
     /** 이번 생성의 입력. */
     const input = await this.generationInput(prepared);
-    return { kind: 'ready', next: { kind: 'run', run: this.draftRun(input, runRepos.repos) } };
+    /** 실행을 시작할 때의 저장소 상태. */
+    const repositoryStates = await this.repositoryStates(runRepos.repos);
+    if (context.stopped()) return { kind: 'skipped' };
+    return { kind: 'ready', next: { kind: 'run', run: this.draftRun(input, runRepos.repos, repositoryStates) } };
   }
 
   async save(bundleId: number, mentionSet: string, draft: Draft, runs: readonly RunRecord[]): Promise<boolean> {
@@ -158,6 +164,16 @@ export class FlowTargetAdapter implements TargetAdapter<FlowTargetTypes> {
 
   async addRuns(bundleId: number, runs: readonly RunRecord[]): Promise<void> {
     await this.options.bundles.addRuns(bundleId, runs);
+  }
+
+  /** 저장소마다 git 상태를 읽는다. 읽지 못한 저장소는 모름으로 두고 초안 만들기를 막지 않는다. */
+  private repositoryStates(repositories: readonly string[]): Promise<DraftRepositoryState[]> {
+    return Promise.all(
+      repositories.map(async (repository) => ({
+        repository,
+        ...(await this.options.repoState(repository).catch(() => ({ headCommit: null, uncommittedChanges: null }))),
+      })),
+    );
   }
 
   /** 데이터 구획에 넣을 Flow 내용과 맥락에서 길이 상한 때문에 뺀 항목 수, 재생성 입력을 만든다. 생성 한 번에 한 번 만든다. */
@@ -182,7 +198,11 @@ export class FlowTargetAdapter implements TargetAdapter<FlowTargetTypes> {
    * 초안 실행. 지침과 비밀 파일 패턴은 실행마다 설정에서 새로 읽어, 설정을 바꾸면 실행 중인 실행은 그대로 끝나고 다음 실행부터 바뀐 값을 쓴다.
    * 첫 저장소가 cwd가 된다. 받은 초안은 출력 검증으로 내용 불일치를 고치고 근거 위치를 확인한 뒤 저장한다.
    */
-  private draftRun(input: FlowGenerationInput, repositories: readonly string[]): TargetRun<FlowTargetTypes, DraftOutput> {
+  private draftRun(
+    input: FlowGenerationInput,
+    repositories: readonly string[],
+    repositoryStates: DraftRepositoryState[],
+  ): TargetRun<FlowTargetTypes, DraftOutput> {
     /** 입력 문서. 다시 실행해도 같은 입력을 넘긴다. */
     const document = draftInputDocument({ ...input.data, repositories, regeneration: input.regeneration });
     /** 요구를 고쳐 다시 만들 때의 고친 요구. 에이전트가 낸 요구를 이것으로 덮어쓴다. */
@@ -217,7 +237,7 @@ export class FlowTargetAdapter implements TargetAdapter<FlowTargetTypes> {
         return {
           kind: 'passed',
           fixes: check.fixes,
-          next: { kind: 'save', result: { ...check.output, repositories: [...repositories], autoSelection: null, createdAt: this.options.clock.now() } },
+          next: { kind: 'save', result: { ...check.output, repositories: [...repositories], repositoryStates, autoSelection: null, createdAt: this.options.clock.now() } },
         };
       },
     };

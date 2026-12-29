@@ -37,6 +37,7 @@ import { GlobalProblems } from '../problems/global-problems';
 import { AccountRecords } from '../account/account-records';
 import { FlowAccount } from '../account/flow-account';
 import { MemorySecretStore } from '../fakes/memory-secret-store';
+import type { RepoGitState } from '../repos/repo-git-state';
 import { RepoMappings } from '../repos/repo-mappings';
 import { DRAFT_INSTRUCTIONS } from './draft-input';
 import { draftAgentFrom, DraftQueue, type DraftQueueOptions } from './draft-queue';
@@ -271,6 +272,18 @@ async function setup(queueAgent?: Pick<DraftQueueOptions, 'agent' | 'onAgentChan
     listeners: new Set<() => void>(),
     confirmForRun: async (): Promise<boolean> => agent.connected,
   };
+  /** 저장소마다의 git 상태. 테스트가 바꾼다. 없는 저장소는 읽지 못해 오류를 던진다. */
+  const gitStates = new Map<string, RepoGitState>([
+    [repos.a, { headCommit: 'a'.repeat(40), uncommittedChanges: false }],
+    [repos.b, { headCommit: 'b'.repeat(40), uncommittedChanges: true }],
+  ]);
+  /** 가짜 git 상태 읽기. */
+  const repoState = async (repository: string): Promise<RepoGitState> => {
+    /** 정해 둔 상태. */
+    const state = gitStates.get(repository);
+    if (!state) throw new Error('읽지 못함');
+    return state;
+  };
   /** 초안 대기열을 만든다. 앱을 다시 켤 때처럼 같은 묶음과 포트로 새로 만들 수 있다. */
   const createQueue = () =>
     new DraftQueue({
@@ -288,6 +301,7 @@ async function setup(queueAgent?: Pick<DraftQueueOptions, 'agent' | 'onAgentChan
       stateStore,
       myName: () => FAKE_ME.name,
       projectTitle: (projectId) => repoMappings.projectTitle(projectId),
+      repoState,
       clock,
       logger,
     });
@@ -341,7 +355,7 @@ async function setup(queueAgent?: Pick<DraftQueueOptions, 'agent' | 'onAgentChan
     agent.connected = connected;
     for (const listener of agent.listeners) listener();
   };
-  return { clock, flow, stateStore, settingsStore, notifier, problems, bundles, executor, agent, drafts, repos, repoMappings, repoWait, poll, setConnected, restartApp, createQueue };
+  return { clock, flow, stateStore, settingsStore, notifier, problems, bundles, executor, agent, drafts, repos, repoMappings, repoWait, poll, setConnected, restartApp, createQueue, gitStates };
 }
 
 /** 가짜 CLI 경로. 실제 파일은 없고, 연결 확인이 실행할 수 있는 파일로 본다. */
@@ -407,6 +421,45 @@ async function realAgent(tempRoot: string) {
   return { cli, connection, problems, notifier, queueAgent, loginChecks, draftRuns };
 }
 
+describe('초안 실행: 저장소의 커밋 기록', () => {
+  it('초안 실행을 시작할 때 읽을 저장소마다의 HEAD와 커밋하지 않은 변경 유무를 초안에 담고, 다시 만든 초안은 그때의 값으로 바뀌며, 에이전트에게 넘기는 것은 그대로다', async () => {
+    const { executor, bundles, drafts, repos, gitStates, poll } = await setup();
+    executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
+    executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
+
+    await poll(alarm('101'));
+    const [first] = bundles.state();
+
+    expect(first?.draft?.repositoryStates).toEqual([
+      { repository: repos.a, headCommit: 'a'.repeat(40), uncommittedChanges: false },
+      { repository: repos.b, headCommit: 'b'.repeat(40), uncommittedChanges: true },
+    ]);
+
+    gitStates.set(repos.a, { headCommit: 'c'.repeat(40), uncommittedChanges: true });
+    await drafts.regenerate(first!.id, { path: 'again' });
+    await settle();
+
+    expect(bundles.state()[0]?.draft?.repositoryStates?.[0]).toEqual({ repository: repos.a, headCommit: 'c'.repeat(40), uncommittedChanges: true });
+    const [before, after] = executor.requests;
+    expect([after?.input, after?.instructions, after?.outputSchema]).toEqual([before?.input, before?.instructions, before?.outputSchema]);
+    expect(after?.input).not.toContain('c'.repeat(7));
+  });
+
+  it('git 상태를 읽지 못해도 초안은 만들어지고 그 저장소만 모름으로 남는다', async () => {
+    const { executor, bundles, repos, gitStates, poll } = await setup();
+    executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
+    gitStates.delete(repos.b);
+
+    await poll(alarm('101'));
+
+    expect(bundles.state()[0]).toMatchObject({ status: 'ready' });
+    expect(bundles.state()[0]?.draft?.repositoryStates).toEqual([
+      { repository: repos.a, headCommit: 'a'.repeat(40), uncommittedChanges: false },
+      { repository: repos.b, headCommit: null, uncommittedChanges: null },
+    ]);
+  });
+});
+
 describe('초안 실행: 생성 중에서 준비됨으로', () => {
   it('저장소 매핑이 있는 Flow 프로젝트의 멘션 묶음은 생성 중이 되고, 초안 실행이 끝나면 요구·초안·근거·쓴 저장소를 담아 준비됨이 되며 OS 알림을 띄운다', async () => {
     const { executor, bundles, notifier, repos, poll } = await setup();
@@ -448,6 +501,10 @@ describe('초안 실행: 생성 중에서 준비됨으로', () => {
         },
       ],
       repositories: [repos.a, repos.b],
+      repositoryStates: [
+        { repository: repos.a, headCommit: 'a'.repeat(40), uncommittedChanges: false },
+        { repository: repos.b, headCommit: 'b'.repeat(40), uncommittedChanges: true },
+      ],
       // 저장소 매핑으로 정한 저장소라 자동 선택의 내력이 없다.
       autoSelection: null,
       createdAt: NOW,
@@ -3754,6 +3811,7 @@ describe('재시작·재시도·재지정 복구', () => {
       stateStore,
       myName: () => me.name,
       projectTitle: (projectId) => repoMappings.projectTitle(projectId),
+      repoState: async () => ({ headCommit: null, uncommittedChanges: null }),
       clock,
       logger,
     });

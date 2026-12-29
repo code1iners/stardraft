@@ -251,6 +251,8 @@ export interface ExportToastState {
   fileName: string | null;
   /** 새로 만들지 않고 이미 내보낸 파일을 보여 줬는지 여부. */
   existing: boolean;
+  /** 담지 못한 이미지 수. 이미지를 받지 않는 진단은 0이다. */
+  missingImages: number;
 }
 
 /** 되돌리기 토스트. 완료한 묶음이나 진단을 되돌리기로 살릴 수 있게 알린다. */
@@ -415,13 +417,13 @@ function stoppedToastOf(event: AppEvent): Omit<StoppedToastState, 'key'> | null 
 export function exportToastOf(event: AppEvent): Omit<ExportToastState, 'key'> | null {
   switch (event.type) {
     case 'bundle-exported':
-      return { target: { kind: 'draft', id: event.bundleId }, fileName: event.fileName, existing: event.existing };
+      return { target: { kind: 'draft', id: event.bundleId }, fileName: event.fileName, existing: event.existing, missingImages: event.missingImages };
     case 'bundle-export-failed':
-      return { target: { kind: 'draft', id: event.bundleId }, fileName: null, existing: false };
+      return { target: { kind: 'draft', id: event.bundleId }, fileName: null, existing: false, missingImages: 0 };
     case 'diagnosis-exported':
-      return { target: { kind: 'diagnosis', id: event.diagnosisId }, fileName: event.fileName, existing: event.existing };
+      return { target: { kind: 'diagnosis', id: event.diagnosisId }, fileName: event.fileName, existing: event.existing, missingImages: 0 };
     case 'diagnosis-export-failed':
-      return { target: { kind: 'diagnosis', id: event.diagnosisId }, fileName: null, existing: false };
+      return { target: { kind: 'diagnosis', id: event.diagnosisId }, fileName: null, existing: false, missingImages: 0 };
     default:
       return null;
   }

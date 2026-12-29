@@ -27,6 +27,7 @@ export type {
   FlowReplyPage,
   FlowTextComponent,
 } from './flow-api';
+export type { ImageDownload, ImageDownloader, ImageDownloadFailure, ImageDownloadLimits, ImageExtension } from './image-downloader';
 export type { AppNotification, NotificationTarget, Notifier } from './notifier';
 export type { SecretReadResult, SecretStore } from './secret-store';
 export type {

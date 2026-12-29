@@ -1,7 +1,7 @@
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { localDate, namePart, writeExportFile, type ExportedFile } from '../export/export-file';
-import { bullets, evidenceLine, facts, numbered, oneLine, commitBasis, shortHashOf } from '../export/export-markdown';
+import { bullets, evidenceLine, facts, linkTarget, numbered, oneLine, commitBasis, shortHashOf } from '../export/export-markdown';
 import type { DiagnosisReport, DiagnosisReproduction, ReproductionImpossibleReason, SentryDiagnosis } from './sentry-diagnosis';
 
 /** 내보내기에 필요한 것. */
@@ -59,11 +59,6 @@ function reproductionResultText(reproduction: DiagnosisReproduction): string {
   if (reproduction.result === 'success') return '성공';
   if (reproduction.result === 'failure') return '실패';
   return reproduction.impossibleReason ? `불가(${IMPOSSIBLE_REASON_TEXT[reproduction.impossibleReason]})` : '불가';
-}
-
-/** 마크다운 링크의 주소 조각. 경로 조각마다 퍼센트 인코딩해 공백과 괄호가 링크를 깨지 않게 한다. */
-function linkTarget(...segments: string[]): string {
-  return segments.map((segment) => encodeURIComponent(segment).replace(/[()]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)).join('/');
 }
 
 /** 이미지 파일인지 본다. 이미지는 그림으로, 나머지는 링크로 건다. */

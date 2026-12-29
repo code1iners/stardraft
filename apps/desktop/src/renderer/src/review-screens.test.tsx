@@ -2800,12 +2800,16 @@ describe('펼친 창: 진단', () => {
     vi.stubGlobal('window', { stardraft: { send } });
     try {
       /** 새로 내보낸 토스트. */
-      const created = stack({ type: 'bundle-exported', bundleId: 7, fileName: '2026-10-20-웹-문의.md', existing: false });
+      const created = stack({ type: 'bundle-exported', bundleId: 7, fileName: '2026-10-20-웹-문의.md', existing: false, missingImages: 0 });
       expect(textIn(renderToStaticMarkup(created))).toContain('내보냈습니다: 2026-10-20-웹-문의.md 파일 위치 보기 닫기');
       for (const button of pressables(created)) (button.onClick as () => void)();
       expect(send.mock.calls.map(([command]) => command)).toEqual([{ type: 'open-bundle-export', bundleId: 7 }]);
 
-      expect(textIn(renderToStaticMarkup(stack({ type: 'bundle-exported', bundleId: 7, fileName: 'a.md', existing: true })))).toContain('이미 내보냈습니다: a.md 닫기');
+      expect(textIn(renderToStaticMarkup(stack({ type: 'bundle-exported', bundleId: 7, fileName: 'a.md', existing: true, missingImages: 0 })))).toContain('이미 내보냈습니다: a.md 닫기');
+      expect(textIn(renderToStaticMarkup(stack({ type: 'bundle-exported', bundleId: 7, fileName: 'a.md', existing: false, missingImages: 2 })))).toContain(
+        '내보냈습니다: a.md 이미지 2개는 담지 못했습니다. 파일 위치 보기 닫기',
+      );
+      expect(textIn(renderToStaticMarkup(created))).not.toContain('이미지');
       expect(textIn(renderToStaticMarkup(stack({ type: 'bundle-export-failed', bundleId: 7 })))).toContain('내보내지 못했습니다. 내보낼 폴더를 확인해 주세요. 닫기');
     } finally {
       vi.unstubAllGlobals();
@@ -2818,7 +2822,7 @@ describe('펼친 창: 진단', () => {
     vi.stubGlobal('window', { stardraft: { send } });
     try {
       /** 토스트 묶음이 그린 요소. 훅을 쓰지 않아 함수로 직접 부른다. */
-      const element = ToastStack({ bundles: [], undoToast: null, failedToasts: [], stoppedToasts: [], exportToasts: [{ key: 1, target: { kind: 'diagnosis', id: 7 }, fileName: '가짜.md', existing: false }], onUndo: () => {}, onCancelPost: () => {}, onStoppedAction: () => {}, onFailedView: () => {}, onDismiss: () => {} });
+      const element = ToastStack({ bundles: [], undoToast: null, failedToasts: [], stoppedToasts: [], exportToasts: [{ key: 1, target: { kind: 'diagnosis', id: 7 }, fileName: '가짜.md', existing: false, missingImages: 0 }], onUndo: () => {}, onCancelPost: () => {}, onStoppedAction: () => {}, onFailedView: () => {}, onDismiss: () => {} });
       /** 요소 트리에서 조건에 맞는 요소를 모두 찾는다. */
       const find = (node: unknown, match: (props: Record<string, unknown>) => boolean): Record<string, unknown>[] => {
         if (Array.isArray(node)) return node.flatMap((child) => find(child, match));

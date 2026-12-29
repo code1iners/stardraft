@@ -1363,7 +1363,7 @@ export function ToastStack({ bundles, undoToast, failedToasts, stoppedToasts, ex
       ))}
       {exportToasts.map((toast) => (
         <div key={toast.key} className="toast">
-          <span>{exportToastText(toast.fileName, toast.existing)}</span>
+          <span>{exportToastText(toast.fileName, toast.existing, toast.missingImages)}</span>
           {toast.fileName !== null && !toast.existing && (
             <button type="button" className="btn link" onClick={() => sendOpenExport(toast.target)}>
               파일 위치 보기

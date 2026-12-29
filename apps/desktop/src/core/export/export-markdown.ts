@@ -49,3 +49,8 @@ export function evidenceLine(evidence: DraftEvidence, repository: string | null)
 export function facts(entries: readonly (readonly [string, string | null])[]): string {
   return entries.flatMap(([label, value]) => (value === null ? [] : [`- ${label}: ${oneLine(value)}`])).join('\n');
 }
+
+/** 마크다운 링크의 주소 조각. 경로 조각마다 퍼센트 인코딩해 공백과 괄호가 링크를 깨지 않게 한다. */
+export function linkTarget(...segments: string[]): string {
+  return segments.map((segment) => encodeURIComponent(segment).replace(/[()]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)).join('/');
+}

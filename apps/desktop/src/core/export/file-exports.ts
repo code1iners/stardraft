@@ -45,6 +45,7 @@ export class FileExports {
       /** 이번에 할 일. */
       const job = prepare();
       if (!job) return null;
+      /** 같은 내용으로 내보낸 파일 경로와, 새로 만드는 일. */
       const { sameContentPath, create } = job;
       // 같은 내용을 이미 내보냈고 그 파일이 아직 있나요?
       if (sameContentPath && (await fileExists(sameContentPath))) {

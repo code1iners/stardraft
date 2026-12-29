@@ -385,6 +385,7 @@ describe('맥락 수집: 묶음 자리에서 나를 지목한 글', () => {
     flow.addComment(POST_ID, { commentId: '900000103', contents: `${MY_MARKUP} 질문`, registerId: SENDER, registeredDateTime: at(12) });
     flow.addReply(POST_ID, '900000103', { replyId: '9000301', contents: '멘션 없는 대댓글', registerId: SENDER, registeredDateTime: at(13) });
     flow.addReply(POST_ID, '900000103', { replyId: '9000302', contents: `${MY_MARKUP} 하나 더`, registerId: SENDER, registeredDateTime: at(14) });
+    flow.addReply(POST_ID, '900000103', { replyId: '9000303', contents: `${MY_MARKUP} 이 화면이요`, registerId: SENDER, registeredDateTime: at(15), systemCode: 'S13', attachments: ['화면.png'] });
 
     /** 본문 묶음의 결과. */
     const post = await collectBundleContext(flow, bundle('-1', [mention()]), NOW, [ME]);
@@ -395,6 +396,7 @@ describe('맥락 수집: 묶음 자리에서 나를 지목한 글', () => {
     expect(thread.ok && thread.myMentions).toEqual([
       { postId: POST_ID, remarkId: '900000103', replyId: '-1' },
       { postId: POST_ID, remarkId: '900000103', replyId: '9000302' },
+      { postId: POST_ID, remarkId: '900000103', replyId: '9000303' },
     ]);
 
     flow.editPost(POST_ID, [{ contents: '본문', mentions: [] }]);

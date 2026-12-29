@@ -19,7 +19,10 @@ const OTHER_COMMENT_LIMIT = 20;
 /** 다른 댓글마다 담는 대댓글 수. 댓글과 함께 받은 처음 10개다. */
 const OTHER_REPLY_LIMIT = 10;
 
-/** 첨부가 붙은 글에 Flow가 붙이는 `systemCode`. 이미지(`S13`), 파일(`S14`), 둘 다(`S20`)다. 진짜 시스템 댓글의 코드는 이 밖의 값이다. */
+/**
+ * 첨부가 붙은 글에 Flow가 붙이는 `systemCode`. 이미지(`S13`), 파일(`S14`), 둘 다(`S20`)다.
+ * `S13`만 실제 응답에서 보았고 나머지는 Flow의 공개 클라이언트 코드에서 추정했으므로, 이 코드만으로 사람 글이라고 보지 않는다.
+ */
 const ATTACHMENT_CODES: ReadonlySet<string> = new Set(['S13', 'S14', 'S20']);
 
 /** 맥락의 글 하나가 갖는 값. 게시물 본문, 댓글, 대댓글이 함께 갖는다. 쓴 사람의 사용자 ID는 받는 사람에만 쓰고 맥락 문서와 화면에는 넣지 않는다. */
@@ -72,7 +75,7 @@ export interface BundleContext {
   /** 대상 댓글 스레드가 아닌 댓글 가운데 최근 20개. 오래된 것부터다. 본문 묶음이면 본문 아래의 댓글이 모두 여기에 든다. */
   otherComments: ContextComment[];
   /** 첨부가 붙은 댓글을 거르지 않고 모았다는 표시. 첨부가 붙은 댓글을 시스템 댓글로 보고 빼던 때 저장한 맥락에는 없다. */
-  attachmentRemarks?: true;
+  includesAttachmentRemarks?: true;
 }
 
 /** 맥락을 모으지 못한 이유. Flow API 실패이거나, 대상 댓글 스레드의 머리 댓글이 목록에 없다. */
@@ -233,7 +236,7 @@ export async function collectBundleContext(api: FlowApi, bundle: ContextTarget, 
           .filter(isHumanRemark)
           .map((reply) => remarkOf(reply.replyId, reply)),
       })),
-    attachmentRemarks: true,
+    includesAttachmentRemarks: true,
   };
   return {
     ok: true,

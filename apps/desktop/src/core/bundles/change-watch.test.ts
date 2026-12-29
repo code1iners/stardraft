@@ -258,6 +258,7 @@ describe('변화 감시: 원문 수정과 지켜볼 범위', () => {
 async function asBeforeUpdate({ stateStore, bundles, bundleId }: Awaited<ReturnType<typeof setup>>, filteredIds: readonly string[]): Promise<void> {
   /** 지금 묶음. */
   const bundle = bundles.get(bundleId)!;
+  /** 그때도 저장하던 맥락의 값. */
   const { fetchedAt, post, targetThread, otherComments } = bundle.context!;
   /** 그때 걸러지지 않은 글인지 본다. */
   const kept = ({ id }: { id: string }) => !filteredIds.includes(id);

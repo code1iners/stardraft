@@ -238,8 +238,8 @@ describe('게시를 누를 때의 확인: 화면에 없던 변화', () => {
     /** 변화 감시까지 한 묶음. 비교 기준은 09:01, 감시 내용은 09:02에 조회했다. */
     const watched = bundles.get(bundleId)!;
     /** 첨부 댓글을 거르던 때 저장한 맥락의 모양. */
-    const old = ({ fetchedAt, post, targetThread, otherComments }: NonNullable<typeof watched.context>) => ({ fetchedAt, post, targetThread, otherComments });
-    await stateStore.saveBundle({ ...watched, context: old(watched.context!), watchedContext: old(watched.watchedContext!) });
+    const asOldContext = ({ fetchedAt, post, targetThread, otherComments }: NonNullable<typeof watched.context>) => ({ fetchedAt, post, targetThread, otherComments });
+    await stateStore.saveBundle({ ...watched, context: asOldContext(watched.context!), watchedContext: asOldContext(watched.watchedContext!) });
     await bundles.load();
     flow.addReply(POST_ID, '700', { replyId: '801', contents: '이 화면이요', registerId: COLLEAGUE, registeredDateTime: '20261020085500', systemCode: 'S13', attachments: ['화면.png'] });
 

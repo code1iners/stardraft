@@ -6,6 +6,7 @@ import type { BundledMention, BundleStatus, MentionBundle, UnsavedBundle } from 
 import { MentionBundles } from '../bundles/mention-bundles';
 import { FakeClock } from '../fakes/fake-clock';
 import { FAKE_ME, FakeFlowApi } from '../fakes/fake-flow-api';
+import { FakeImageDownloader } from '../fakes/fake-image-downloader';
 import { MemoryStateStore } from '../fakes/memory-state-store';
 import { RecordingNotifier } from '../fakes/recording-notifier';
 import { collectBundleContext, contextDocument, type BundleContext, type ContextRemark } from '../flow/bundle-context';
@@ -14,6 +15,7 @@ import { MentionJudge } from '../flow/mention-judgement';
 import { createLogger } from '../logging/logger';
 import { DiagnosisReportFolder } from '../sentry/diagnosis-exports';
 import { FileSettingsStore } from '../storage/file-settings-store';
+import type { FlowImage } from '../ports/flow-api';
 import { SETTINGS_SCHEMA_VERSION } from '../ports/settings-store';
 import type { Draft } from './draft';
 import { DraftExportFolder, DraftExports } from './draft-exports';
@@ -162,8 +164,11 @@ async function setup(seed: UnsavedBundle = readyBundle(), folderSetting?: Pick<E
   const revealed: string[] = [];
   /** Flow 프로젝트 이름과 링크. */
   const source: { projectTitle: string | null; url: string | null } = { projectTitle: '웹 개편', url: 'https://flow.team/l/fake' };
+  /** 이미지 받기. 두지 않은 주소는 열 수 없다. */
+  const images = new FakeImageDownloader();
   /** 초안 내보내기. */
   const exports = new DraftExports({
+    images,
     bundles,
     folder: folderSetting ?? { path: () => folder.current },
     sourceOf: () => source,
@@ -175,7 +180,7 @@ async function setup(seed: UnsavedBundle = readyBundle(), folderSetting?: Pick<E
   });
   /** 내보내고 파일 내용을 읽는다. */
   const exportText = async (): Promise<string> => readFileSync((await exports.export(saved!.id))!.path, 'utf8');
-  return { clock, flow, stateStore, bundles, exports, folder, source, revealed, logLines, id: saved!.id, exportText };
+  return { clock, flow, stateStore, bundles, exports, images, folder, source, revealed, logLines, id: saved!.id, exportText };
 }
 
 /** 문서에서 `## <제목>` 칸의 글. 다음 칸 앞까지다. */
@@ -192,7 +197,7 @@ describe('초안 내보내기: 파일 만들기', () => {
 
     const result = await exports.export(id);
 
-    expect(result).toEqual({ path: join(folder.current, '2026-10-20-웹-개편-가짜-게시물.md'), fileName: '2026-10-20-웹-개편-가짜-게시물.md', existing: false });
+    expect(result).toEqual({ path: join(folder.current, '2026-10-20-웹-개편-가짜-게시물.md'), fileName: '2026-10-20-웹-개편-가짜-게시물.md', existing: false, missingImages: 0 });
     expect(readdirSync(folder.current)).toEqual([result!.fileName]);
     expect(revealed).toEqual([result!.path]);
     expect(bundles.get(id)).toMatchObject({ status: 'ready', processedAt: null, lastExport: { path: result!.path, at: NOW } });
@@ -475,7 +480,7 @@ function image(name: string, key = name) {
 }
 
 describe('초안 내보내기: 글에 붙은 이미지', () => {
-  it('이미지가 있던 글 바로 아래에 [이미지: 이름]을 적고, 이미지는 첨부 이름 줄에서 빼며, 주소는 적지 않는다', async () => {
+  it('받지 못한 이미지는 있던 글 바로 아래에 이름과 까닭을 적고, 이미지는 첨부 이름 줄에서 빼며, 주소는 적지 않는다', async () => {
     const context = threadContext({
       includesImages: true,
       // 본문 이미지는 첨부 이름에 들지 않으므로, 이름이 같은 파일 첨부는 따로 남는다.
@@ -489,9 +494,9 @@ describe('초안 내보내기: 글에 붙은 이미지', () => {
     const markdown = await exportedText(readyBundle({ context }));
     const conversation = section(markdown, '원문과 대화');
 
-    expect(conversation).toContain('> 배포 일정입니다.\n\n[이미지: 화면.png]\n\n[이미지: 이름 없음]\n\n첨부 있음(화면.png)');
-    expect(conversation).toContain('> @테스트 사용자 이 화면처럼 바꿔 주세요.\n\n[이미지: 캡처.png]\n\n첨부 있음(로그.txt)');
-    expect(conversation.endsWith('> 여기도요\n\n[이미지: image.png]\n\n[이미지: image.png]\n\n### 다른 댓글\n\n**댓글 · 김철수 · 2026-10-20 08:50**\n\n(빈 글)\n\n[이미지: 참고 ## 요구.jpg]')).toBe(true);
+    expect(conversation).toContain('> 배포 일정입니다.\n\n[이미지 받지 못함: 화면.png · 열 수 없음]\n\n[이미지 받지 못함: 이름 없음 · 열 수 없음]\n\n첨부 있음(화면.png)');
+    expect(conversation).toContain('> @테스트 사용자 이 화면처럼 바꿔 주세요.\n\n[이미지 받지 못함: 캡처.png · 열 수 없음]\n\n첨부 있음(로그.txt)');
+    expect(conversation.endsWith('> 여기도요\n\n[이미지 받지 못함: image.png · 열 수 없음]\n\n[이미지 받지 못함: image.png · 열 수 없음]\n\n### 다른 댓글\n\n**댓글 · 김철수 · 2026-10-20 08:50**\n\n(빈 글)\n\n[이미지 받지 못함: 참고 ## 요구.jpg · 열 수 없음]')).toBe(true);
     expect(markdown).not.toContain('fake-image');
   });
 
@@ -507,7 +512,7 @@ describe('초안 내보내기: 글에 붙은 이미지', () => {
     const conversation = section(await exportedText(readyBundle({ context })), '원문과 대화');
 
     expect(conversation).toContain('[대댓글 1개 생략]');
-    expect(conversation.match(/\[이미지: [^\]]*\]/g)).toEqual(['[이미지: 남은.png]']);
+    expect(conversation.match(/\[이미지[^\]]*\]/g)).toEqual(['[이미지 받지 못함: 남은.png · 열 수 없음]']);
   });
 
   it('이미지 정보를 저장하기 전의 맥락은 기록되지 않았다고 적고, 정보가 있으면 이미지가 없어도 적지 않는다', async () => {
@@ -529,6 +534,233 @@ describe('초안 내보내기: 글에 붙은 이미지', () => {
     await exports.export(id);
 
     for (const secret of ['캡처.png', 'fake-image']) expect(logLines.join('')).not.toContain(secret);
+  });
+});
+
+/** 크기가 `size`인 가짜 PNG. 내용은 `mark`로 가린다. */
+function png(mark: number, size = 4) {
+  return { bytes: new Uint8Array(size).fill(mark), extension: 'png' as const };
+}
+
+/** 게시물 본문, 멘션 댓글, 대댓글에 이미지가 붙은 묶음. */
+function bundleWithImages({ post = [], target = [], reply = [] }: { post?: FlowImage[]; target?: FlowImage[]; reply?: FlowImage[] }): UnsavedBundle {
+  return readyBundle({
+    context: threadContext({
+      includesImages: true,
+      post: { ...threadContext().post, images: post },
+      targetThread: { ...threadContext().targetThread!, images: target, replies: [remark('701', '여기도요', { images: reply })] },
+    }),
+  });
+}
+
+/** 문서에서 이미지 링크의 주소를 모두 찾아 디코딩한다. */
+function imageLinks(markdown: string): string[] {
+  return [...markdown.matchAll(/!\[(?:\\.|[^\]\\])*\]\(([^)]*)\)/g)].map(([, target]) => decodeURIComponent(target!));
+}
+
+describe('초안 내보내기: 이미지를 받아 담기', () => {
+  it('받은 이미지를 파일과 같은 이름의 폴더에 담고 그 글 바로 아래에 상대 링크로 건다', async () => {
+    const { exports, images, folder, id } = await setup(bundleWithImages({ target: [image('화면 (1).PNG')] }));
+    images.put(image('화면 (1).PNG').url, png(7));
+
+    const result = (await exports.export(id))!;
+    const markdown = readFileSync(result.path, 'utf8');
+
+    expect(result).toMatchObject({ fileName: '2026-10-20-웹-개편-가짜-게시물.md', missingImages: 0 });
+    expect(readdirSync(join(folder.current, '2026-10-20-웹-개편-가짜-게시물'))).toEqual(['01-화면-(1).png']);
+    expect(imageLinks(markdown)).toEqual(['2026-10-20-웹-개편-가짜-게시물/01-화면-(1).png']);
+    expect([...readFileSync(join(folder.current, imageLinks(markdown)[0]!))]).toEqual([7, 7, 7, 7]);
+    expect(section(markdown, '원문과 대화')).toContain('> @테스트 사용자 재시도는 몇 번 하나요?\n\n![화면 (1).PNG](');
+    expect(markdown).not.toContain('fake-image');
+  });
+
+  it('[멘션]이 붙은 글의 이미지부터 문서에 나오는 순서로 최대 10개를 담고, 나머지는 개수 초과로 적는다', async () => {
+    const post = Array.from({ length: 6 }, (_, index) => image(`본문${index}.png`));
+    const target = [image('요청.png')];
+    const reply = Array.from({ length: 6 }, (_, index) => image(`대댓글${index}.png`));
+    const { exports, images, folder, id } = await setup(bundleWithImages({ post, target, reply }));
+    for (const { url } of [...post, ...target, ...reply]) images.put(url, png(1));
+    // 받지 못한 이미지는 담은 개수에 들지 않는다.
+    images.put(post[1]!.url, { failure: 'unavailable' });
+
+    const result = (await exports.export(id))!;
+    const markdown = readFileSync(result.path, 'utf8');
+
+    expect(images.requests.map(({ url }) => url)).toEqual([...target, ...post, ...reply.slice(0, 4)].map(({ url }) => url));
+    expect(readdirSync(join(folder.current, result.fileName.replace('.md', ''))).sort()).toEqual([
+      '01-요청.png', '02-본문0.png', '03-본문2.png', '04-본문3.png', '05-본문4.png', '06-본문5.png', '07-대댓글0.png', '08-대댓글1.png', '09-대댓글2.png', '10-대댓글3.png',
+    ]);
+    expect(markdown.match(/\[이미지 받지 못함[^\]]*\]/g)).toEqual([
+      '[이미지 받지 못함: 본문1.png · 열 수 없음]',
+      '[이미지 받지 못함: 대댓글4.png · 개수 초과]',
+      '[이미지 받지 못함: 대댓글5.png · 개수 초과]',
+    ]);
+    expect(result.missingImages).toBe(3);
+  });
+
+  it('담당 업무면 [담당 업무]가 붙은 본문의 이미지부터 받는다', async () => {
+    const context = threadContext({
+      includesImages: true,
+      post: { ...threadContext().post, images: [image('본문.png')] },
+      targetThread: null,
+      otherComments: [{ ...remark('700', '참고', { images: [image('댓글.png')] }), replies: [] }],
+    });
+    const { exports, images, id } = await setup(assignmentBundle({ context }));
+
+    await exports.export(id);
+
+    expect(images.requests.map(({ url }) => url)).toEqual([image('본문.png').url, image('댓글.png').url]);
+  });
+
+  it('합계 20MB의 남은 용량만큼만 받고, 넘는 이미지는 용량 초과로 적으며 뒤의 작은 이미지는 담는다', async () => {
+    const MB = 1024 * 1024;
+    const post = [image('a.png'), image('b.png'), image('c.png'), image('d.png')];
+    const { exports, images, id } = await setup(bundleWithImages({ post }));
+    images.put(post[0]!.url, png(1, 15 * MB));
+    images.put(post[1]!.url, png(2, 5 * MB + 1));
+    images.put(post[2]!.url, png(3, 5 * MB));
+    images.put(post[3]!.url, png(4, 1));
+
+    const result = (await exports.export(id))!;
+    const markdown = readFileSync(result.path, 'utf8');
+
+    // 남은 용량이 없으면 요청도 보내지 않는다.
+    expect(images.requests.map(({ limits }) => limits.maxBytes)).toEqual([20 * MB, 5 * MB, 5 * MB]);
+    expect(imageLinks(markdown).map((link) => link.split('/')[1])).toEqual(['01-a.png', '02-c.png']);
+    expect(markdown.match(/\[이미지 받지 못함[^\]]*\]/g)).toEqual(['[이미지 받지 못함: b.png · 용량 초과]', '[이미지 받지 못함: d.png · 용량 초과]']);
+    expect(result.missingImages).toBe(2);
+  });
+
+  it('하나에 10초, 전체에 30초까지만 기다리고 남은 이미지는 시간 초과로 적는다', async () => {
+    const post = ['a', 'b', 'c', 'd', 'e'].map((name) => image(`${name}.png`));
+    const { exports, images, clock, id } = await setup(bundleWithImages({ post }));
+    /** 이미지마다 걸리는 시간. */
+    const durations = [10_000, 10_000, 4_000, 6_000];
+    images.beforeReply = () => clock.advance(durations[images.requests.length - 1]!);
+    for (const { url } of post) images.put(url, png(1));
+    images.put(post[0]!.url, { failure: 'timed-out' });
+
+    const markdown = readFileSync((await exports.export(id))!.path, 'utf8');
+
+    expect(images.requests.map(({ limits }) => limits.timeoutMs)).toEqual([10_000, 10_000, 10_000, 6_000]);
+    expect(imageLinks(markdown).map((link) => link.split('/')[1])).toEqual(['01-b.png', '02-c.png', '03-d.png']);
+    expect(markdown.match(/\[이미지 받지 못함[^\]]*\]/g)).toEqual(['[이미지 받지 못함: a.png · 시간 초과]', '[이미지 받지 못함: e.png · 시간 초과]']);
+  });
+
+  it('모두 받지 못해도 까닭을 적은 파일은 생기고 폴더는 만들지 않는다', async () => {
+    const post = [image('a.png'), image('b.png'), image('c.png'), image('d.png')];
+    const { exports, images, folder, id } = await setup(bundleWithImages({ post }));
+    (['unavailable', 'not-image', 'too-large', 'timed-out'] as const).forEach((failure, index) => images.put(post[index]!.url, { failure }));
+
+    const result = (await exports.export(id))!;
+
+    expect(readdirSync(folder.current)).toEqual([result.fileName]);
+    expect(readFileSync(result.path, 'utf8').match(/\[이미지 받지 못함[^\]]*\]/g)).toEqual([
+      '[이미지 받지 못함: a.png · 열 수 없음]',
+      '[이미지 받지 못함: b.png · 이미지가 아님]',
+      '[이미지 받지 못함: c.png · 용량 초과]',
+      '[이미지 받지 못함: d.png · 시간 초과]',
+    ]);
+    expect(result.missingImages).toBe(4);
+  });
+});
+
+describe('초안 내보내기: 이미지를 담은 파일의 이름, 실패, 다시 내보내기', () => {
+  it('이미지 이름은 정리해 쓰고 확장자는 내용으로 가린 것을 붙이며, 이름의 글자가 링크를 깨지 않는다', async () => {
+    const post = [image('', 'a'), image('사진.heic', 'b'), image('](https://evil.test) [x\\.jpeg', 'c'), image(`${'가'.repeat(59)}😀.png`, 'd'), image('../../밖.png', 'e')];
+    const { exports, images, folder, id } = await setup(bundleWithImages({ post }));
+    images.put(post[0]!.url, png(1));
+    images.put(post[1]!.url, { ...png(2), extension: 'jpg' });
+    images.put(post[2]!.url, { ...png(3), extension: 'webp' });
+    images.put(post[3]!.url, { ...png(4), extension: 'gif' });
+    images.put(post[4]!.url, png(5));
+
+    const result = (await exports.export(id))!;
+    const markdown = readFileSync(result.path, 'utf8');
+    const names = ['01-image.png', '02-사진.heic.jpg', '03-](https-evil.test)-[x.webp', `04-${'가'.repeat(59)}.gif`, '05-밖.png'];
+
+    expect(readdirSync(join(folder.current, result.fileName.replace('.md', ''))).sort()).toEqual(names);
+    expect(imageLinks(markdown).map((link) => link.split('/').slice(1).join('/'))).toEqual(names);
+    for (const link of imageLinks(markdown)) expect(existsSync(join(folder.current, link))).toBe(true);
+    expect(markdown).toContain('![\\](https://evil.test) \\[x\\\\.jpeg](');
+  });
+
+  it('게시물 제목이 60자에서 이모지 가운데로 잘려도 이미지 링크가 실제 파일을 가리킨다', async () => {
+    const seed = bundleWithImages({ post: [image('a.png')] });
+    const { exports, images, folder, id } = await setup({ ...seed, postTitle: `${'제'.repeat(59)}😀 문의` });
+    images.put(image('a.png').url, png(1));
+
+    const [link] = imageLinks(readFileSync((await exports.export(id))!.path, 'utf8'));
+
+    expect(existsSync(join(folder.current, link!))).toBe(true);
+  });
+
+  it('마크다운을 쓰다 실패하면 이번에 만든 이미지 폴더도 지우고 오류를 던지며 기록을 남기지 않는다', async () => {
+    const { exports, bundles, images, folder, source, id } = await setup(bundleWithImages({ target: [image('a.png')] }));
+    images.put(image('a.png').url, png(1));
+    /** 마크다운을 쓰는 순간의 폴더. 이미지 폴더가 이미 있었는지 본다. */
+    let before: string[] = [];
+    Object.defineProperty(source, 'url', {
+      get: () => {
+        before = readdirSync(folder.current);
+        throw new Error('쓰지 못함');
+      },
+    });
+
+    await expect(exports.export(id)).rejects.toThrow('쓰지 못함');
+
+    expect(before).toEqual(['2026-10-20-웹-개편-가짜-게시물', '2026-10-20-웹-개편-가짜-게시물.md']);
+    expect(readdirSync(folder.current)).toEqual([]);
+    expect(bundles.get(id)?.lastExport).toBeNull();
+  });
+
+  it('기존 파일을 보일 때는 이미지를 받지 않고, 받은 결과만 달라질 때도 기존 파일을 보인다', async () => {
+    const { exports, images, folder, id } = await setup(bundleWithImages({ target: [image('a.png')] }));
+    const first = (await exports.export(id))!;
+    expect(first.missingImages).toBe(1);
+    images.put(image('a.png').url, png(1));
+
+    await expect(exports.export(id)).resolves.toEqual({ ...first, existing: true, missingImages: 0 });
+
+    expect(images.requests).toHaveLength(1);
+    expect(readdirSync(folder.current)).toEqual([first.fileName]);
+  });
+
+  it('이미지를 받는 사이 답변을 고치면 파일은 누른 순간의 내용이고, 다시 누르면 고친 내용으로 새로 만든다', async () => {
+    const { exports, bundles, images, id } = await setup(bundleWithImages({ target: [image('a.png')] }));
+    images.beforeReply = () => bundles.editDraft(id, '받는 사이 고친 답변');
+
+    const first = (await exports.export(id))!;
+    expect(readFileSync(first.path, 'utf8')).toContain('> 재시도는 세 번입니다. 간격은 1초입니다.');
+    expect(readFileSync(first.path, 'utf8')).not.toContain('받는 사이 고친 답변');
+    expect(bundles.get(id)?.lastExport?.path).toBe(first.path);
+
+    images.beforeReply = () => {};
+    const second = (await exports.export(id))!;
+    expect(second).toMatchObject({ existing: false, fileName: first.fileName.replace('.md', '-2.md') });
+    expect(readFileSync(second.path, 'utf8')).toContain('> 받는 사이 고친 답변');
+  });
+
+  it('이미지를 받는 사이 초안을 다시 만들면 누른 순간의 내용으로 파일을 만들고 기록은 남기지 않는다', async () => {
+    const { exports, bundles, images, id } = await setup(bundleWithImages({ target: [image('a.png')] }));
+    images.put(image('a.png').url, png(1));
+    images.beforeReply = () => bundles.regenerate(id, { path: 'again' });
+
+    const result = (await exports.export(id))!;
+
+    expect(imageLinks(readFileSync(result.path, 'utf8'))).toHaveLength(1);
+    expect(bundles.get(id)).toMatchObject({ status: 'generating', lastExport: null });
+  });
+
+  it('로그에 담지 못한 이미지 수만 남기고 이미지 이름과 주소는 남기지 않는다', async () => {
+    const { exports, images, logLines, id } = await setup(bundleWithImages({ target: [image('캡처.png'), image('비밀.png')] }));
+    images.put(image('캡처.png').url, png(1));
+
+    await exports.export(id);
+    const log = logLines.join('');
+
+    expect(log).toContain('"missingImages":1');
+    for (const secret of ['캡처', '비밀', 'fake-image', 'flow.team']) expect(log).not.toContain(secret);
   });
 });
 

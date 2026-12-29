@@ -302,10 +302,10 @@ export function issueFacts({ issue, origin, detectedAt }: Pick<DiagnosisSnapshot
   return facts.flatMap(([label, value]) => (value === null ? [] : [{ label, value }]));
 }
 
-/** 초안이나 보고서의 내보내기 토스트 글. 내보냈으면 파일 이름을 적고(`fileName`), 내보내지 못했으면 `null`이다. `existing`은 이미 내보낸 파일을 보여 줬는지다. */
-export function exportToastText(fileName: string | null, existing: boolean): string {
+/** 초안이나 보고서의 내보내기 토스트 글. 내보냈으면 파일 이름을 적고(`fileName`), 내보내지 못했으면 `null`이다. `existing`은 이미 내보낸 파일을 보여 줬는지, `missingImages`는 담지 못한 이미지 수다. */
+export function exportToastText(fileName: string | null, existing: boolean, missingImages: number): string {
   if (fileName === null) return '내보내지 못했습니다. 내보낼 폴더를 확인해 주세요.';
-  return existing ? `이미 내보냈습니다: ${fileName}` : `내보냈습니다: ${fileName}`;
+  return `${existing ? '이미 내보냈습니다' : '내보냈습니다'}: ${fileName}${missingImages > 0 ? ` 이미지 ${missingImages}개는 담지 못했습니다.` : ''}`;
 }
 
 /** 완료한 진단의 바닥 줄 글. 보고서도 실패 사유도 없으면 내용을 남기지 않던 때에 완료한 진단이라 지웠다고 알린다. */

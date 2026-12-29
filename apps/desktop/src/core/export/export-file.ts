@@ -71,6 +71,8 @@ export function namePart(text: string): string {
       .replace(/\s+/g, '-')
       .replace(/-{2,}/g, '-')
       .slice(0, NAME_PART_MAX)
+      // 이모지 가운데에서 잘리면 반쪽 글자가 남는다. 디스크의 이름과 달라지고 링크 주소로 바꿀 수도 없어 뺀다.
+      .replace(/\p{Surrogate}/gu, '')
       .replace(/^[.-]+|[.-]+$/g, '')
   );
 }

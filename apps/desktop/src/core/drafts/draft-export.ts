@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { bundleChanges } from '../bundles/bundle-changes';
 import { activeMentions, hasPostedAnswer, type BundledMention, type MentionBundle } from '../bundles/mention-bundle';
 import { localDate, namePart, writeExportFile, type ExportedFile } from '../export/export-file';
-import { bullets, commitBasis, evidenceLine, facts, numbered, oneLine } from '../export/export-markdown';
+import { bullets, commitBasis, evidenceLine, facts, linkTarget, numbered, oneLine } from '../export/export-markdown';
 import {
   attachmentLines,
   byline,
@@ -16,8 +16,11 @@ import {
 } from '../flow/bundle-context';
 import { commentKey, isRemark, mentionWritingKey, POST_WRITING_KEY, replyKey } from '../flow/context-changes';
 import { namedMentionText } from '../flow/mention-markup';
+import type { Clock } from '../ports/clock';
 import type { FlowImage } from '../ports/flow-api';
+import type { ImageDownloader } from '../ports/image-downloader';
 import type { Draft, DraftRepositoryState } from './draft';
+import { collectImages, type ExportedImage, type MissingImageReason } from './draft-images';
 import { bundleEditorText } from './post-body';
 
 /** 묶음이 온 Flow 프로젝트와 원문의 자리. */
@@ -44,6 +47,8 @@ type ExportedItem =
       images: FlowImage[];
       /** 이미지로 싣지 않는 첨부 파일 이름. */
       attachments: string[];
+      /** [멘션]이나 [담당 업무]가 붙은 글인지 여부. 이런 글의 이미지를 먼저 받는다. */
+      requested: boolean;
       /** 초안을 만든 뒤 생기거나 고쳐진 글인지 여부. */
       changedAfterDraft: boolean;
     }
@@ -151,23 +156,47 @@ export interface ExportDraftOptions {
   source: DraftExportSource;
   /** 파일을 만들 폴더. 없으면 만든다. */
   folder: string;
+  /** 이미지 받기. */
+  downloader: ImageDownloader;
+  /** 이미지를 기다리는 시간을 재는 시계. */
+  clock: Clock;
+}
+
+/** 내보낸 작업 지시서. */
+export interface ExportedDraft extends ExportedFile {
+  /** 담지 못한 이미지 수. */
+  missingImages: number;
 }
 
 /**
  * 초안을 작업 지시서 마크다운 파일로 내보낸다. 파일 이름은 `YYYY-MM-DD-<Flow 프로젝트 이름>-<게시물 제목>.md`이고 날짜는 묶음을 만든 날(PC의 시간대)이다.
  * Flow 프로젝트 이름을 모르면 `flow`, 제목이 비면 `post-<게시물 ID>`로 쓴다. 이름 겹침과 실패 처리는 `writeExportFile`의 규칙을 따른다.
+ * 자료에 실은 이미지를 먼저 받아 파일과 같은 이름의 폴더에 담는다. 받지 못한 이미지는 까닭을 적고 이어 간다.
  */
-export function exportDraft({ bundle, content, source, folder }: ExportDraftOptions): Promise<ExportedFile> {
+export async function exportDraft({ bundle, content, source, folder, downloader, clock }: ExportDraftOptions): Promise<ExportedDraft> {
   /** 파일 이름의 Flow 프로젝트 조각. */
   const project = namePart(source.projectTitle ?? '') || 'flow';
   /** 파일 이름의 제목 조각. */
   const title = namePart(content.title) || namePart(`post-${bundle.postId}`);
-  return writeExportFile({
+  /** 이미지마다의 결과. */
+  const images = await collectImages({ images: imagesToDownload(content), downloader, clock });
+  /** 첨부 폴더에 담을 이미지. */
+  const files = [...images.values()].flatMap((image) => ('file' in image ? [image.file] : []));
+  /** 만든 파일. */
+  const exported = await writeExportFile({
     folder,
     baseName: `${localDate(bundle.createdAt)}-${project}-${title}`,
-    attachments: [],
-    markdown: () => draftMarkdown(bundle, content, source),
+    attachments: files,
+    markdown: (name) => draftMarkdown(bundle, content, source, (image) => imageBlock(image, images.get(image), name)),
   });
+  return { ...exported, missingImages: images.size - files.length };
+}
+
+/** 받을 이미지. [멘션]이나 [담당 업무]가 붙은 글의 것이 먼저이고 그다음은 문서에 나오는 순서다. 길이 상한으로 빠진 글의 이미지는 자료에 없다. */
+function imagesToDownload({ threads }: DraftExportContent): FlowImage[] {
+  /** 이미지가 있을 수 있는 글. */
+  const writings = threads.flatMap(({ items }) => items).filter((item) => 'images' in item);
+  return [...writings.filter(({ requested }) => requested), ...writings.filter(({ requested }) => !requested)].flatMap(({ images }) => images);
 }
 
 /** 이름에 대괄호가 한 겹 든 멘션 표기(`@[홍길동[팀장]](사용자 ID)`). 맥락 문서와 함께 쓰는 멘션 표기는 이 이름을 읽지 못한다. */
@@ -250,6 +279,7 @@ function exportedThreads(bundle: DraftedBundle, shown: BundleContext | null): Ex
       images: (writing.images ?? []).map((image) => ({ ...image, name: oneLine(cleanText(image.name)) })),
       // 댓글과 대댓글만 이미지의 이름이 첨부 이름에도 있다.
       attachments: (isRemark(writing) ? withoutImageNames(writing) : writing.attachments).map((name) => oneLine(cleanText(name))),
+      requested: writing.mention || writing.assignment === true,
       changedAfterDraft: marks.length > 0,
     };
   };
@@ -336,14 +366,31 @@ const TASKS = [
   'Flow에 글을 올리지 않는다. 답변은 사람이 검토해 올린다.',
 ].join('\n\n');
 
-/** 글 하나나 생략 표시를 문서의 덩어리로 쓴다. */
-function itemBlocks(item: ExportedItem): string[] {
+/** 이미지를 담지 못한 까닭의 이름. */
+const MISSING_IMAGE_TEXT: Record<MissingImageReason, string> = {
+  unavailable: '열 수 없음',
+  'not-image': '이미지가 아님',
+  'too-large': '용량 초과',
+  'too-many': '개수 초과',
+  'timed-out': '시간 초과',
+};
+
+/** 글 아래의 이미지 하나. 담았으면 `folder`(첨부 폴더 이름) 안의 파일을 상대 링크로 걸고, 담지 못했으면 까닭을 적는다. */
+function imageBlock({ name }: FlowImage, image: ExportedImage | undefined, folder: string): string {
+  /** 문서에 보일 이름. */
+  const label = name || '이름 없음';
+  if (image && 'file' in image) return `![${label.replace(/[\\[\]]/g, '\\$&')}](${linkTarget(folder, image.file.name)})`;
+  return `[이미지 받지 못함: ${label} · ${MISSING_IMAGE_TEXT[image?.missing ?? 'unavailable']}]`;
+}
+
+/** 글 하나나 생략 표시를 문서의 덩어리로 쓴다. 이미지는 `imageOf`가 쓴다. */
+function itemBlocks(item: ExportedItem, imageOf: (image: FlowImage) => string): string[] {
   if ('omitted' in item) return [item.omitted];
   return [
     `**${item.heading}**`,
     quote(item.text),
     ...(item.truncated ? [OMISSION_TEXT.postBody] : []),
-    ...item.images.map(({ name }) => `[이미지: ${name || '이름 없음'}]`),
+    ...item.images.map(imageOf),
     ...attachmentLines(item.attachments, ''),
   ];
 }
@@ -359,9 +406,9 @@ function evidenceSection({ repositories, evidence }: DraftExportContent): string
 
 /**
  * 자료를 코딩 에이전트에게 넘길 작업 지시서로 쓴다. 순서는 제목 → 머리말 → 할 일 → 요구 → 원문과 대화 → 내 답변 → 근거 → 실행 정보다.
- * 사람과 에이전트가 쓴 여러 줄 글은 모두 인용으로 실어 앱이 쓴 글과 가른다.
+ * 사람과 에이전트가 쓴 여러 줄 글은 모두 인용으로 실어 앱이 쓴 글과 가른다. 글에 붙은 이미지는 `imageOf`가 쓴다.
  */
-function draftMarkdown(bundle: DraftedBundle, content: DraftExportContent, source: DraftExportSource): string {
+function draftMarkdown(bundle: DraftedBundle, content: DraftExportContent, source: DraftExportSource, imageOf: (image: FlowImage) => string): string {
   /** 마지막으로 확인한 내용을 조회한 시각. */
   const fetchedAt = (bundle.watchedContext ?? bundle.context)?.fetchedAt;
   /** 초안 이후의 표시가 붙은 글이 있는지 여부. */
@@ -379,7 +426,7 @@ function draftMarkdown(bundle: DraftedBundle, content: DraftExportContent, sourc
     `조회한 시각: ${fetchedAt === undefined ? '모름' : localTime(fetchedAt)}`,
     ...(changedAfterDraft ? [`${ADDED_MARK}이나 ${EDITED_MARK}이 붙은 글이 있다. 요구, 내 답변, 근거는 이 표시가 붙은 글을 반영하지 않았다.`] : []),
     ...(content.imagesRecorded ? [] : ['이 자료에는 이미지가 있었는지 기록되지 않았다.']),
-    ...content.threads.flatMap(({ title, items }) => [`### ${title}`, ...items.flatMap(itemBlocks)]),
+    ...content.threads.flatMap(({ title, items }) => [`### ${title}`, ...items.flatMap((item) => itemBlocks(item, imageOf))]),
     '## 내 답변',
     content.answer.posted ? '이미 Flow에 게시한 답변이다.' : '아직 게시하지 않은 초안이다. 사실로 믿지 말고 코드로 확인한다.',
     quote(content.answer.text),

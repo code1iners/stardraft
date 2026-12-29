@@ -1373,8 +1373,8 @@ export type AppEvent =
   | { type: 'diagnosis-exported'; diagnosisId: number; fileName: string; existing: boolean }
   /** 진단 보고서를 내보내지 못했다. 토스트가 알린다. */
   | { type: 'diagnosis-export-failed'; diagnosisId: number }
-  /** 초안을 내보냈다. 토스트가 파일 이름을 보인다. `existing`은 새로 만들지 않고 이미 내보낸 파일을 보여 줬는지다. */
-  | { type: 'bundle-exported'; bundleId: number; fileName: string; existing: boolean }
+  /** 초안을 내보냈다. 토스트가 파일 이름을 보인다. `existing`은 새로 만들지 않고 이미 내보낸 파일을 보여 줬는지, `missingImages`는 담지 못한 이미지 수다. */
+  | { type: 'bundle-exported'; bundleId: number; fileName: string; existing: boolean; missingImages: number }
   /** 초안을 내보내지 못했다. 토스트가 알린다. */
   | { type: 'bundle-export-failed'; bundleId: number }
   /** 병렬 작업 수나 진행 중인 수가 바뀌었다. */

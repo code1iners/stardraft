@@ -805,7 +805,7 @@ async function exportBundle({ draftExports, windows, logger }: IpcServices, bund
   try {
     /** 새로 만들었거나 이미 있던 파일. 내보낼 수 없는 묶음이면 `null`. */
     const exported = await draftExports.export(bundleId);
-    if (exported) windows.broadcast({ type: 'bundle-exported', bundleId, fileName: exported.fileName, existing: exported.existing });
+    if (exported) windows.broadcast({ type: 'bundle-exported', bundleId, fileName: exported.fileName, existing: exported.existing, missingImages: exported.missingImages });
   } catch (error) {
     logger.warn('draft-exports.failed', { bundleId, ...pathFreeErrorFields(error) });
     windows.broadcast({ type: 'bundle-export-failed', bundleId });

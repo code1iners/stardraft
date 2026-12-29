@@ -24,6 +24,7 @@ import { localPortOpen, Simulators } from '../core/reproduction/simulators';
 import { SentryProjects } from '../core/sentry/sentry-projects';
 import { SentryTargetAdapter } from '../core/sentry/sentry-target-adapter';
 import { readRepoGitState } from '../core/repos/repo-git-state';
+import { FlowImageDownloader } from './flow-image-downloader';
 import { gitStatusReader } from './git-status';
 import { MentionBundles } from '../core/bundles/mention-bundles';
 import { BundleRetention } from '../core/bundles/retention';
@@ -617,6 +618,7 @@ function start(): void {
         const projectOf = projectLookup(repoMappings);
         return { projectTitle: projectOf(bundle.projectId)?.title || null, url: flowUrlOf(bundle, projectOf) };
       },
+      images: new FlowImageDownloader({ fetch: net.fetch, clock: systemClock }),
       clock: systemClock,
       reveal: (path) => shell.showItemInFolder(path),
       logger,

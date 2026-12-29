@@ -1,5 +1,5 @@
 import type { AppSnapshot, BundleSnapshot, DiagnosisSnapshot } from '../../shared/ipc';
-import { BundleFooter, BundleSections, ManualTag, OpenInFlowButton, PostStatusLine, RunLine, StatusTag, ToastStack } from './BundleDetail';
+import { BundleFooter, BundleSections, ManualTag, OpenInFlowButton, PostStatusLine, RunLine, StatusTag, ToastStack, useRegeneratePane } from './BundleDetail';
 import { GlobalProblemBanner } from './PopoverView';
 import { EditorPickerModal } from './EditorPickerModal';
 import { RepoPickerModal } from './RepoPickerModal';
@@ -53,6 +53,8 @@ export function ReviewContent({ snapshot, initialBundleId = null, initialDiagnos
   const { bundle: selected, diagnosis: shownDiagnosis, movedWhileViewing, selectBundle, selectDiagnosis } = selection;
   /** 진단의 지시 입력. 보고서 위 알림 줄과 바닥 줄이 함께 쓴다. */
   const directivePane = useDirectivePane();
+  /** 초안의 재생성 칸. 바닥 줄이 그리고 초안 아래의 [게시]가 따라 꺼진다. */
+  const regeneratePane = useRegeneratePane();
   /** 초안과 진단에 하는 행동과 토스트. */
   const actions = useReviewActions(selection);
   /** 묶음과 진단에 하는 행동. */
@@ -110,7 +112,7 @@ export function ReviewContent({ snapshot, initialBundleId = null, initialDiagnos
                 </button>
               </header>
               <main className="detail-body">
-                <BundleSections bundle={selected} windowKind="expanded" sections={sections} movedWhileViewing={movedWhileViewing} />
+                <BundleSections bundle={selected} windowKind="expanded" sections={sections} movedWhileViewing={movedWhileViewing} regeneratePane={regeneratePane} onPost={() => post(selected)} />
               </main>
               <BundleFooter
                 bundle={selected}
@@ -118,7 +120,7 @@ export function ReviewContent({ snapshot, initialBundleId = null, initialDiagnos
                 onRestore={() => restore(selected.id)}
                 onCancel={() => cancel(selected.id)}
                 onRetry={() => retry(selected.id)}
-                onPost={() => post(selected)}
+                regeneratePane={regeneratePane}
                 onCancelPost={() => cancelPost(selected.id)}
               />
             </>

@@ -33,11 +33,12 @@ export interface BundleSelection {
 /** 변화 감시가 묶음을 옮기는 처리됨 상태. 보던 묶음이 이 상태가 되면 화면을 넘기지 않는다. */
 const AUTO_PROCESSED: readonly BundleSnapshot['status'][] = ['already-answered', 'source-gone'];
 
-/** 게시하거나 완료한 뒤 넘어가도 검토할 것이 있는 상태. 준비됨과 저장소 확인 필요다. */
+/** 완료한 뒤 넘어가도 검토할 것이 있는 상태. 준비됨과 저장소 확인 필요다. */
 const REVIEWABLE: readonly BundleSnapshot['status'][] = ['ready', 'repo-check-needed'];
 
 /**
  * 창이 보일 묶음과 기억할 선택. 고른 묶음이 있으면 처리됨이 되어도 그 묶음을 보인다.
+ * 게시 중인 묶음을 보고 있으면 고른 것으로 둬, 게시됨이 되어 대기열 뒤로 가도 그대로 보인다.
  * 지난번에 보던 묶음이 보는 사이 변화 감시로 이미 답함·원문 사라짐이 되었으면 다음 묶음으로 넘기지 않고 그 묶음을 고른 것으로 둔다.
  * 그 밖에 고른 묶음이 없거나 사라졌으면 대기열에서 막 떠난 묶음을 뺀 첫 묶음이다. 게시됨은 진단보다 뒤라, 완료하지 않은 진단이 있으면(`hasOpenDiagnosis`)
  * 게시됨으로 넘어가지 않는다. 보일 묶음이 없으면 `null`.
@@ -68,7 +69,7 @@ export function resolveSelection(
   const viewingMoved = moved !== undefined && selected?.id === moved.id;
   /** 다음 선택. 옮겨진 묶음은 고른 것으로 두어, 되돌린 뒤에도 그 묶음에 남는다. */
   const next: Selection = {
-    id: viewingMoved ? moved.id : selection.id,
+    id: viewingMoved || selected?.status === 'posting' ? selected!.id : selection.id,
     skip: leaving,
     shown: selected && { id: selected.id, processed: selected.group === 'processed' },
     moved: viewingMoved ? moved.id : null,
@@ -131,7 +132,7 @@ export function queueItems(bundles: readonly BundleSnapshot[], diagnoses: readon
 }
 
 /**
- * 완료하거나 게시해 떠난 칸에서 넘어갈 칸. 떠나는 칸 뒤의 첫 검토할 칸(준비됨, 저장소 대기)이고, 뒤에 없으면 앞에서 찾는다.
+ * 완료해 떠난 칸에서 넘어갈 칸. 떠나는 칸 뒤의 첫 검토할 칸(준비됨, 저장소 대기)이고, 뒤에 없으면 앞에서 찾는다.
  * 검토할 칸이 없으면 같은 순서로 찾은 게시됨 칸이다. 생성 중이나 실패처럼 그 밖의 칸만 남았으면 바로 뒤, 그것도 없으면 바로 앞이다.
  * 넘어갈 칸이 없으면 `null`.
  */
@@ -167,7 +168,7 @@ export interface ReviewSelection {
   selectBundle: (bundleId: number) => void;
   /** 진단을 고른다. */
   selectDiagnosis: (diagnosisId: number) => void;
-  /** 완료하거나 게시한 칸을 떠난다. 넘어갈 칸은 `itemAfter`가 고르고, 없으면 빈 화면이다. 마지막 묶음을 게시했으면 게시 중 상태가 온 뒤 그 묶음이 다시 보인다. */
+  /** 완료한 칸을 떠난다. 넘어갈 칸은 `itemAfter`가 고르고, 없으면 빈 화면이다. */
   leave: (item: QueueItem) => void;
 }
 
@@ -287,7 +288,7 @@ export interface ReviewActions {
   cancel: (bundleId: number) => void;
   /** 실패 묶음을 다시 시도한다. 묶음은 생성 중이 되어 그대로 보인다. */
   retry: (bundleId: number) => void;
-  /** [게시]·[다시 게시]. 5초 카운트다운을 시작하고 다음 검토할 칸으로 넘어간다. 카운트다운은 게시 토스트에 보인다. */
+  /** [게시]·[다시 게시]. 5초 카운트다운을 시작하고 그 묶음에 머문다. */
   post: (bundle: BundleSnapshot) => void;
   /** 카운트다운 중인 게시를 취소하고 그 묶음을 보인다. */
   cancelPost: (bundleId: number) => void;
@@ -301,7 +302,7 @@ export interface ReviewActions {
 
 /**
  * 작은 창과 펼친 창이 같이 쓰는 초안의 [완료]·[되돌리기]·[취소]·[다시 시도]·[게시]와 진단의 [완료]·[되돌리기]. 상태는 main이 바꾸고, 창은 보이는 것과 토스트만 바꾼다.
- * 생성 취소와 다시 시도는 묶음이 대기열에 남으므로 보고 있는 묶음을 바꾸지 않는다. 게시하거나 완료하면 다음 검토할 칸으로 넘어간다.
+ * 생성 취소와 다시 시도는 묶음이 대기열에 남으므로 보고 있는 묶음을 바꾸지 않는다. 완료하면 다음 검토할 칸으로 넘어간다. 게시하면 그 묶음에 머물러(`resolveSelection`), 카운트다운·게시 중·게시됨이 같은 화면에서 바뀐다.
  */
 export function useReviewActions({
   selectBundle,
@@ -364,7 +365,6 @@ export function useReviewActions({
       void window.stardraft.send({ type: 'retry-bundle', bundleId });
     },
     post: (bundle) => {
-      leave({ kind: 'draft', id: bundle.id });
       void window.stardraft.send({ type: 'post-bundle', bundleId: bundle.id });
     },
     cancelPost: (bundleId) => {

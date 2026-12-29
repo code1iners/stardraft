@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { globalProblemText } from '../../shared/global-problem-text';
 import type { AppSnapshot, GlobalProblemSnapshot } from '../../shared/ipc';
-import { BundleFooter, BundleMeta, BundleSections, ManualTag, StatusTag, ToastStack } from './BundleDetail';
+import { BundleFooter, BundleMeta, BundleSections, ManualTag, StatusTag, ToastStack, useRegeneratePane } from './BundleDetail';
 import { DiagnosisBody, DiagnosisFooter, DiagnosisStatusTag, useDirectivePane } from './DiagnosisDetail';
 import { SetupChecklist } from './Onboarding';
 import { EditorPickerModal } from './EditorPickerModal';
@@ -105,6 +105,8 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
   const { items, bundle: selected, diagnosis: shownDiagnosis, movedWhileViewing, selectBundle, selectDiagnosis } = selection;
   /** 진단의 지시 입력. 보고서 위 알림 줄과 바닥 줄이 함께 쓴다. */
   const directivePane = useDirectivePane();
+  /** 초안의 재생성 칸. 바닥 줄이 그리고 초안 아래의 [게시]가 따라 꺼진다. */
+  const regeneratePane = useRegeneratePane();
   /** 초안과 진단에 하는 행동과 토스트. */
   const actions = useReviewActions(selection);
   /** 묶음과 진단에 하는 행동. */
@@ -160,7 +162,7 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
           />
           <main className="popover-body review-body">
             <BundleMeta bundle={selected} />
-            <BundleSections bundle={selected} windowKind="compact" sections={sections} movedWhileViewing={movedWhileViewing} />
+            <BundleSections bundle={selected} windowKind="compact" sections={sections} movedWhileViewing={movedWhileViewing} regeneratePane={regeneratePane} onPost={() => post(selected)} />
           </main>
           <BundleFooter
             bundle={selected}
@@ -168,7 +170,7 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
             onRestore={() => restore(selected.id)}
             onCancel={() => cancel(selected.id)}
             onRetry={() => retry(selected.id)}
-            onPost={() => post(selected)}
+            regeneratePane={regeneratePane}
             onCancelPost={() => cancelPost(selected.id)}
             windowKind="compact"
           />

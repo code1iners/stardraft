@@ -59,7 +59,7 @@ interface ExportedThread {
 
 /**
  * 작업 지시서에 담을 자료. 이것의 지문으로 지난번에 내보낸 파일과 같은 내용인지 본다.
- * 그래서 같은 내용인데도 달라질 수 있는 값(조회 시각, 완료 여부, 초안을 만든 시각, 늦게 알 수 있는 프로젝트 이름과 링크)은 넣지 않는다.
+ * 그래서 같은 내용인데도 달라질 수 있는 값(조회 시각, 완료 여부, 초안을 만든 시각, 늦게 알 수 있는 Flow 프로젝트 이름과 링크)은 넣지 않는다.
  */
 export interface DraftExportContent {
   /** 담당 업무 초안인지 여부. 아니면 멘션 답변이다. */
@@ -140,10 +140,10 @@ export interface ExportDraftOptions {
 
 /**
  * 초안을 작업 지시서 마크다운 파일로 내보낸다. 파일 이름은 `YYYY-MM-DD-<Flow 프로젝트 이름>-<게시물 제목>.md`이고 날짜는 묶음을 만든 날(PC의 시간대)이다.
- * 프로젝트 이름을 모르면 `flow`, 제목이 비면 `post-<게시물 ID>`로 쓴다. 이름 겹침과 실패 처리는 `writeExportFile`의 규칙을 따른다.
+ * Flow 프로젝트 이름을 모르면 `flow`, 제목이 비면 `post-<게시물 ID>`로 쓴다. 이름 겹침과 실패 처리는 `writeExportFile`의 규칙을 따른다.
  */
 export function exportDraft({ bundle, content, source, folder }: ExportDraftOptions): Promise<ExportedFile> {
-  /** 파일 이름의 프로젝트 조각. */
+  /** 파일 이름의 Flow 프로젝트 조각. */
   const project = namePart(source.projectTitle ?? '') || 'flow';
   /** 파일 이름의 제목 조각. */
   const title = namePart(content.title) || namePart(`post-${bundle.postId}`);
@@ -155,18 +155,25 @@ export function exportDraft({ bundle, content, source, folder }: ExportDraftOpti
   });
 }
 
-/** 줄바꿈 문자를 `\n`으로 맞추고 멘션 표기를 이름으로 바꾼다. 마크다운은 `\r` 하나도 줄바꿈으로 읽으므로 남기면 인용 밖으로 나온다. */
+/** 이름에 대괄호가 한 겹 든 멘션 표기(`@[홍길동[팀장]](사용자 ID)`). 맥락 문서와 함께 쓰는 멘션 표기는 이 이름을 읽지 못한다. */
+const BRACKETED_MENTION_MARKUP = /@\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\([^)\s]*\)/g;
+
+/**
+ * 줄바꿈 문자를 `\n`으로 맞추고 멘션 표기를 이름으로 바꾼다. 마크다운은 `\r` 하나도 줄바꿈으로 읽으므로 남기면 인용 밖으로 나온다.
+ * 파일은 앱 밖으로 나가므로 이름에 대괄호가 들었어도 사용자 ID를 남기지 않는다.
+ */
 function cleanText(text: string): string {
-  return namedMentionText(text).replace(/\r\n?/g, '\n');
+  return namedMentionText(text).replace(BRACKETED_MENTION_MARKUP, '@$1').replace(/\r\n?/g, '\n');
 }
 
 /**
- * 초안을 만든 뒤 생기거나 고쳐진 글. 화면의 변화 표시와 같은 판정에 묶음의 멘션을 더한다.
- * 화면은 합쳐진 새 멘션과 사라진 멘션을 글의 표시 대신 건수로 따로 알리지만, 파일에는 그 알림이 없다. 표시가 없으면 받은 에이전트가 초안에 반영된 글로 읽는다.
+ * 초안을 만든 뒤 생기거나 고쳐진 글. 화면의 변화 표시와 같은 판정에 묶음의 멘션과 되돌릴 때 기록한 내 답을 더한다.
+ * 화면은 합쳐진 새 멘션과 사라진 멘션을 글의 표시 대신 건수로 따로 알리고, 되돌린 뒤에는 이미 본 내 답을 알리지 않는다. 파일에는 그 알림이 없다.
+ * 표시가 없으면 받은 에이전트가 초안에 반영된 글로 읽고, 되돌리기만 해도 표시가 사라져 다른 내용이 된다.
  */
 function changesAfterDraft(bundle: DraftedBundle): ChangesAfterDraft {
-  /** 화면의 변화 표시. */
-  const changes = bundleChanges(bundle);
+  /** 화면의 변화 표시. 내 답도 새 글로 본다. */
+  const changes = bundleChanges({ ...bundle, answers: [] });
   /** 새로 생긴 글의 키. */
   const added = new Set(changes.newWritings);
   /** 고쳐진 글의 키. */

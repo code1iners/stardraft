@@ -61,7 +61,12 @@ export type DiagnosisProgressLookup = (diagnosisId: number) => DiagnosisProgress
 export type CountdownLookup = (bundleId: number) => number | null;
 
 /** 묶음이나 진단을 내보내는 중인지 본다. */
-export type ExportingLookup = (target: { kind: 'draft' | 'diagnosis'; id: number }) => boolean;
+export type ExportingLookup = (target: {
+  /** 대상 종류. */
+  kind: 'draft' | 'diagnosis';
+  /** 묶음 ID나 진단 ID. */
+  id: number;
+}) => boolean;
 
 /** 작은 창과 펼친 창이 그릴 묶음과 진단 상태. `bundles`는 대기열 순서 그대로 넘긴다. 진단은 묶음과 따로 감지한 순서로 넘긴다. */
 export function reviewSnapshot(

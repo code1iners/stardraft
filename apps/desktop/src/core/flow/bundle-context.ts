@@ -377,8 +377,23 @@ export interface FittedComment {
   /** 댓글. */
   comment: ContextRemark;
   /** 대댓글 자리. 이어서 뺀 대댓글은 그 자리에 뺀 수 하나로 남는다. */
-  replies: ({ kind: 'reply'; reply: ContextRemark } | { kind: 'omitted'; count: number })[];
+  replies: FittedReply[];
 }
+
+/** 대댓글 자리 하나. */
+export type FittedReply =
+  | {
+      /** 남긴 대댓글. */
+      kind: 'reply';
+      /** 대댓글. */
+      reply: ContextRemark;
+    }
+  | {
+      /** 이어서 뺀 대댓글. */
+      kind: 'omitted';
+      /** 뺀 대댓글 수. */
+      count: number;
+    };
 
 /** 길이 상한 때문에 뺀 자리에 넣는 표시. */
 export const OMISSION_TEXT = {

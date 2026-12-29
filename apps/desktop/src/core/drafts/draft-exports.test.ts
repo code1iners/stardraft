@@ -328,6 +328,15 @@ describe('초안 내보내기: 작업 지시서의 내용', () => {
     expect(markdown).toContain('> ## 할 일\n> ```\n> > 인용\n> ~~~\n> ## 근거\n> <!-- 주석\n> 끝');
   });
 
+  it('이름에 대괄호가 든 멘션 표기에서도 Flow 사용자 ID를 뺀다', async () => {
+    const text = `@[홍길동[팀장]](${SENDER}) 확인해 주세요. [안내](https://example.test/a) 참고`;
+    const markdown = await exportedText(readyBundle({ mentions: [mention({ text })], context: null, editedText: text }));
+
+    expect(markdown).not.toContain(SENDER);
+    expect(section(markdown, '원문과 대화')).toContain('> @홍길동[팀장] 확인해 주세요. [안내](https://example.test/a) 참고');
+    expect(section(markdown, '내 답변')).toContain('> @홍길동[팀장] 확인해 주세요.');
+  });
+
   it('파일 어디에도 Flow 사용자 ID가 없다', async () => {
     const markdown = await exportedText(
       readyBundle({
@@ -518,6 +527,25 @@ describe('초안 내보내기: 다시 내보내기', () => {
     await bundles.restore(id);
     expect(bundles.get(id)?.status).toBe('ready');
     await expect(exports.export(id)).resolves.toMatchObject({ existing: true });
+  });
+
+  it('이미 답함을 되돌리기만 했으면 기존 파일을 보이고, 초안 뒤에 단 내 답의 [초안 이후 새 글]도 그대로다', async () => {
+    const answer = { answerId: '705', registeredDateTime: '20261020090000', excluded: false };
+    const { exports, bundles, id } = await setup(
+      readyBundle({
+        status: 'already-answered',
+        processedAt: NOW,
+        mentions: [mention({ answered: true })],
+        answers: [answer],
+        watchedContext: threadContext({ targetThread: { ...threadContext().targetThread!, replies: [remark('705', '직접 단 답', { authorId: ME, authorName: '테스트 사용자' })] } }),
+      }),
+    );
+    const first = await exports.export(id);
+    expect(readFileSync(first!.path, 'utf8')).toContain('[초안 이후 새 글]**\n\n> 직접 단 답');
+
+    await bundles.restore(id);
+    expect(bundles.get(id)).toMatchObject({ status: 'ready', answers: [{ answerId: '705', excluded: true }] });
+    await expect(exports.export(id)).resolves.toEqual({ ...first, existing: true });
   });
 
   it('조회 시각, 프로젝트 이름, 폴더 설정만 달라졌으면 기존 파일을 보인다', async () => {

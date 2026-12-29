@@ -768,13 +768,16 @@ function start(): void {
     }
 
     // 저장된 키는 트레이를 띄운 뒤에 읽는다. 업데이트 뒤에는 키체인 재허용을 묻고 답할 때까지 끝나지 않기 때문이다.
-    // 키를 읽으면 감지를 시작한 앱은 바로 알림을 조회한다.
+    // 키를 읽으면 감지를 시작한 앱은 바로 알림을 조회한다. 참여 Flow 프로젝트 목록도 받아 초안을 내보낼 때 이름을 알 수 있게 한다.
     // 초안 대기열도 키를 읽은 뒤에 시작한다. 키를 읽었다는 알림은 따로 없고, 읽기 전에는 맥락을 조회할 수 없기 때문이다.
     // 키를 읽지 못했으면 "키 확인 필요"가 풀릴 때까지 대기열은 멈춰 있다.
     // 응답을 받지 못하고 꺼진 게시도 키를 읽은 뒤에 그 자리를 조회해 올라갔는지 확인한다.
     flowAccount
       .checkStoredKey()
-      .then(syncDetection)
+      .then(() => {
+        syncDetection();
+        void repoMappings.loadProjectsAtStart();
+      })
       .catch((error: unknown) => logger.error('flow-account.stored-key-check-failed', errorFields(error)))
       .finally(() => {
         void draftQueue.start();

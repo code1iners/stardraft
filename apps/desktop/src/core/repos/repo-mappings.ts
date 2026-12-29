@@ -140,6 +140,15 @@ export class RepoMappings {
     };
   }
 
+  /**
+   * 앱을 켤 때 참여 Flow 프로젝트 목록을 한 번 받아 둔다. 초안을 내보낼 때는 Flow를 조회하지 않아 이때 받아 둔 이름을 쓴다.
+   * 쓸 키가 없거나 다른 일이 이미 받았거나 받는 중이면 아무것도 하지 않는다. 받지 못하면 상태에만 남고, 목록이 필요한 다른 일이 다시 받는다.
+   */
+  async loadProjectsAtStart(): Promise<void> {
+    if (this.projects.status === 'loaded' || this.projects.status === 'loading' || !this.options.connectFlow()) return;
+    await this.loadProjects();
+  }
+
   /** 연결된 폴더가 있는지 다시 확인하고 참여 Flow 프로젝트 목록을 다시 받는다. */
   async refresh(): Promise<void> {
     await Promise.all([...this.allPaths()].map((path) => this.check(path)).concat(this.loadProjects()));

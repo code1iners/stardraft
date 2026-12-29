@@ -166,8 +166,14 @@ export function SecretPatternsField({ draftSettings }: DraftSettingsFieldProps) 
   );
 }
 
+/** "초안을 내보낼 폴더" 항목에 넘기는 값. */
+interface DraftFolderFieldProps {
+  /** 초안을 내보낼 폴더. */
+  draftFolder: ExportFolderSnapshot;
+}
+
 /** "초안을 내보낼 폴더". "Sentry" 칸의 보고서 폴더 항목과 모양이 같다. */
-export function DraftFolderField({ draftFolder }: { draftFolder: ExportFolderSnapshot }) {
+export function DraftFolderField({ draftFolder }: DraftFolderFieldProps) {
   return (
     <ExportFolderField
       label="초안을 내보낼 폴더"

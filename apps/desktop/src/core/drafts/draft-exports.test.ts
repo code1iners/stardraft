@@ -714,10 +714,15 @@ async function folderSettings() {
   const settingsPath = join(makeDir(), 'settings.json');
   /** 문서 폴더 아래의 기본 폴더 둘. */
   const documents = makeDir();
+  /** 두 폴더의 기본값. */
   const defaults = { draft: join(documents, 'Reports', 'Flow'), report: join(documents, 'Reports', 'Sentry') };
+  /** 설정 파일에서 두 폴더 설정을 새로 읽는다. */
   const restart = async () => {
+    /** 설정 파일 저장소. */
     const settingsStore = new FileSettingsStore(settingsPath, '0.1.0');
+    /** 초안 폴더 설정. */
     const draft = new DraftExportFolder({ settingsStore, defaultFolder: defaults.draft, logger });
+    /** 보고서 폴더 설정. */
     const report = new DiagnosisReportFolder({ settingsStore, defaultFolder: defaults.report, logger });
     await draft.load();
     await report.load();
@@ -740,13 +745,16 @@ describe('초안을 내보낼 폴더 설정', () => {
   it('폴더를 바꾸면 다음 새 파일부터 그 폴더에 생기고 앱을 다시 켜도 남으며, 보고서 폴더는 그대로다', async () => {
     const { draft, defaults, restart } = await folderSettings();
     const { exports, id } = await setup(readyBundle(), draft);
+    /** 새로 고른 폴더. */
     const picked = makeDir();
 
     await draft.set(picked);
+    /** 폴더를 바꾼 뒤 내보낸 파일. */
     const result = await exports.export(id);
 
     expect(readdirSync(picked)).toEqual([result!.fileName]);
     expect(existsSync(defaults.draft)).toBe(false);
+    /** 다시 켠 앱의 폴더 설정. */
     const again = await restart();
     expect(again.draft.path()).toBe(picked);
     expect(again.report.path()).toBe(defaults.report);
@@ -754,10 +762,12 @@ describe('초안을 내보낼 폴더 설정', () => {
 
   it('보고서 폴더를 바꿔도 초안 폴더는 그대로다', async () => {
     const { report, defaults, restart } = await folderSettings();
+    /** 새로 고른 폴더. */
     const picked = makeDir();
 
     await report.set(picked);
 
+    /** 다시 켠 앱의 폴더 설정. */
     const again = await restart();
     expect(again.report.path()).toBe(picked);
     expect(again.draft.path()).toBe(defaults.draft);
@@ -766,7 +776,9 @@ describe('초안을 내보낼 폴더 설정', () => {
   it('폴더를 바꾼 뒤에도 이미 내보낸 같은 내용은 예전 폴더의 파일을 보인다', async () => {
     const { draft } = await folderSettings();
     const { exports, revealed, id } = await setup(readyBundle(), draft);
+    /** 예전 폴더에 내보낸 파일. */
     const first = (await exports.export(id))!;
+    /** 새로 고른 폴더. */
     const picked = makeDir();
 
     await draft.set(picked);
@@ -778,12 +790,14 @@ describe('초안을 내보낼 폴더 설정', () => {
 
   it('폴더를 열면 없는 폴더를 만들어 열고, 바꾸거나 열지 못해도 로그에 폴더 경로를 남기지 않는다', async () => {
     const { draft, defaults, logLines } = await folderSettings();
+    /** 열어 달라고 한 경로. */
     const opened: string[] = [];
 
     await draft.open(async (path) => (opened.push(path), ''));
     expect(opened).toEqual([defaults.draft]);
     expect(existsSync(defaults.draft)).toBe(true);
 
+    /** 폴더를 만들 수 없게 막는 파일. */
     const blocked = join(makeDir(), 'file');
     writeFileSync(blocked, '');
     await draft.set(join(blocked, 'Flow'));
@@ -791,6 +805,7 @@ describe('초안을 내보낼 폴더 설정', () => {
     await draft.set(defaults.draft);
     await draft.open(async (path) => `${path}를 열 수 없습니다`);
 
+    /** 지금까지의 로그. */
     const log = logLines.join('');
     expect(log).toContain('draft-export-folder.changed');
     expect(log.match(/draft-export-folder\.open-failed/g)).toHaveLength(2);

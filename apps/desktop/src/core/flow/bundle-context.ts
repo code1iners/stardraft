@@ -19,6 +19,12 @@ const OTHER_COMMENT_LIMIT = 20;
 /** 다른 댓글마다 담는 대댓글 수. 댓글과 함께 받은 처음 10개다. */
 const OTHER_REPLY_LIMIT = 10;
 
+/**
+ * 첨부가 붙은 글에 Flow가 붙이는 `systemCode`. 이미지(`S13`), 파일(`S14`), 둘 다(`S20`)다.
+ * `S13`만 실제 응답에서 보았고 나머지는 Flow의 공개 클라이언트 코드에서 추정했으므로, 이 코드만으로 사람 글이라고 보지 않는다.
+ */
+const ATTACHMENT_CODES: ReadonlySet<string> = new Set(['S13', 'S14', 'S20']);
+
 /** 맥락의 글 하나가 갖는 값. 게시물 본문, 댓글, 대댓글이 함께 갖는다. 쓴 사람의 사용자 ID는 받는 사람에만 쓰고 맥락 문서와 화면에는 넣지 않는다. */
 export interface ContextWriting {
   /** 담당 업무 본문의 답변 대상 표시. 직접 멘션 표기와 구별한다. */
@@ -68,6 +74,8 @@ export interface BundleContext {
   targetThread: ContextComment | null;
   /** 대상 댓글 스레드가 아닌 댓글 가운데 최근 20개. 오래된 것부터다. 본문 묶음이면 본문 아래의 댓글이 모두 여기에 든다. */
   otherComments: ContextComment[];
+  /** 첨부가 붙은 댓글을 거르지 않고 모았다는 표시. 첨부가 붙은 댓글을 시스템 댓글로 보고 빼던 때 저장한 맥락에는 없다. */
+  includesAttachmentRemarks?: true;
 }
 
 /** 맥락을 모으지 못한 이유. Flow API 실패이거나, 대상 댓글 스레드의 머리 댓글이 목록에 없다. */
@@ -127,7 +135,7 @@ export type ContextTarget = Pick<MentionBundle, 'postId' | 'remarkId' | 'mention
 
 /**
  * 묶음의 맥락을 Flow에서 새로 조회해 모은다. 게시물, 댓글 전부, 대상 댓글 스레드의 대댓글 전부를 받는다.
- * 시스템 댓글(`systemCode`가 있는 글)은 맥락에 넣지 않고 다른 댓글 20개를 셀 때도 세지 않는다.
+ * 시스템 댓글은 맥락에 넣지 않고 다른 댓글 20개를 셀 때도 세지 않는다. 첨부가 붙은 댓글은 `systemCode`가 있어도 사람 글이라 넣는다.
  * 대상 댓글 스레드는 댓글과 함께 받은 처음 10개 뒤에 대댓글이 더 있으면 대댓글 목록 API로 끝까지 넘긴다.
  * `myIds`(내 사용자 ID들)로 같은 조회에서 묶음 자리의 내 답도 찾는다.
  */
@@ -174,7 +182,7 @@ export async function collectBundleContext(api: FlowApi, bundle: ContextTarget, 
   let myMentions: MentionLocation[] = [{ postId: bundle.postId, remarkId: '-1', replyId: '-1' }].filter((location) => postBody && stillMentions(location));
   if (!postBody) {
     /**
-     * 대상 댓글 스레드의 머리 댓글. 첨부가 있는 사람 글에도 `systemCode`가 붙어 오므로, 거르기 전 전체 목록에서 찾는다.
+     * 대상 댓글 스레드의 머리 댓글. 멘션이 일어난 자리라 `systemCode`가 무엇이든 사람 글로 보고, 거르기 전 전체 목록에서 찾는다.
      * 그래서 여기서 못 찾았다면 Flow 목록에 정말 없는 것이다.
      */
     const head = allComments.find((comment) => comment.commentId === bundle.remarkId);
@@ -185,8 +193,7 @@ export async function collectBundleContext(api: FlowApi, bundle: ContextTarget, 
     /** 묶음의 멘션이 일어난 대댓글 ID. */
     const mentionedReplyIds = new Set(bundle.mentions.filter((mention) => mentionPlaceOf(mention) === 'reply').map((mention) => mention.replyId));
     /**
-     * 사람이 쓴 대댓글. 오래된 것부터다. 머리 댓글처럼 첨부가 있는 사람 글에도 `systemCode`가 붙어 오므로,
-     * 멘션이 일어난 대댓글은 `systemCode`가 있어도 사람 글로 둔다.
+     * 사람이 쓴 대댓글. 오래된 것부터다. 머리 댓글처럼 멘션이 일어난 대댓글은 `systemCode`가 무엇이든 사람 글로 둔다.
      */
     const humanReplies = replies.value
       .filter((reply) => isHumanRemark(reply) || mentionedReplyIds.has(reply.replyId))
@@ -229,6 +236,7 @@ export async function collectBundleContext(api: FlowApi, bundle: ContextTarget, 
           .filter(isHumanRemark)
           .map((reply) => remarkOf(reply.replyId, reply)),
       })),
+    includesAttachmentRemarks: true,
   };
   return {
     ok: true,
@@ -303,9 +311,12 @@ async function allReplies(api: FlowApi, postId: string, commentId: string): Prom
   return walk.ok ? { ok: true, value: replies } : walk;
 }
 
-/** 사람이 쓴 글인지 본다. 시스템 댓글(제목 변경, 업무 상태 변경 등)은 행동한 사람 명의로 와서 사람의 글과 섞이므로 뺀다. */
-function isHumanRemark(remark: FlowRemarkAuthorship): boolean {
-  return remark.systemCode === '';
+/**
+ * 사람이 쓴 글인지 본다. 시스템 댓글(제목 변경, 업무 상태 변경 등)은 행동한 사람 명의로 와서 사람의 글과 섞이므로 뺀다.
+ * 첨부 코드가 붙은 글은 첨부가 실제로 있을 때만 사람 글로 본다. "이미 답함" 판정(`myAnswersAmong`)은 이 규칙을 쓰지 않는다.
+ */
+function isHumanRemark(remark: FlowComment | FlowReply): boolean {
+  return remark.systemCode === '' || (ATTACHMENT_CODES.has(remark.systemCode) && remark.attachments.length > 0);
 }
 
 /** 댓글이나 대댓글을 맥락의 글로 바꾼다. 멘션 표시는 `markContextMentions`가 한다. */

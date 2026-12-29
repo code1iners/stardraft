@@ -93,7 +93,7 @@ export interface FlowRemarkAuthorship {
   registerName: string;
   /** 쓴 시각. Flow 형식(`yyyyMMddHHmmss`) 그대로다. 없으면 빈 문자열. */
   registeredDateTime: string;
-  /** 시스템 댓글(제목 변경, 업무 상태 변경 등)의 종류. 사람이 쓴 글이면 빈 문자열이다. */
+  /** 시스템 댓글(제목 변경, 업무 상태 변경 등)의 종류. 사람이 쓴 글이면 빈 문자열이고, 이미지나 파일이 붙었으면 `S13`·`S14`·`S20`이다. */
   systemCode: string;
 }
 

@@ -188,7 +188,7 @@ describe('맥락 수집: 댓글 스레드 묶음', () => {
     expect(result.ok && result.context.targetThread?.mention).toBe(false);
   });
 
-  it('머리 댓글이 사람 글이어도 첨부 때문에 systemCode(S13)가 붙어 오면 대상 댓글 스레드를 찾는다. 다른 댓글을 셀 때는 그대로 뺀다', async () => {
+  it('머리 댓글이 사람 글이어도 첨부 때문에 systemCode(S13)가 붙어 오면 대상 댓글 스레드를 찾는다. 다른 시스템 댓글은 그대로 뺀다', async () => {
     const flow = new FakeFlowApi();
     flow.addPost({ postId: POST_ID, title: '오류 문의', textComponents: [{ contents: '본문', mentions: [] }] });
     flow.addComment(POST_ID, { commentId: '900000101', contents: '다른 댓글', registeredDateTime: at(1) });
@@ -256,6 +256,108 @@ describe('맥락 수집: 댓글 스레드 묶음', () => {
   });
 });
 
+describe('맥락 수집: 첨부가 붙은 댓글', () => {
+  it.each(['S13', 'S14', 'S20'])('systemCode가 %s이고 첨부가 있으면 대상 댓글 스레드, 다른 댓글, 다른 댓글의 대댓글에 쓴 시각 순서로 넣는다', async (systemCode) => {
+    const flow = new FakeFlowApi();
+    flow.addPost({ postId: POST_ID, title: '오류 문의', textComponents: [{ contents: '본문', mentions: [] }] });
+    // 응답 순서와 쓴 시각 순서를 어긋나게 둔다.
+    flow.addComment(POST_ID, { commentId: '900000101', contents: '나중 댓글', registeredDateTime: at(9) });
+    flow.addComment(POST_ID, { commentId: '900000102', contents: '이 화면이요', registerId: SENDER, registerName: '보낸 사람', registeredDateTime: at(3), systemCode, attachments: ['화면.png'] });
+    flow.addReply(POST_ID, '900000101', { replyId: '9000101', contents: '', registeredDateTime: at(10), systemCode, attachments: ['로그.txt'] });
+    flow.addComment(POST_ID, { commentId: '900000103', contents: `${MY_MARKUP} 질문`, registerId: SENDER, registeredDateTime: at(4) });
+    flow.addReply(POST_ID, '900000103', { replyId: '9000301', contents: '나중 대댓글', registeredDateTime: at(6) });
+    flow.addReply(POST_ID, '900000103', { replyId: '9000302', contents: '여기서 멈춰요', registeredDateTime: at(5), systemCode, attachments: ['멈춤.png', '기록.zip'] });
+
+    const result = await collectBundleContext(flow, bundle('900000103', [mention({ remarkId: '900000103' })]), NOW, [ME]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.context.targetThread?.replies).toMatchObject([
+      { id: '9000302', contents: '여기서 멈춰요', attachments: ['멈춤.png', '기록.zip'], mention: false },
+      { id: '9000301' },
+    ]);
+    expect(result.context.otherComments).toMatchObject([
+      { id: '900000102', authorName: '보낸 사람', contents: '이 화면이요', attachments: ['화면.png'], replies: [] },
+      { id: '900000101', replies: [{ id: '9000101', attachments: ['로그.txt'] }] },
+    ]);
+  });
+
+  it('첨부가 없는 S13·S14·S20과, 첨부가 있어도 다른 코드인 시스템 댓글은 뺀다', async () => {
+    const flow = new FakeFlowApi();
+    flow.addPost({ postId: POST_ID, title: '오류 문의', textComponents: [{ contents: '본문', mentions: [] }] });
+    flow.addComment(POST_ID, { commentId: '900000101', contents: `${MY_MARKUP} 질문`, registerId: SENDER, registeredDateTime: at(1) });
+    flow.addComment(POST_ID, { commentId: '900000102', contents: '다른 댓글', registeredDateTime: at(2) });
+    /** 빠져야 할 글의 코드와 첨부. */
+    const dropped = [
+      { systemCode: 'S13' },
+      { systemCode: 'S14' },
+      { systemCode: 'S20' },
+      { systemCode: 'S45_2^^대기^^진행', attachments: ['화면.png'] },
+      { systemCode: 'S13^^인자', attachments: ['화면.png'] },
+      { systemCode: 'A00^^', attachments: ['화면.png'] },
+    ];
+    for (const [index, remark] of dropped.entries()) {
+      flow.addComment(POST_ID, { commentId: `90000020${index}`, contents: '시스템 댓글', registeredDateTime: at(3 + index), ...remark });
+      flow.addReply(POST_ID, '900000101', { replyId: `900020${index}`, contents: '시스템 대댓글', registeredDateTime: at(3 + index), ...remark });
+      flow.addReply(POST_ID, '900000102', { replyId: `900030${index}`, contents: '시스템 대댓글', registeredDateTime: at(3 + index), ...remark });
+    }
+
+    const result = await collectBundleContext(flow, bundle('900000101', [mention({ remarkId: '900000101' })]), NOW, [ME]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.context.targetThread?.replies).toEqual([]);
+    expect(result.context.otherComments).toMatchObject([{ id: '900000102', replies: [] }]);
+  });
+
+  it('다른 댓글 최근 20개와 맥락 문서의 길이 상한에 함께 센다. 문서에는 글과 첨부 이름이 있다', async () => {
+    const flow = new FakeFlowApi();
+    flow.addPost({ postId: POST_ID, title: '오류 문의', textComponents: [{ contents: `${MY_MARKUP} 본문`, mentions: [ME] }] });
+    // 21개 가운데 가장 오래된 것과 가장 최근 것이 첨부 댓글이다.
+    for (const [index, commentId] of ids(0, 21).entries()) {
+      flow.addComment(POST_ID, {
+        commentId,
+        contents: `댓글 ${index}번`,
+        registerName: '동료',
+        registeredDateTime: at(index),
+        ...(index === 0 || index === 20 ? { systemCode: 'S13', attachments: [`화면${index}.png`] } : {}),
+      });
+    }
+
+    /** 21개일 때의 결과. */
+    const counted = await collectBundleContext(flow, bundle('-1', [mention()]), NOW, [ME]);
+
+    expect(counted.ok).toBe(true);
+    if (!counted.ok) return;
+    expect(counted.context.otherComments.map((comment) => comment.id)).toEqual(ids(1, 20));
+    expect(contextDocument(counted.context).text).toContain('댓글 20번\n');
+    expect(contextDocument(counted.context).text).toContain('화면20.png');
+
+    flow.addComment(POST_ID, { commentId: '900000300', contents: filler('긴 첨부 댓글', CONTEXT_CHAR_LIMIT), registeredDateTime: at(30), systemCode: 'S14', attachments: ['기록.zip'] });
+    /** 첨부 댓글 하나로 상한을 넘겼을 때의 결과. */
+    const long = await collectBundleContext(flow, bundle('-1', [mention()]), NOW, [ME]);
+    expect(long.ok && contextDocument(long.context).omissions.otherComments).toBe(20);
+  });
+
+  it('첨부가 붙은 내 댓글과 대댓글은 맥락에 들어가도 내 답으로 세지 않는다', async () => {
+    const flow = new FakeFlowApi();
+    flow.addPost({ postId: POST_ID, title: '오류 문의', textComponents: [{ contents: '본문', mentions: [] }] });
+    flow.addComment(POST_ID, { commentId: '900000101', contents: `${MY_MARKUP} 질문`, registerId: SENDER, registeredDateTime: at(1) });
+    flow.addReply(POST_ID, '900000101', { replyId: '9000101', contents: '제 화면', registerId: ME, registeredDateTime: at(2), systemCode: 'S13', attachments: ['내화면.png'] });
+    flow.addComment(POST_ID, { commentId: '900000102', contents: '제 화면', registerId: ME, registeredDateTime: at(3), systemCode: 'S13', attachments: ['내화면.png'] });
+
+    /** 본문 묶음의 결과. */
+    const post = await collectBundleContext(flow, bundle('-1', [mention()]), NOW, [ME]);
+    /** 댓글 스레드 묶음의 결과. */
+    const thread = await collectBundleContext(flow, bundle('900000101', [mention({ remarkId: '900000101' })]), NOW, [ME]);
+
+    expect(post.ok && post.context.otherComments.map((comment) => comment.id)).toEqual(['900000101', '900000102']);
+    expect(post.ok && post.myAnswers).toEqual([]);
+    expect(thread.ok && thread.context.targetThread?.replies.map((reply) => reply.id)).toEqual(['9000101']);
+    expect(thread.ok && thread.myAnswers).toEqual([]);
+  });
+});
+
 describe('맥락 수집: 같은 조회에서 찾는 내 답', () => {
   it('본문 묶음이면 게시물에 쓴 내 댓글을, 댓글 스레드 묶음이면 그 스레드의 내 대댓글을 돌려준다. 시스템 댓글과 다른 사람의 글은 내 답이 아니다', async () => {
     const flow = new FakeFlowApi();
@@ -283,6 +385,7 @@ describe('맥락 수집: 묶음 자리에서 나를 지목한 글', () => {
     flow.addComment(POST_ID, { commentId: '900000103', contents: `${MY_MARKUP} 질문`, registerId: SENDER, registeredDateTime: at(12) });
     flow.addReply(POST_ID, '900000103', { replyId: '9000301', contents: '멘션 없는 대댓글', registerId: SENDER, registeredDateTime: at(13) });
     flow.addReply(POST_ID, '900000103', { replyId: '9000302', contents: `${MY_MARKUP} 하나 더`, registerId: SENDER, registeredDateTime: at(14) });
+    flow.addReply(POST_ID, '900000103', { replyId: '9000303', contents: `${MY_MARKUP} 이 화면이요`, registerId: SENDER, registeredDateTime: at(15), systemCode: 'S13', attachments: ['화면.png'] });
 
     /** 본문 묶음의 결과. */
     const post = await collectBundleContext(flow, bundle('-1', [mention()]), NOW, [ME]);
@@ -293,6 +396,7 @@ describe('맥락 수집: 묶음 자리에서 나를 지목한 글', () => {
     expect(thread.ok && thread.myMentions).toEqual([
       { postId: POST_ID, remarkId: '900000103', replyId: '-1' },
       { postId: POST_ID, remarkId: '900000103', replyId: '9000302' },
+      { postId: POST_ID, remarkId: '900000103', replyId: '9000303' },
     ]);
 
     flow.editPost(POST_ID, [{ contents: '본문', mentions: [] }]);

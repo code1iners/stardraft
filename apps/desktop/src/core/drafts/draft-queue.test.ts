@@ -555,6 +555,23 @@ describe('초안 실행: 입력', () => {
     for (const userId of [ME, SENDER, OTHER_SENDER]) expect(input).not.toContain(userId);
   });
 
+  it('멘션 없이 이미지나 파일을 붙여 올린 댓글과 대댓글의 글과 첨부 이름을 맥락에 담고, 진짜 시스템 댓글은 담지 않는다', async () => {
+    const { flow, executor, repos, poll } = await setup();
+    executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
+    flow.addReply(POST_ID, '700', { replyId: '801', contents: '이 화면이요', registerId: OTHER_SENDER, registerName: '다른 사람', registeredDateTime: '20261020085500', systemCode: 'S13', attachments: ['오류화면.png'] });
+    flow.addComment(POST_ID, { commentId: '710', contents: '', registerId: OTHER_SENDER, registerName: '다른 사람', registeredDateTime: '20261020085600', systemCode: 'S14', attachments: ['서버로그.zip'] });
+    flow.addComment(POST_ID, { commentId: '711', contents: '업무 상태를 바꿨습니다.', registerId: OTHER_SENDER, registerName: '다른 사람', registeredDateTime: '20261020085700', systemCode: 'S45_2^^대기^^진행' });
+
+    await poll(alarm('101'));
+
+    /** 입력 문서. */
+    const input = executor.requests[0]?.input ?? '';
+    expect(input).toContain('이 화면이요');
+    expect(input).toContain('오류화면.png');
+    expect(input).toContain('서버로그.zip');
+    expect(input).not.toContain('업무 상태를 바꿨습니다.');
+  });
+
   it('기본 지침 뒤에 추가 지침을 붙이고, 초안 실행 스키마와 함께 첫 저장소를 cwd로, 나머지를 읽기 범위로 넘긴다. 제한 시간은 10분이다', async () => {
     const { executor, repos, settingsStore, poll } = await setup();
     settingsStore.settings.extraInstructions = '  맺음말로 "확인 부탁드립니다"를 붙입니다.  ';

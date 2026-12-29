@@ -1,4 +1,4 @@
-import { answerWritingKey, contextChanges, mentionWritingKey, type ContextChanges } from '../flow/context-changes';
+import { answerWritingKey, attachmentRemarksMissedBy, contextChanges, mentionWritingKey, type ContextChanges } from '../flow/context-changes';
 import { mentionLocationKey } from '../detection/mention';
 import type { BundleContext } from '../flow/bundle-context';
 import type { MentionBundle } from './mention-bundle';
@@ -15,6 +15,7 @@ type ChangeSource = Pick<MentionBundle, 'remarkId' | 'mentions' | 'answers' | 'c
 /**
  * 묶음의 비교 기준과 변화 감시가 마지막으로 조회한 내용을 견준 변화. 초안을 만든 뒤의 새 글과 수정된 원문, 사라진 멘션 수다.
  * 묶음의 멘션(새 멘션으로 따로 알림)과 되돌릴 때 기록한 내 답(사용자가 보고 되돌림)은 새 글로 세지 않는다.
+ * 업데이트 전에 만든 초안이면 그때 이미 있던 첨부 댓글도 새 글로 세지 않는다.
  * 수정되어 내 표기가 빠진 멘션 글은 사라진 멘션으로 알리므로 수정된 글로 세지 않는다.
  * 감시한 내용이나 비교 기준이 없으면 새 글과 수정된 글은 없다.
  */
@@ -41,12 +42,16 @@ export function unseenChanges(shown: ChangeSource, checked: ChangeSource): Bundl
   return { ...changesBetween(screen, checked.watchedContext, checked), goneMentions };
 }
 
-/** `before`와 `after`를 지켜볼 범위 안에서 견준다. 묶음의 멘션 글과 되돌릴 때 기록한 내 답은 새 글로, 사라진 멘션 글은 수정된 글로 세지 않는다. */
+/**
+ * `before`와 `after`를 지켜볼 범위 안에서 견준다. 묶음의 멘션 글과 되돌릴 때 기록한 내 답은 새 글로, 사라진 멘션 글은 수정된 글로 세지 않는다.
+ * 업데이트 전에 만든 초안이면 그때 이미 있던 첨부 댓글도 새 글로 세지 않는다. `before`가 감시 내용이어도 초안을 만든 때를 기준으로 가린다.
+ */
 function changesBetween(before: BundleContext, after: BundleContext, bundle: ChangeSource): ContextChanges {
   /** 새 글로 세지 않는 글의 키. */
   const notNew = new Set([
     ...bundle.mentions.flatMap((mention) => mentionWritingKey(mention) ?? []),
     ...bundle.answers.filter((answer) => answer.excluded).map((answer) => answerWritingKey(bundle, answer.answerId)),
+    ...(bundle.context ? attachmentRemarksMissedBy(bundle.context, after) : []),
   ]);
   /** 사라진 멘션이 일어난 글의 키. */
   const goneWritings = new Set(bundle.mentions.filter((mention) => mention.gone).flatMap((mention) => mentionWritingKey(mention) ?? []));

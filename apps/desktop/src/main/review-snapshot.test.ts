@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ManualCheckState } from '../core/manual-check/manual-check-session';
 import type { BundledMention, MentionBundle } from '../core/bundles/mention-bundle';
 import type { RunRecord } from '../core/drafts/draft';
-import type { BundleContext } from '../core/flow/bundle-context';
+import { FakeFlowApi } from '../core/fakes/fake-flow-api';
+import { collectBundleContext, type BundleContext } from '../core/flow/bundle-context';
 import { POST_BODY_CHAR_LIMIT as CORE_POST_BODY_CHAR_LIMIT } from '../core/drafts/post-body';
 import { POST_BODY_CHAR_LIMIT } from '../shared/ipc';
 import type { SentryDiagnosis } from '../core/sentry/sentry-diagnosis';
@@ -332,6 +333,22 @@ describe('묶음 스냅숏: 스레드 보기', () => {
       ['comment', '동료', false],
       ['reply', '동료', false],
     ]);
+  });
+
+  it('멘션 없이 이미지나 파일을 붙여 올린 대댓글의 글과 첨부 이름을 넘기고, 진짜 시스템 댓글은 넘기지 않는다', async () => {
+    /** 가짜 Flow. */
+    const flow = new FakeFlowApi();
+    flow.addPost({ postId: '90000011', textComponents: [{ contents: '본문', mentions: [] }] });
+    flow.addComment('90000011', { commentId: '700', contents: '@[테스트 사용자](me@example.test) 질문', registeredDateTime: '20261020085000' });
+    flow.addReply('90000011', '700', { replyId: '801', contents: '이 화면이요', registerName: '동료', registeredDateTime: '20261020085500', systemCode: 'S13', attachments: ['화면.png'] });
+    flow.addReply('90000011', '700', { replyId: '802', contents: '업무 상태를 바꿨습니다.', registeredDateTime: '20261020085600', systemCode: 'S45_2^^대기^^진행' });
+    /** 조회한 맥락. */
+    const collected = await collectBundleContext(flow, bundle(), 2_000, ['me@example.test']);
+
+    /** 스냅숏. */
+    const snapshot = bundleSnapshot(bundle({ context: collected.ok ? collected.context : null }), () => null);
+
+    expect(snapshot.thread.slice(2)).toMatchObject([{ authorName: '동료', place: 'reply', text: [{ text: '이 화면이요' }], attachments: ['화면.png'], change: null }]);
   });
 });
 

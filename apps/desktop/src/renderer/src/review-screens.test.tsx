@@ -1406,7 +1406,7 @@ describe('게시됨과 완료함', () => {
     }
   });
 
-  it('[게시]는 그 묶음에 머문 채 게시 명령을 보낸다. 게시됨이 되어 대기열 뒤로 가도 보던 묶음이 그대로다', () => {
+  it('[게시]는 게시 명령만 보내고 그 묶음을 떠나지 않는다', () => {
     /** 일어난 일의 순서. */
     const calls: unknown[] = [];
     vi.stubGlobal('window', { stardraft: { send: (command: unknown) => calls.push(command) } });
@@ -1415,18 +1415,24 @@ describe('게시됨과 완료함', () => {
       let actions: ReviewActions | null = null;
       /** 훅이 돌려준 행동을 꺼내는 화면. */
       const Capture = () => {
-        actions = useReviewActions({ selectBundle: (id) => calls.push(['select', id]), selectDiagnosis: () => {}, leave: (item) => calls.push(['leave', item]) });
+        actions = useReviewActions({ selectBundle: () => {}, selectDiagnosis: () => {}, leave: (item) => calls.push(['leave', item]) });
         return null;
       };
       renderToStaticMarkup(<Capture />);
       actions!.post(READY);
-      expect(calls).toEqual([['select', READY.id], { type: 'post-bundle', bundleId: READY.id }]);
+      expect(calls).toEqual([{ type: 'post-bundle', bundleId: READY.id }]);
     } finally {
       vi.unstubAllGlobals();
     }
-    /** 게시한 묶음이 게시됨이 되어 다른 준비됨 묶음 뒤로 간 대기열. */
-    const reordered: BundleSnapshot[] = [{ ...READY, id: 1 }, { ...READY, status: 'posted', group: 'posted' }];
-    expect(resolveSelection(reordered, { ...NOTHING, id: READY.id }).selected?.id).toBe(READY.id);
+  });
+
+  it('게시 중인 묶음을 보고 있던 창은, 고르지 않고 보던 것이어도 게시됨이 되어 대기열 뒤로 간 그 묶음에 머문다', () => {
+    /** 다른 준비됨 묶음. */
+    const other: BundleSnapshot = { ...READY, id: 1 };
+    // [게시]를 누른 창, 다른 창, 카운트다운 중에 다시 연 창 모두 고른 것 없이 첫 묶음을 보고 있을 수 있다.
+    const sending = resolveSelection([{ ...READY, status: 'posting' }, other], NOTHING);
+    expect(sending.selected?.id).toBe(READY.id);
+    expect(resolveSelection([other, { ...READY, status: 'posted', group: 'posted' }], sending.selection).selected?.id).toBe(READY.id);
   });
 
   it('완료함은 "완료했습니다. 7일이 지나면 지워집니다."와 [되돌리기]를 보인다', () => {

@@ -38,6 +38,7 @@ const REVIEWABLE: readonly BundleSnapshot['status'][] = ['ready', 'repo-check-ne
 
 /**
  * 창이 보일 묶음과 기억할 선택. 고른 묶음이 있으면 처리됨이 되어도 그 묶음을 보인다.
+ * 게시 중인 묶음을 보고 있으면 고른 것으로 둬, 게시됨이 되어 대기열 뒤로 가도 그대로 보인다.
  * 지난번에 보던 묶음이 보는 사이 변화 감시로 이미 답함·원문 사라짐이 되었으면 다음 묶음으로 넘기지 않고 그 묶음을 고른 것으로 둔다.
  * 그 밖에 고른 묶음이 없거나 사라졌으면 대기열에서 막 떠난 묶음을 뺀 첫 묶음이다. 게시됨은 진단보다 뒤라, 완료하지 않은 진단이 있으면(`hasOpenDiagnosis`)
  * 게시됨으로 넘어가지 않는다. 보일 묶음이 없으면 `null`.
@@ -68,7 +69,7 @@ export function resolveSelection(
   const viewingMoved = moved !== undefined && selected?.id === moved.id;
   /** 다음 선택. 옮겨진 묶음은 고른 것으로 두어, 되돌린 뒤에도 그 묶음에 남는다. */
   const next: Selection = {
-    id: viewingMoved ? moved.id : selection.id,
+    id: viewingMoved || selected?.status === 'posting' ? selected!.id : selection.id,
     skip: leaving,
     shown: selected && { id: selected.id, processed: selected.group === 'processed' },
     moved: viewingMoved ? moved.id : null,
@@ -301,7 +302,7 @@ export interface ReviewActions {
 
 /**
  * 작은 창과 펼친 창이 같이 쓰는 초안의 [완료]·[되돌리기]·[취소]·[다시 시도]·[게시]와 진단의 [완료]·[되돌리기]. 상태는 main이 바꾸고, 창은 보이는 것과 토스트만 바꾼다.
- * 생성 취소와 다시 시도는 묶음이 대기열에 남으므로 보고 있는 묶음을 바꾸지 않는다. 완료하면 다음 검토할 칸으로 넘어간다. 게시하면 그 묶음에 머물러, 카운트다운·게시 중·게시됨이 같은 화면에서 바뀐다.
+ * 생성 취소와 다시 시도는 묶음이 대기열에 남으므로 보고 있는 묶음을 바꾸지 않는다. 완료하면 다음 검토할 칸으로 넘어간다. 게시하면 그 묶음에 머물러(`resolveSelection`), 카운트다운·게시 중·게시됨이 같은 화면에서 바뀐다.
  */
 export function useReviewActions({
   selectBundle,
@@ -364,8 +365,6 @@ export function useReviewActions({
       void window.stardraft.send({ type: 'retry-bundle', bundleId });
     },
     post: (bundle) => {
-      // 고르지 않고 대기열 첫 묶음으로 보던 것도 고른 것으로 둬, 게시됨이 되어 뒤로 가도 그대로 보인다.
-      selectBundle(bundle.id);
       void window.stardraft.send({ type: 'post-bundle', bundleId: bundle.id });
     },
     cancelPost: (bundleId) => {

@@ -773,7 +773,7 @@ export function BundleSections({ bundle, windowKind, sections, movedWhileViewing
               draft={draft}
               onCite={handleCite}
               postLabel={bundle.status === 'post-failed' ? '다시 게시' : '게시'}
-              postDisabled={!draft.canPost || footerPaneOf(bundle, regeneratePane) !== null}
+              postDisabled={!draft.canPost || openChoiceOf(bundle, regeneratePane) !== null}
               onPost={onPost}
             />
           </ReviewSectionBlock>
@@ -814,7 +814,7 @@ export function useRegeneratePane(): RegeneratePane {
  * 지금 바닥 줄을 대신하는 칸. 보고 있는 준비됨 묶음에 연 것만 친다. 다른 묶음으로 넘어가거나 준비됨이 아니게 되면 닫힌 것으로 본다.
  * 지시를 쓰는 사이 담당에서 빠지는 등 다시 만들 수 없게 되면 main이 지시를 받지 않으므로 그 칸도 닫힌 것으로 본다. 쓰던 글은 main에 남는다.
  */
-function footerPaneOf(bundle: BundleSnapshot, { pane }: RegeneratePane): RegenerateChoice | null {
+function openChoiceOf(bundle: BundleSnapshot, { pane }: RegeneratePane): RegenerateChoice | null {
   if (bundle.status !== 'ready' || !bundle.draft || pane?.bundleId !== bundle.id) return null;
   if (pane.kind === 'directive' && !bundle.draft.canRegenerate) return null;
   return pane.kind;
@@ -844,12 +844,12 @@ interface BundleFooterProps extends BundleProps {
  * 저장소 대기 묶음은 노란 바닥 줄에 이유와 [저장소를 골라 만들기]·주 버튼([저장소 매핑하기]나 [매핑 고치기])·[완료]를 둔다.
  * 생성 중 묶음은 [취소]만 있고, 실패 묶음은 [다시 시도]와 [완료], 준비됨 묶음은 재생성 메뉴와 [완료]다. 게시 실패 묶음은 [완료]만 있다.
  * 편집해 다시 게시할 수는 있지만 다시 만들지는 않는다.
- * 게시 중 묶음은 카운트다운 중이면 남은 초와 [취소]만, 게시 요청을 보냈으면 결과를 기다린다는 말과 꺼진 [게시]만 있다.
+ * 게시 중 묶음만은 예외로, 카운트다운 중이면 남은 초와 [취소]만, 게시 요청을 보냈으면 결과를 기다린다는 말과 꺼진 [게시]만 있다.
  * 재생성 메뉴에서 지시를 덧붙이기로 하면 바닥 줄이 지시를 쓰는 칸이 되고, 편집한 초안이 있으면 다시 만들기 전에 바닥 줄에서 버릴지 묻는다.
  */
 export function BundleFooter({ bundle, onComplete, onRestore, onCancel, onRetry, regeneratePane, onCancelPost, windowKind = 'expanded' }: BundleFooterProps) {
   /** 지금 바닥 줄을 대신하는 칸. */
-  const openPane = footerPaneOf(bundle, regeneratePane);
+  const openPane = openChoiceOf(bundle, regeneratePane);
   /** 칸을 닫는다. */
   const closePane = regeneratePane.close;
   /** 재생성 메뉴에서 고른 경로를 한다. 편집한 초안이 있으면 먼저 버릴지 묻고, 지시를 덧붙이면 지시를 쓰는 칸을 연다. */

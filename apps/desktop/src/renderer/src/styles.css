@@ -1862,8 +1862,9 @@ button.cite:hover {
   user-select: text;
 }
 
-/* 상세 바닥 줄. 왼쪽에 무시, 처리됨이면 안내와 되돌리기. */
+/* 상세 바닥 줄. 초안은 왼쪽에 무시, 진단은 왼쪽에 내보내기와 오른쪽 끝에 완료. 끝낸 항목이면 안내와 되돌리기. */
 .review-foot {
+  anchor-name: --review-foot;
   font-variant-numeric: tabular-nums;
   flex: none;
   display: flex;
@@ -2019,11 +2020,14 @@ textarea.regen-input {
   gap: 8px;
 }
 
-/* 창 아래 토스트 자리. 게시 토스트와 무시 토스트를 위에서 아래로 쌓는다. */
+/*
+ * 창 아래 토스트 자리. 게시 토스트와 되돌리기 토스트를 위에서 아래로 쌓는다.
+ * 저장소 대기처럼 바닥 줄이 두 줄이어도 글을 가리지 않게 바닥 줄 바로 위에 붙인다. 바닥 줄이 없으면 창 아래에서 60px 위다.
+ */
 .toast-stack {
   position: fixed;
   left: 50%;
-  bottom: 60px;
+  bottom: calc(anchor(--review-foot top, 50px) + 10px);
   z-index: 5;
   display: flex;
   flex-direction: column;
@@ -2034,7 +2038,7 @@ textarea.regen-input {
   pointer-events: none;
 }
 
-/* 게시 카운트다운과 무시 직후에 뜨는 토스트. */
+/* 게시 카운트다운, 무시하거나 완료한 직후에 뜨는 토스트. */
 .toast {
   font-variant-numeric: tabular-nums;
   display: flex;
@@ -2060,7 +2064,7 @@ textarea.regen-input {
   color: #9ec2ff;
 }
 
-/* 게시 실패 토스트의 글. 이름이 길어도 한 줄로 두고 넘치면 줄인다. */
+/* 게시 실패와 되돌리기 토스트의 글. 이름이 길어도 한 줄로 두고 넘치면 줄인다. */
 .toast > .toast-line:not(.visually-hidden) {
   overflow: hidden;
   text-overflow: ellipsis;

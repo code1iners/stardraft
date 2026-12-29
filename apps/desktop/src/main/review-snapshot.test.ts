@@ -1013,7 +1013,8 @@ describe('진단 스냅숏', () => {
       directives: [],
       rediagnosisFailure: null,
       completedAt: null,
-      exported: false,
+      canExport: false,
+      canRestore: false,
       lastExportedPath: null,
       canOpenInSentry: false,
       attachments: [],
@@ -1093,7 +1094,7 @@ describe('진단 스냅숏', () => {
     expect(fresh).toMatchObject({ status: 'queued', rediagnosing: false, report: null });
   });
 
-  it('내보낸 기록은 지금 보고서를 내보냈는지(exported)와 마지막 파일 경로로 넘긴다', () => {
+  it('보고서가 있는 검토 대기와 완료한 진단만 내보낼 수 있다고 넘기고, 마지막으로 내보낸 파일 경로를 함께 넘긴다', () => {
     /** 보고서 생성 시각이 7인 가짜 보고서. */
     const report: NonNullable<SentryDiagnosis['report']> = {
       summary: '요약',
@@ -1108,18 +1109,34 @@ describe('진단 스냅숏', () => {
       attachments: [],
       omittedAttachments: 0,
     };
-    /** 검토 대기 진단. */
-    const ready = (lastExport: SentryDiagnosis['lastExport']) => diagnosis(1, { status: 'ready', repoCheck: null, report, lastExport });
-    const [fresh, same, older] = diagnosisSnapshots([
-      ready(null),
-      ready({ path: '/내보냄/a.md', at: 10, reportCreatedAt: 7 }),
-      ready({ path: '/내보냄/b.md', at: 10, reportCreatedAt: 3 }),
+    /** 내보낸 기록. */
+    const lastExport = { path: '/내보냄/a.md', at: 10, reportCreatedAt: 7 };
+    const snapshots = diagnosisSnapshots([
+      diagnosis(1, { status: 'ready', repoCheck: null, report }),
+      diagnosis(2, { status: 'completed', repoCheck: null, report, completedAt: 7_000, lastExport }),
+      // 다시 진단하는 중이다.
+      diagnosis(3, { status: 'queued', repoCheck: null, report }),
+      // 업데이트 전에 완료해 보고서가 없다. 내보낸 기록만 남았다.
+      diagnosis(4, { status: 'completed', repoCheck: null, completedAt: 7_000, lastExport }),
     ]);
 
-    expect([fresh?.exported, fresh?.lastExportedPath]).toEqual([false, null]);
-    expect([same?.exported, same?.lastExportedPath]).toEqual([true, '/내보냄/a.md']);
-    // 다시 진단으로 보고서가 바뀌면 옛 내보내기는 지금 보고서의 것이 아니지만 마지막 파일 경로는 남는다.
-    expect([older?.exported, older?.lastExportedPath]).toEqual([false, '/내보냄/b.md']);
+    expect(snapshots.map((item) => [item.canExport, item.lastExportedPath])).toEqual([
+      [true, null],
+      [true, '/내보냄/a.md'],
+      [false, null],
+      [false, '/내보냄/a.md'],
+    ]);
+  });
+
+  it('완료한 진단을 되돌릴 수 있는지는 진단 ID로 물은 답을 그대로 넘긴다', () => {
+    const snapshots = diagnosisSnapshots(
+      [diagnosis(1, { status: 'completed', repoCheck: null, completedAt: 7_000 }), diagnosis(2, { status: 'completed', repoCheck: null, completedAt: 7_000 })],
+      undefined,
+      undefined,
+      (id) => id === 1,
+    );
+
+    expect(snapshots.map((item) => item.canRestore)).toEqual([true, false]);
   });
 
   it('[Sentry에서 열기]는 공식 sentry.io 주소가 있을 때만 열 수 있다고 넘기고 주소 자체는 넘기지 않는다', () => {

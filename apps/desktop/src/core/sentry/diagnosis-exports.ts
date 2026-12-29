@@ -6,7 +6,7 @@ import type { SettingsStore } from '../ports/settings-store';
 import { SerialQueue } from '../serial-queue';
 import { exportDiagnosisReport, type ExportedDiagnosisReport } from './diagnosis-export';
 import type { SentryDiagnoses } from './sentry-diagnoses';
-import { hasExportedCurrentReport } from './sentry-diagnosis';
+import { canExportDiagnosis, hasExportedCurrentReport } from './sentry-diagnosis';
 
 /** 보고서를 내보낼 폴더 설정에 필요한 것. */
 export interface DiagnosisReportFolderOptions {
@@ -116,7 +116,7 @@ export interface DiagnosisExportResult extends ExportedDiagnosisReport {
 }
 
 /**
- * 진단 보고서 내보내기. 검토 대기 보고서를 설정의 폴더에 마크다운 파일로 만들고 내보낸 기록을 남기고, 그 파일을 파일 관리자에서 선택해 보인다.
+ * 진단 보고서 내보내기. 검토 대기 보고서와 완료한 진단의 보고서를 설정의 폴더에 마크다운 파일로 만들고 내보낸 기록을 남기고, 그 파일을 파일 관리자에서 선택해 보인다.
  * 선택 동작이라 상태를 바꾸지 않고 몇 번이든 할 수 있다. 같은 보고서를 이미 내보냈고 그 파일이 아직 있으면 새로 만들지 않고 기존 파일을 보인다.
  */
 export class DiagnosisExports {
@@ -126,15 +126,15 @@ export class DiagnosisExports {
   constructor(private readonly options: DiagnosisExportsOptions) {}
 
   /**
-   * 진단의 보고서를 내보낸다. 검토 대기 보고서가 없으면 아무것도 하지 않고 `null`이다.
+   * 진단의 보고서를 내보낸다. 내보낼 수 있는 보고서가 없으면 아무것도 하지 않고 `null`이다.
    * 기존 파일을 보일 때는 파일, 첨부 폴더, 내보낸 기록을 건드리지 않는다. 사용자가 파일을 고쳤을 수 있어서다. 지금 폴더 설정과 다른 곳에 있어도 그 파일을 보인다.
-   * 파일을 만들지 못하면 오류를 던진다. 파일은 만들었지만 기록을 남기지 못한 경우(그사이 완료함)는 파일을 그대로 두고 결과를 돌려준다.
+   * 파일을 만들지 못하면 오류를 던진다. 파일은 만들었지만 기록을 남기지 못한 경우(그사이 다시 진단함)는 파일을 그대로 두고 결과를 돌려준다.
    */
   export(diagnosisId: number): Promise<DiagnosisExportResult | null> {
     return this.lane.run(async () => {
       /** 내보낼 진단. */
       const diagnosis = this.options.diagnoses.get(diagnosisId);
-      if (!diagnosis || diagnosis.status !== 'ready' || diagnosis.report === null) return null;
+      if (!diagnosis || !canExportDiagnosis(diagnosis)) return null;
       /** 마지막으로 내보낸 파일 경로. */
       const lastPath = diagnosis.lastExport?.path;
       // 지금 보고서를 이미 내보냈고 그 파일이 아직 있나요?

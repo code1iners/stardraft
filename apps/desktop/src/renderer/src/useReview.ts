@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { AppEvent, BundleSnapshot, PostStopSnapshot } from '../../shared/ipc';
+import type { AppEvent, BundleSnapshot, DiagnosisSnapshot, PostStopSnapshot } from '../../shared/ipc';
+import { completedToastText } from './diagnosis-text';
 import { ignoredText, postStoppedAction } from './review-text';
 
 /** 카운트다운의 남은 초를 다시 셀 간격(밀리초). 초가 바뀌는 때를 크게 놓치지 않을 만큼 짧다. */
@@ -29,6 +30,8 @@ export interface BundleSelection {
   select: (bundleId: number) => void;
   /** 게시하거나 무시한 묶음을 떠나 다음 준비된 묶음으로 넘어간다. 넘어갈 묶음은 `nextBundleAfter`가 고르고, 없으면 빈 화면이다. */
   leave: (bundleId: number) => void;
+  /** 고른 묶음을 푼다. 대기열 첫 묶음이 보이고, 대기열이 비었으면 빈 화면이다. */
+  clear: () => void;
 }
 
 /** 변화 감시가 묶음을 옮기는 처리됨 상태. 보던 묶음이 이 상태가 되면 화면을 넘기지 않는다. */
@@ -119,6 +122,109 @@ export function useBundleSelection(bundles: readonly BundleSnapshot[], initialBu
     leave: (bundleId) => {
       setSelection((current) => ({ ...current, id: nextBundleAfter(queue, bundleId)?.id ?? null, skip: bundleId, moved: null }));
     },
+    clear: () => setSelection({ id: null, skip: null, shown: null, moved: null }),
+  };
+}
+
+/** 작은 창 대기열의 한 칸. 초안(멘션 묶음)이거나 진단이다. */
+export interface QueueItem {
+  /** 종류. */
+  kind: 'draft' | 'diagnosis';
+  /** 그 종류 안의 ID. */
+  id: number;
+}
+
+/** 작은 창 대기열. 처리되지 않은 묶음 뒤에 완료하지 않은 진단이 감지한 순서로 선다. */
+export function queueItems(bundles: readonly BundleSnapshot[], diagnoses: readonly DiagnosisSnapshot[]): QueueItem[] {
+  return [
+    ...bundles.filter((bundle) => bundle.group !== 'processed').map((bundle): QueueItem => ({ kind: 'draft', id: bundle.id })),
+    ...diagnoses.filter((diagnosis) => diagnosis.status !== 'completed').map((diagnosis): QueueItem => ({ kind: 'diagnosis', id: diagnosis.id })),
+  ];
+}
+
+/**
+ * 진단을 완료하고 떠날 때 넘어갈 칸. 초안을 떠날 때(`nextBundleAfter`)와 같은 규칙을 대기열 전체에 쓴다.
+ * 떠나는 진단 뒤의 첫 검토할 칸(준비됨, 저장소 대기)이고, 뒤에 없으면 앞에서 찾는다. 검토할 칸이 없으면 바로 뒤, 그것도 없으면 바로 앞이다.
+ * 넘어갈 칸이 없으면 `null`.
+ */
+export function itemAfterDiagnosis(bundles: readonly BundleSnapshot[], diagnoses: readonly DiagnosisSnapshot[], diagnosisId: number): QueueItem | null {
+  /** 대기열. */
+  const items = queueItems(bundles, diagnoses);
+  /** 떠나는 진단의 대기열 위치. */
+  const index = items.findIndex((item) => item.kind === 'diagnosis' && item.id === diagnosisId);
+  /** 검토할 칸인지 본다. */
+  const isReviewable = ({ kind, id }: QueueItem) =>
+    REVIEWABLE.some((status) => status === (kind === 'draft' ? bundles.find((bundle) => bundle.id === id) : diagnoses.find((diagnosis) => diagnosis.id === id))?.status);
+  return [...items.slice(index + 1), ...items.slice(0, Math.max(index, 0))].find(isReviewable) ?? items[index + 1] ?? items[index - 1] ?? null;
+}
+
+/** 창에서 고른 초안이나 진단과 대기열. */
+export interface ReviewSelection {
+  /** 작은 창 대기열. */
+  items: QueueItem[];
+  /** 보이는 묶음. 진단을 보이는 동안과 보일 것이 없을 때는 `null`. */
+  bundle: BundleSnapshot | null;
+  /** 보이는 진단. 묶음을 보이는 동안과 보일 것이 없을 때는 `null`. */
+  diagnosis: DiagnosisSnapshot | null;
+  /** 보이는 묶음이 보는 사이 변화 감시로 처리됨이 되었는지 여부. */
+  movedWhileViewing: boolean;
+  /** 묶음을 고른다. 진단 선택은 풀어 그 묶음이 보이게 한다. */
+  selectBundle: (bundleId: number) => void;
+  /** 진단을 고른다. */
+  selectDiagnosis: (diagnosisId: number) => void;
+  /** 게시하거나 무시한 묶음을 떠나 다음 준비된 묶음으로 넘어간다. */
+  leaveBundle: (bundleId: number) => void;
+  /** 완료한 진단을 떠나 다음 검토할 칸으로 넘어간다. 넘어갈 칸은 `itemAfterDiagnosis`가 고르고, 없으면 빈 화면이다. */
+  leaveDiagnosis: (diagnosisId: number) => void;
+}
+
+/**
+ * 작은 창과 펼친 창이 같이 쓰는 선택. 묶음과 진단 가운데 하나를 보인다. 고른 진단이 없거나 목록에서 빠졌으면 묶음을 보이고, 보일 묶음도 없으면
+ * 완료하지 않은 첫 진단을 보인다. 창이 떠 있는 동안 OS 알림을 눌러 main이 진단이나 묶음을 보내면 그 대상으로 바꾼다.
+ */
+export function useReviewSelection(
+  bundles: readonly BundleSnapshot[],
+  diagnoses: readonly DiagnosisSnapshot[],
+  initialBundleId: number | null,
+  initialDiagnosisId: number | null,
+): ReviewSelection {
+  /** 고른 묶음. */
+  const bundleSelection = useBundleSelection(bundles, initialBundleId);
+  /** 고른 진단 ID. 묶음을 고르면 `null`이다. */
+  const [diagnosisId, setDiagnosisId] = useState<number | null>(initialDiagnosisId);
+
+  useEffect(function followRequestedTarget() {
+    return window.stardraft.onEvent((event) => {
+      if (event.type === 'review-diagnosis-requested') setDiagnosisId(event.diagnosisId);
+      if (event.type === 'review-bundle-requested') setDiagnosisId(null);
+    });
+  }, []);
+
+  /** 보이는 진단. */
+  const diagnosis =
+    diagnoses.find((item) => item.id === diagnosisId) ?? (bundleSelection.selected === null ? diagnoses.find((item) => item.status !== 'completed') : undefined) ?? null;
+  /** 묶음을 고른다. */
+  const selectBundle = (bundleId: number) => {
+    setDiagnosisId(null);
+    bundleSelection.select(bundleId);
+  };
+
+  return {
+    items: queueItems(bundles, diagnoses),
+    bundle: diagnosis === null ? bundleSelection.selected : null,
+    diagnosis,
+    movedWhileViewing: bundleSelection.movedWhileViewing,
+    selectBundle,
+    selectDiagnosis: setDiagnosisId,
+    leaveBundle: bundleSelection.leave,
+    leaveDiagnosis: (leavingId) => {
+      /** 넘어갈 칸. */
+      const next = itemAfterDiagnosis(bundles, diagnoses, leavingId);
+      if (next?.kind === 'draft') selectBundle(next.id);
+      else setDiagnosisId(next?.id ?? null);
+      // 넘어갈 칸이 없으면 앞서 골라 둔 처리됨 묶음이 다시 보이지 않게 빈 화면으로 둔다.
+      if (next === null) bundleSelection.clear();
+    },
   };
 }
 
@@ -152,21 +258,21 @@ export interface ExportToastState {
   existing: boolean;
 }
 
-/** 무시 토스트. 되돌리기로 살릴 묶음과 문구다. */
-export interface IgnoreToastState {
-  /** 무시한 묶음 ID. */
-  bundleId: number;
+/** 되돌리기 토스트. 무시한 묶음이나 완료한 진단을 되돌리기로 살릴 수 있게 알린다. */
+export interface UndoToastState {
+  /** 되돌릴 묶음이나 진단. */
+  target: QueueItem;
   /** 토스트 문구. */
   text: string;
 }
 
 /** 닫을 수 있는 토스트의 종류. */
-export type ToastKind = 'ignore' | 'failed' | 'stopped' | 'export';
+export type ToastKind = 'undo' | 'failed' | 'stopped' | 'export';
 
-/** 묶음에 하는 행동과 무시 토스트. */
-export interface BundleActions {
-  /** 보이는 무시 토스트. 없으면 `null`. */
-  toast: IgnoreToastState | null;
+/** 묶음과 진단에 하는 행동과 토스트. */
+export interface ReviewActions {
+  /** 보이는 되돌리기 토스트. 없으면 `null`. */
+  undoToast: UndoToastState | null;
   /** 보이는 게시 실패 토스트. 띄운 순서다. */
   failedToasts: FailedToastState[];
   /** 보이는 멈춘 게시 토스트. 띄운 순서다. */
@@ -177,7 +283,7 @@ export interface BundleActions {
   followStopped: (toast: StoppedToastState) => void;
   /** 게시 실패 토스트의 [보기]를 눌렀다. 토스트를 닫고 그 묶음을 보인다. */
   viewFailed: (toast: FailedToastState) => void;
-  /** 토스트의 [닫기]를 눌렀다. 무시 토스트는 `key`를 쓰지 않는다. */
+  /** 토스트의 [닫기]를 눌렀다. 되돌리기 토스트는 `key`를 쓰지 않는다. */
   dismissToast: (kind: ToastKind, key: number) => void;
   /** 묶음을 무시하고 다음 묶음으로 넘어가며, 되돌릴 수 있는 토스트를 띄운다. */
   ignore: (bundle: BundleSnapshot) => void;
@@ -191,15 +297,26 @@ export interface BundleActions {
   post: (bundle: BundleSnapshot) => void;
   /** 카운트다운 중인 게시를 취소하고 그 묶음을 보인다. */
   cancelPost: (bundleId: number) => void;
+  /** 진단을 완료하고 다음 검토할 칸으로 넘어가며, 되돌릴 수 있는 토스트를 띄운다. */
+  completeDiagnosis: (diagnosis: DiagnosisSnapshot) => void;
+  /** 완료한 진단을 되돌리고 그 진단을 보인다. */
+  restoreDiagnosis: (diagnosisId: number) => void;
+  /** 되돌리기 토스트의 [되돌리기]를 눌렀다. 토스트를 닫고 그 묶음이나 진단을 되돌린다. */
+  undo: (toast: UndoToastState) => void;
 }
 
 /**
- * 작은 창과 펼친 창이 같이 쓰는 [무시]·[되돌리기]·[취소]·[다시 시도]·[게시]. 묶음 상태는 main이 바꾸고, 창은 보이는 묶음과 토스트만 바꾼다.
- * 생성 취소와 다시 시도는 묶음이 대기열에 남으므로 보고 있는 묶음을 바꾸지 않는다. 게시하거나 무시하면 다음 준비된 묶음으로 넘어간다.
+ * 작은 창과 펼친 창이 같이 쓰는 [무시]·[되돌리기]·[취소]·[다시 시도]·[게시]와 진단의 [완료]·[되돌리기]. 상태는 main이 바꾸고, 창은 보이는 것과 토스트만 바꾼다.
+ * 생성 취소와 다시 시도는 묶음이 대기열에 남으므로 보고 있는 묶음을 바꾸지 않는다. 게시하거나 무시하면 다음 준비된 묶음으로, 진단을 완료하면 다음 검토할 칸으로 넘어간다.
  */
-export function useBundleActions({ select, leave }: Pick<BundleSelection, 'select' | 'leave'>): BundleActions {
-  /** 무시 토스트. */
-  const [toast, setToast] = useIgnoreToast();
+export function useReviewActions({
+  selectBundle,
+  selectDiagnosis,
+  leaveBundle,
+  leaveDiagnosis,
+}: Pick<ReviewSelection, 'selectBundle' | 'selectDiagnosis' | 'leaveBundle' | 'leaveDiagnosis'>): ReviewActions {
+  /** 되돌리기 토스트. */
+  const [undoToast, setUndoToast] = useUndoToast();
   /** 게시 실패 토스트. */
   const [failedToasts, dismissFailed] = useEventToasts(failedToastOf);
   /** 멈춘 게시 토스트. */
@@ -208,34 +325,40 @@ export function useBundleActions({ select, leave }: Pick<BundleSelection, 'selec
   const [exportToasts, dismissExport] = useEventToasts(exportToastOf);
   /** 처리됨 묶음을 되돌리고 그 묶음을 보인다. */
   const restore = (bundleId: number) => {
-    setToast(null);
-    select(bundleId);
+    setUndoToast(null);
+    selectBundle(bundleId);
     void window.stardraft.send({ type: 'restore-bundle', bundleId });
+  };
+  /** 완료한 진단을 되돌리고 그 진단을 보인다. */
+  const restoreDiagnosis = (diagnosisId: number) => {
+    setUndoToast(null);
+    selectDiagnosis(diagnosisId);
+    void window.stardraft.send({ type: 'restore-diagnosis', diagnosisId });
   };
 
   return {
-    toast,
+    undoToast,
     failedToasts,
     stoppedToasts,
     exportToasts,
     followStopped: (stopped) => {
       dismissStopped(stopped.key);
       if (postStoppedAction(stopped.stop) === 'restore') restore(stopped.bundleId);
-      else select(stopped.bundleId);
+      else selectBundle(stopped.bundleId);
     },
     viewFailed: (failed) => {
       dismissFailed(failed.key);
-      select(failed.bundleId);
+      selectBundle(failed.bundleId);
     },
     dismissToast: (kind, key) => {
-      if (kind === 'ignore') setToast(null);
+      if (kind === 'undo') setUndoToast(null);
       else if (kind === 'failed') dismissFailed(key);
       else if (kind === 'stopped') dismissStopped(key);
       else dismissExport(key);
     },
     ignore: (bundle) => {
-      leave(bundle.id);
-      setToast({ bundleId: bundle.id, text: ignoredText(bundle) });
+      leaveBundle(bundle.id);
+      setUndoToast({ target: { kind: 'draft', id: bundle.id }, text: ignoredText(bundle) });
       void window.stardraft.send({ type: 'ignore-bundle', bundleId: bundle.id });
     },
     restore,
@@ -246,13 +369,20 @@ export function useBundleActions({ select, leave }: Pick<BundleSelection, 'selec
       void window.stardraft.send({ type: 'retry-bundle', bundleId });
     },
     post: (bundle) => {
-      leave(bundle.id);
+      leaveBundle(bundle.id);
       void window.stardraft.send({ type: 'post-bundle', bundleId: bundle.id });
     },
     cancelPost: (bundleId) => {
-      select(bundleId);
+      selectBundle(bundleId);
       void window.stardraft.send({ type: 'cancel-posting', bundleId });
     },
+    completeDiagnosis: (diagnosis) => {
+      leaveDiagnosis(diagnosis.id);
+      setUndoToast({ target: { kind: 'diagnosis', id: diagnosis.id }, text: completedToastText(diagnosis) });
+      void window.stardraft.send({ type: 'complete-diagnosis', diagnosisId: diagnosis.id });
+    },
+    restoreDiagnosis,
+    undo: ({ target }) => (target.kind === 'draft' ? restore(target.id) : restoreDiagnosis(target.id)),
   };
 }
 
@@ -319,7 +449,7 @@ function useEventToasts<T extends object>(pick: (event: AppEvent) => T | null): 
   return [toasts, (key) => setToasts((current) => current.filter((item) => item.key !== key))];
 }
 
-/** 무시 토스트. [되돌리기]가 있으므로 저절로 사라지지 않고, [닫기]를 누르거나 다른 묶음을 무시해 바뀔 때까지 남는다. */
-function useIgnoreToast(): [IgnoreToastState | null, (toast: IgnoreToastState | null) => void] {
-  return useState<IgnoreToastState | null>(null);
+/** 되돌리기 토스트. [되돌리기]가 있으므로 저절로 사라지지 않고, [닫기]를 누르거나 다른 묶음을 무시하거나 다른 진단을 완료해 바뀔 때까지 남는다. */
+function useUndoToast(): [UndoToastState | null, (toast: UndoToastState | null) => void] {
+  return useState<UndoToastState | null>(null);
 }

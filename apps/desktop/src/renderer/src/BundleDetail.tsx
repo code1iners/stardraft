@@ -51,7 +51,7 @@ import {
 import { exportToastText } from './diagnosis-text';
 import { FooterMenu } from './FooterMenu';
 import { useUnsentDirective } from './useUnsentDirective';
-import { useSecondsLeft, type ExportToastState, type FailedToastState, type IgnoreToastState, type StoppedToastState, type ToastKind } from './useReview';
+import { useSecondsLeft, type ExportToastState, type FailedToastState, type StoppedToastState, type ToastKind, type UndoToastState } from './useReview';
 
 /** 문체 검사에 걸린 문장과 근거 설명 옆에 작게 붙이는 말. */
 const DEVELOPER_TERMS_NOTE = '개발자 용어가 있을 수 있음';
@@ -1242,16 +1242,16 @@ function sendOpenRepoMapping(bundleId: number) {
 interface ToastStackProps {
   /** 묶음 전부. 카운트다운 중인 묶음마다 카운트다운 토스트를 띄운다. */
   bundles: readonly BundleSnapshot[];
-  /** 보이는 무시 토스트. 없으면 `null`. */
-  ignoreToast: IgnoreToastState | null;
+  /** 보이는 되돌리기 토스트. 없으면 `null`. */
+  undoToast: UndoToastState | null;
   /** 보이는 게시 실패 토스트. 띄운 순서다. */
   failedToasts: readonly FailedToastState[];
   /** 보이는 멈춘 게시 토스트. 띄운 순서다. */
   stoppedToasts: readonly StoppedToastState[];
   /** 보이는 보고서 내보내기 토스트. 띄운 순서다. */
   exportToasts: readonly ExportToastState[];
-  /** 무시 토스트의 [되돌리기]를 눌렀다. */
-  onRestore: (bundleId: number) => void;
+  /** 되돌리기 토스트의 [되돌리기]를 눌렀다. */
+  onUndo: (toast: UndoToastState) => void;
   /** 카운트다운 토스트의 [취소]를 눌렀다. */
   onCancelPost: (bundleId: number) => void;
   /** 멈춘 게시 토스트의 [되돌리기]나 [보기]를 눌렀다. */
@@ -1263,13 +1263,13 @@ interface ToastStackProps {
 }
 
 /**
- * 창 아래 토스트 자리. 카운트다운 토스트, 멈춘 게시 토스트, 게시 실패 토스트, 무시 토스트 순으로 쌓는다.
+ * 창 아래 토스트 자리. 카운트다운 토스트, 멈춘 게시 토스트, 게시 실패 토스트, 내보내기 토스트, 되돌리기 토스트 순으로 쌓는다.
  * 자리는 토스트가 없어도 비워 둔 채 그려 둔다. 글과 함께 새로 생기는 안내 영역은 화면 낭독기가 놓치기 쉬워서다.
  * 카운트다운을 뺀 토스트는 오류를 알리거나 행동 버튼이 있으므로 저절로 사라지지 않고 [닫기]로 닫는다.
  * 카운트다운 토스트는 main의 묶음 상태를, 멈춘 게시·게시 실패 토스트는 main의 알림을 따르므로 다른 묶음을 보고 있어도 뜬다.
  * 게시를 누를 때의 확인이 게시를 멈추면 카운트다운 토스트가 사라지고 그 자리에 멈춘 게시 토스트가 뜬다.
  */
-export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, exportToasts, onRestore, onCancelPost, onStoppedAction, onFailedView, onDismiss }: ToastStackProps) {
+export function ToastStack({ bundles, undoToast, failedToasts, stoppedToasts, exportToasts, onUndo, onCancelPost, onStoppedAction, onFailedView, onDismiss }: ToastStackProps) {
   /** 카운트다운 중인 묶음과 카운트다운이 끝날 시각. */
   const countdowns = bundles.flatMap((bundle) => (bundle.posting?.phase === 'countdown' ? [{ bundle, endsAt: bundle.posting.endsAt }] : []));
   /** 게시 실패 토스트와 그 묶음. 그사이 사라진 묶음은 뺀다. */
@@ -1313,7 +1313,7 @@ export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, 
           <ToastCloseButton onClick={() => onDismiss('export', toast.key)} />
         </div>
       ))}
-      {ignoreToast && <IgnoreToast toast={ignoreToast} onRestore={() => onRestore(ignoreToast.bundleId)} onClose={() => onDismiss('ignore', 0)} />}
+      {undoToast && <UndoToast toast={undoToast} onUndo={() => onUndo(undoToast)} onClose={() => onDismiss('undo', 0)} />}
     </div>
   );
 }
@@ -1363,22 +1363,22 @@ function CountdownToast({ bundle, endsAt, onCancel }: CountdownToastProps) {
   );
 }
 
-/** 무시 토스트에 넘기는 값. */
-interface IgnoreToastProps {
+/** 되돌리기 토스트에 넘기는 값. */
+interface UndoToastProps {
   /** 보일 토스트. */
-  toast: IgnoreToastState;
+  toast: UndoToastState;
   /** [되돌리기]를 눌렀다. */
-  onRestore: () => void;
+  onUndo: () => void;
   /** [닫기]를 눌렀다. */
   onClose: () => void;
 }
 
-/** 무시한 직후 창 아래에 뜨는 토스트. [되돌리기]로 살릴 수 있고, [닫기]를 누를 때까지 남는다. */
-function IgnoreToast({ toast, onRestore, onClose }: IgnoreToastProps) {
+/** 묶음을 무시하거나 진단을 완료한 직후 창 아래에 뜨는 토스트. [되돌리기]로 살릴 수 있고, [닫기]를 누를 때까지 남는다. 오류 제목은 길 수 있어 한 줄로 두고 넘치면 줄인다. */
+function UndoToast({ toast, onUndo, onClose }: UndoToastProps) {
   return (
     <div className="toast">
-      <span>{toast.text}</span>
-      <button type="button" className="btn link" onClick={onRestore}>
+      <span className="toast-line">{toast.text}</span>
+      <button type="button" className="btn link" onClick={onUndo}>
         되돌리기
       </button>
       <ToastCloseButton onClick={onClose} />

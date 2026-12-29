@@ -1100,9 +1100,9 @@ export interface DiagnosisSnapshot {
   repoWait: DiagnosisRepoWaitSnapshot | null;
   /** 대기·진행 중의 진행. 대기·진행 중이 아니면 `null`. */
   progress: DiagnosisProgressSnapshot | null;
-  /** 진단 보고서. 검토 대기가 아니면 `null`. */
+  /** 진단 보고서. 검토 대기, 다시 진단하는 중, 검토 대기에서 완료한 진단에 있다. 없으면 `null`. */
   report: DiagnosisReportSnapshot | null;
-  /** 진단 실패의 까닭. 진단 실패가 아니면 `null`. */
+  /** 진단 실패의 까닭. 진단 실패와 진단 실패에서 완료한 진단에 있다. 없으면 `null`. */
   failure: DiagnosisFailureSnapshot | null;
   /** 시간 초과로 실패한 재현하던 진단이라 [재현 없이 다시 시도]를 보일지 여부. */
   canRetryWithoutReproduction: boolean;
@@ -1117,9 +1117,11 @@ export interface DiagnosisSnapshot {
   rediagnosisFailure: DiagnosisFailureSnapshot | null;
   /** 완료한 시각. 완료가 아니면 `null`. */
   completedAt: number | null;
-  /** 지금 보이는 보고서를 내보낸 적이 있는지 여부. 거짓이면 [완료]가 "내보내지 않았습니다" 확인을 거친다. */
-  exported: boolean;
-  /** 마지막으로 내보낸 파일의 경로. 내보낸 적 없으면 `null`. 완료함의 `기록`에 보인다. */
+  /** 보고서를 지금 내보낼 수 있는지 여부. 검토 대기와, 보고서가 남은 완료한 진단이다. */
+  canExport: boolean;
+  /** 완료한 진단을 지금 되돌릴 수 있는지 여부. 완료가 아니거나, 되돌릴 내용이 없거나, 실패였는데 프로젝트 등록이 풀렸으면 거짓이다. */
+  canRestore: boolean;
+  /** 마지막으로 내보낸 파일의 경로. 내보낸 적 없으면 `null`. 완료한 진단의 `오류 정보`(보고서가 없으면 `기록`)에 보인다. */
   lastExportedPath: string | null;
   /** [Sentry에서 열기]로 열 주소가 있는지 여부. 주소는 main이 가지고 있다. */
   canOpenInSentry: boolean;
@@ -1399,9 +1401,11 @@ export type AppCommand =
    * `reproduce`는 "재현도 다시 하기"다. 끄면 읽기 전용으로 돌고 앞선 재현 칸과 첨부를 그대로 옮긴다. 재현을 허용하지 않은 저장소에서는 쓰이지 않는다.
    */
   | { type: 'rediagnose-with-directive'; diagnosisId: number; directive: string; reproduce: boolean }
-  /** 진단을 [완료]한다. 진단 실패와 검토 대기 보고서가 대상이고, 최소 기록만 남기고 본문과 첨부를 지운다. Sentry에는 요청하지 않는다. */
+  /** 진단을 [완료]한다. 진단 실패와 검토 대기 보고서가 대상이고, 7일 동안 내용을 그대로 두어 되돌릴 수 있다. Sentry에는 요청하지 않는다. */
   | { type: 'complete-diagnosis'; diagnosisId: number }
-  /** 검토 대기 보고서를 설정의 폴더에 마크다운 파일로 내보낸다. 끝나면 `diagnosis-exported`나 `diagnosis-export-failed`로 알린다. 상태는 바뀌지 않는다. */
+  /** 완료한 진단을 [되돌리기]한다. 보고서가 있으면 검토 대기, 실패였으면 진단 실패가 되고 진단을 다시 돌리지 않는다. 되돌릴 수 없으면 아무것도 하지 않는다. */
+  | { type: 'restore-diagnosis'; diagnosisId: number }
+  /** 검토 대기나 완료한 진단의 보고서를 설정의 폴더에 마크다운 파일로 내보낸다. 끝나면 `diagnosis-exported`나 `diagnosis-export-failed`로 알린다. 상태는 바뀌지 않는다. */
   | { type: 'export-diagnosis'; diagnosisId: number }
   /** 보고서를 내보낼 폴더를 폴더 선택 창으로 바꾼다. */
   | { type: 'pick-report-folder' }
@@ -1849,6 +1853,7 @@ export function parseAppCommand(value: unknown): AppCommand | null {
     case 'stop-diagnosis':
     case 'rediagnose':
     case 'complete-diagnosis':
+    case 'restore-diagnosis':
     case 'export-diagnosis':
     case 'open-diagnosis-export':
     case 'open-diagnosis-in-sentry':

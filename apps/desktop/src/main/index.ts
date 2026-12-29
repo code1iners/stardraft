@@ -191,7 +191,7 @@ function start(): void {
       problems: globalProblems,
     });
     await sentryConnection.load();
-    /** 진단 첨부 파일 폴더. 완료할 때 그 진단의 폴더를 지우고, 앱을 켤 때 표에 없는 진단의 폴더를 치운다. */
+    /** 진단 첨부 파일 폴더. 완료함에서 사라질 때 그 진단의 폴더를 지우고, 앱을 켤 때 표에 없는 진단의 폴더를 치운다. */
     const attachmentFolders = new DiagnosisAttachmentFolders(dataFolderPath());
     /**
      * 감지한 Sentry 진단. 저장소 대기 진단은 프로젝트 단위로 알리고 매핑이나 폴더가 생기면 대기로 돌린다. 진단 실행은 생성 대기열의 Sentry 어댑터가 한다.
@@ -207,6 +207,7 @@ function start(): void {
       discardAttachments: (staged) => attachmentFolders.discard(staged),
       resolveRepo: (projectId) => sentryProjects.resolveRepo(projectId),
       isRegistered: (registration) => sentryProjects.isRegistered(registration),
+      isProjectRegistered: (projectId) => sentryProjects.has(projectId),
     });
     /** 진단할 Sentry 프로젝트의 등록과 저장소 매핑. 등록을 풀면 그 프로젝트의 감지 기록과 기다리던 진단을 치운다. */
     const sentryProjects: SentryProjects = new SentryProjects({
@@ -227,7 +228,7 @@ function start(): void {
       logger,
     });
     await reportFolder.load();
-    /** 검토 대기 보고서를 마크다운 파일로 내보낸다. 첨부는 앱 데이터의 진단별 폴더에서 복사한다. */
+    /** 진단 보고서를 마크다운 파일로 내보낸다. 첨부는 앱 데이터의 진단별 폴더에서 복사한다. */
     const diagnosisExports = new DiagnosisExports({
       diagnoses: sentryDiagnoses,
       folder: reportFolder,
@@ -237,7 +238,7 @@ function start(): void {
       reveal: (path) => shell.showItemInFolder(path),
       logger,
     });
-    // 완료했거나 목록에서 사라진 진단의 첨부 폴더가 지우다 만 채 남았을 수 있어 표에 없는 폴더를 치운다. 실패해도 앱을 막지 않는다.
+    // 목록에서 사라진 진단의 첨부 폴더가 지우다 만 채 남았을 수 있어 표에 없는 폴더를 치운다. 실패해도 앱을 막지 않는다.
     void attachmentFolders
       .removeUnknown(sentryDiagnoses.ids())
       .catch((error: unknown) => logger.warn('sentry-diagnoses.attachments-sweep-failed', errorFields(error)));

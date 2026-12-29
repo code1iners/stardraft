@@ -6,11 +6,11 @@ import {
   attachmentSizeText,
   CONFIDENCE_TEXT,
   causeParts,
+  completedFooterText,
   diagnosisAttentionTag,
   DIAGNOSIS_WRAP_UP_TEXT,
   diagnosisEvidenceLocation,
   diagnosisExtensionAskText,
-  EXPORT_CONFIRM_TEXT,
   diagnosisFailureText,
   diagnosisMetaLine,
   diagnosisProgressText,
@@ -19,6 +19,7 @@ import {
   diagnosisRunningText,
   diagnosisStatusTag,
   diagnosisTabs,
+  diagnosisTitle,
   DIRECTIVE_FORM_TEXT,
   issueFacts,
   omittedAttachmentsText,
@@ -88,11 +89,6 @@ export function ReproductionTag({ diagnosis }: DiagnosisProps) {
   return <StateTag label={tag.label} tone={tag.tone} />;
 }
 
-/** 오류 제목. 제목이 없으면 짧은 ID다. */
-function titleOf(diagnosis: DiagnosisSnapshot): string {
-  return diagnosis.title || diagnosis.issue.shortId;
-}
-
 /** [Sentry에서 열기]. 열 주소가 없으면 그리지 않는다. */
 export function OpenInSentryButton({ diagnosis }: DiagnosisProps) {
   /** 오류 이슈를 Sentry에서 연다. 주소는 main이 정한다. */
@@ -124,7 +120,7 @@ export function DiagnosisHead({ diagnosis, onCollapse }: DiagnosisHeadProps) {
   return (
     <header className="detail-head">
       <div className="detail-title">
-        <h2>{titleOf(diagnosis)}</h2>
+        <h2>{diagnosisTitle(diagnosis)}</h2>
         <div className="detail-meta">
           <p className="review-meta">
             <span>{diagnosisMetaLine(diagnosis)}</span>
@@ -151,7 +147,7 @@ export function DiagnosisMeta({ diagnosis }: DiagnosisProps) {
   return (
     <div className="bundle-meta">
       <p className="review-meta">
-        <strong>{titleOf(diagnosis)}</strong>
+        <strong>{diagnosisTitle(diagnosis)}</strong>
       </p>
       <p className="post-line">
         <span>{diagnosisMetaLine(diagnosis)}</span>
@@ -175,7 +171,8 @@ interface DiagnosisBodyProps extends DiagnosisProps {
 
 /**
  * 진단 상세의 머리 아래 부분. 보고서가 있으면 펼친 창은 `보고서` · `근거 n` · `첨부 n` · `정보` 탭을 두고 작은 창은 접는 구역으로 보인다.
- * 보고서가 없으면 탭이 없고, 대기·진행 중은 `진행`, 진단 실패는 `오류` 상자, 완료함은 `기록`을 두고 그 아래에 `오류 정보`를 둔다.
+ * 완료한 진단도 보고서가 남아 있으면 같은 모양이고, `오류 정보`에 완료한 때와 마지막으로 내보낸 파일이 더 있다.
+ * 보고서가 없으면 탭이 없고, 대기·진행 중은 `진행`, 진단 실패는 `오류` 상자를 두고 그 아래에 `오류 정보`를 둔다. 완료함은 `기록`만 둔다.
  * 저장소 대기는 이유 상자를 두지 않고 노란 바닥 줄이 이유를 알린다.
  * 다시 진단하지 못하고 앞선 보고서로 돌아왔으면 보고서 위에 노란 알림 줄이 사유와 [지시를 덧붙여 다시 진단]을 보인다.
  * 진단이 바뀌면 탭과 접힘 상태를 처음으로 되돌리려고 `key`를 진단 ID로 둔다.
@@ -232,12 +229,7 @@ function DiagnosisSections({ diagnosis }: DiagnosisProps) {
   if (diagnosis.status === 'completed') {
     return (
       <Section title="기록">
-        <FactList
-          facts={[
-            { label: '완료한 때', value: diagnosis.completedAt === null ? '모름' : formatTime(diagnosis.completedAt) },
-            { label: '마지막으로 내보낸 파일', value: <ExportedPath diagnosisId={diagnosis.id} path={diagnosis.lastExportedPath} /> },
-          ]}
-        />
+        <FactList facts={completionFacts(diagnosis)} />
       </Section>
     );
   }
@@ -352,7 +344,7 @@ export function DiagnosisTabPanel({ diagnosis, report, tab, highlight = null, on
       return (
         <>
           <Section title="오류 정보">
-            <FactList facts={[...issueFacts(diagnosis), ...reportEventFacts(report)]} />
+            <FactList facts={[...issueFacts(diagnosis), ...reportEventFacts(report), ...completionFacts(diagnosis)]} />
           </Section>
           <Section title="진단 정보">
             <FactList facts={reportRunFacts(report)} />
@@ -401,7 +393,7 @@ function DiagnosisFolds({ diagnosis, report }: DiagnosisReportProps) {
         </FoldSection>
       )}
       <FoldSection title="오류 정보">
-        <FactList facts={[...issueFacts(diagnosis), ...reportEventFacts(report)]} />
+        <FactList facts={[...issueFacts(diagnosis), ...reportEventFacts(report), ...completionFacts(diagnosis)]} />
       </FoldSection>
       <FoldSection title="진단 정보">
         <FactList facts={reportRunFacts(report)} />
@@ -703,13 +695,22 @@ interface FactRow {
   value: ReactNode;
 }
 
+/** 완료한 때와 마지막으로 내보낸 파일. 완료한 진단이 아니면 비어 있다. */
+function completionFacts(diagnosis: DiagnosisSnapshot): FactRow[] {
+  if (diagnosis.status !== 'completed') return [];
+  return [
+    { label: '완료한 때', value: diagnosis.completedAt === null ? '모름' : formatTime(diagnosis.completedAt) },
+    { label: '마지막으로 내보낸 파일', value: <ExportedPath diagnosisId={diagnosis.id} path={diagnosis.lastExportedPath} /> },
+  ];
+}
+
 /** 이름과 값 표에 넘기는 값. */
 interface FactListProps {
   /** 표의 줄. */
   facts: readonly FactRow[];
 }
 
-/** 완료함 `기록`의 마지막으로 내보낸 파일 값에 넘기는 값. */
+/** 완료한 진단의 마지막으로 내보낸 파일 값에 넘기는 값. */
 interface ExportedPathProps {
   /** 완료한 진단 ID. */
   diagnosisId: number;
@@ -772,24 +773,24 @@ interface DiagnosisFooterProps extends DiagnosisProps {
   windowKind?: DiagnosisWindowKind;
   /** 지시 입력을 열고 닫는 상태. 알림 줄의 [지시를 덧붙여 다시 진단]과 같은 것을 넘긴다. 없으면 이 바닥 줄이 스스로 기억한다. */
   directivePane?: DirectivePane;
-  /** 완료 명령을 보냈다. 작은 창이 다음 항목으로 넘어갈 때 쓴다. */
-  onCompleted?: () => void;
+  /** [완료]를 눌렀다. */
+  onComplete: () => void;
+  /** 완료한 진단의 [되돌리기]를 눌렀다. */
+  onRestore: () => void;
 }
 
 /**
- * 진단의 바닥 줄. 끝내는 버튼은 왼쪽, 나아가는 버튼은 오른쪽이다.
+ * 진단의 바닥 줄. 내보내기는 왼쪽 끝, 끝내는 [완료]는 오른쪽 끝이다.
  * 저장소 대기는 노란 바닥 줄에 진단용 글과 주 버튼 하나를 두고 치우는 버튼은 두지 않는다. 주 버튼은 그 프로젝트 매핑 편집으로 보낸다.
- * 검토 대기는 왼쪽 [완료], 오른쪽 [다시 진단 ▾]와 주 버튼 [내보내기]이고, 지시를 덧붙여 다시 진단을 고르면 바닥 줄이 지시 입력으로 펼쳐진다.
+ * 검토 대기는 왼쪽 [내보내기], 오른쪽 [다시 진단 ▾]와 주 버튼 [완료]이고, 지시를 덧붙여 다시 진단을 고르면 바닥 줄이 지시 입력으로 펼쳐진다.
  * 다시 진단하는 중은 안내와 [취소]다(내보내기와 완료는 먼저 취소해야 한다).
- * 대기와 진행 중은 안내와 [취소], 진단 실패는 [완료]와 [다시 시도], 완료함은 안내만 둔다.
+ * 대기와 진행 중은 안내와 [취소], 진단 실패는 오른쪽에 주 버튼 [다시 시도]와 [완료]다.
+ * 완료함은 왼쪽에 [내보내기](보고서가 있을 때)와 안내, 오른쪽에 [되돌리기](되돌릴 수 있을 때)다.
  */
-export function DiagnosisFooter({ diagnosis, windowKind = 'expanded', directivePane, onCompleted }: DiagnosisFooterProps) {
-  /** 이 진단에 취소·다시 시도·완료·연장 답 명령을 보낸다. */
-  const send = (
-    type: 'cancel-diagnosis' | 'retry-diagnosis' | 'retry-diagnosis-without-reproduction' | 'complete-diagnosis' | 'continue-diagnosis' | 'stop-diagnosis',
-  ) => {
+export function DiagnosisFooter({ diagnosis, windowKind = 'expanded', directivePane, onComplete, onRestore }: DiagnosisFooterProps) {
+  /** 이 진단에 취소·다시 시도·연장 답·내보내기 명령을 보낸다. */
+  const send = (type: 'cancel-diagnosis' | 'retry-diagnosis' | 'retry-diagnosis-without-reproduction' | 'continue-diagnosis' | 'stop-diagnosis' | 'export-diagnosis') => {
     void window.stardraft.send({ type, diagnosisId: diagnosis.id });
-    if (type === 'complete-diagnosis') onCompleted?.();
   };
   /** 진행 중인 재현하는 진단의 시간 연장 상태. 연장을 묻거나 마무리를 기다리는 중이 아니면 없다. */
   const extension = diagnosis.progress?.status === 'running' ? diagnosis.progress.extension : undefined;
@@ -848,7 +849,7 @@ export function DiagnosisFooter({ diagnosis, windowKind = 'expanded', directiveP
   }
   switch (diagnosis.status) {
     case 'ready':
-      return <ReadyFooter diagnosis={diagnosis} send={send} directivePane={directivePane} />;
+      return <ReadyFooter diagnosis={diagnosis} directivePane={directivePane} onComplete={onComplete} onExport={() => send('export-diagnosis')} />;
     case 'queued':
     case 'running':
       return (
@@ -869,9 +870,6 @@ export function DiagnosisFooter({ diagnosis, windowKind = 'expanded', directiveP
     case 'failed':
       return (
         <footer className="review-foot">
-          <button type="button" className="btn" onClick={() => send('complete-diagnosis')}>
-            완료
-          </button>
           <span className="spacer" />
           {diagnosis.canRetryWithoutReproduction && (
             <button type="button" className="btn" onClick={() => send('retry-diagnosis-without-reproduction')}>
@@ -881,12 +879,26 @@ export function DiagnosisFooter({ diagnosis, windowKind = 'expanded', directiveP
           <button type="button" className="btn primary" onClick={() => send('retry-diagnosis')}>
             다시 시도
           </button>
+          <button type="button" className="btn" onClick={onComplete}>
+            완료
+          </button>
         </footer>
       );
     case 'completed':
       return (
         <footer className="review-foot">
-          <span className="small muted">완료한 진단입니다. 보고서는 지웠습니다.</span>
+          {diagnosis.canExport && (
+            <button type="button" className="btn" onClick={() => send('export-diagnosis')}>
+              내보내기
+            </button>
+          )}
+          <span className="small muted">{completedFooterText(diagnosis)}</span>
+          <span className="spacer" />
+          {diagnosis.canRestore && (
+            <button type="button" className="btn" onClick={onRestore}>
+              되돌리기
+            </button>
+          )}
         </footer>
       );
     case 'repo-check-needed':
@@ -896,32 +908,24 @@ export function DiagnosisFooter({ diagnosis, windowKind = 'expanded', directiveP
 
 /** 검토 대기 바닥 줄에 넘기는 값. */
 interface ReadyFooterProps extends DiagnosisProps {
-  /** 이 진단에 완료 명령을 보낸다. */
-  send: (type: 'complete-diagnosis') => void;
   /** 지시 입력을 열고 닫는 상태. 없으면 이 바닥 줄이 스스로 기억한다. */
   directivePane: DirectivePane | undefined;
+  /** [완료]를 눌렀다. */
+  onComplete: () => void;
+  /** [내보내기]를 눌렀다. */
+  onExport: () => void;
 }
 
 /**
- * 검토 대기의 바닥 줄. 지금 보이는 보고서를 내보낸 적이 없을 때 [완료]를 누르면 "내보내지 않았습니다" 확인을 띄우고,
- * 내보낸 적이 있으면 바로 완료한다. 확인을 띄운 진단 ID만 기억해, 다른 진단으로 넘어가면 확인이 저절로 닫힌다.
- * [다시 진단 ▾]에서 "다시 진단"은 바로 다시 진단하고, "지시를 덧붙여 다시 진단"은 바닥 줄을 지시 입력으로 펼친다.
+ * 검토 대기의 바닥 줄. [다시 진단 ▾]에서 "다시 진단"은 바로 다시 진단하고, "지시를 덧붙여 다시 진단"은 바닥 줄을 지시 입력으로 펼친다.
  */
-function ReadyFooter({ diagnosis, send, directivePane: given }: ReadyFooterProps) {
+function ReadyFooter({ diagnosis, directivePane: given, onComplete, onExport }: ReadyFooterProps) {
   /** 지시 입력을 스스로 기억하는 상태. 부르는 쪽이 넘기지 않았을 때 쓴다. */
   const ownPane = useDirectivePane();
   /** 쓸 지시 입력 상태. */
   const directivePane = given ?? ownPane;
-  /** 확인을 띄운 진단 ID. */
-  const [confirmingId, setConfirmingId] = useState<number | null>(null);
-  /** 이 진단의 보고서를 내보낸다. 확인 중이었다면 확인을 닫는다. */
-  const handleExport = () => {
-    setConfirmingId(null);
-    void window.stardraft.send({ type: 'export-diagnosis', diagnosisId: diagnosis.id });
-  };
-  /** [다시 진단 ▾]에서 고른 경로를 한다. 확인 중이었다면 확인을 닫는다. */
+  /** [다시 진단 ▾]에서 고른 경로를 한다. */
   const handleRediagnose = (choice: RediagnoseChoice) => {
-    setConfirmingId(null);
     if (choice === 'directive') directivePane.open(diagnosis.id);
     else void window.stardraft.send({ type: 'rediagnose', diagnosisId: diagnosis.id });
   };
@@ -939,16 +943,7 @@ function ReadyFooter({ diagnosis, send, directivePane: given }: ReadyFooterProps
       </footer>
     );
   }
-  return (
-    <ReadyFooterView
-      confirming={confirmingId === diagnosis.id && !diagnosis.exported}
-      onComplete={() => (diagnosis.exported ? send('complete-diagnosis') : setConfirmingId(diagnosis.id))}
-      onConfirmComplete={() => send('complete-diagnosis')}
-      onCancelConfirm={() => setConfirmingId(null)}
-      onExport={handleExport}
-      onRediagnose={handleRediagnose}
-    />
-  );
+  return <ReadyFooterView onComplete={onComplete} onExport={onExport} onRediagnose={handleRediagnose} />;
 }
 
 /** 지시 입력에 넘기는 값. */
@@ -1063,51 +1058,25 @@ function RediagnoseMenu({ onPick }: RediagnoseMenuProps) {
 
 /** 검토 대기 바닥 줄의 모양에 넘기는 값. */
 export interface ReadyFooterViewProps {
-  /** "내보내지 않았습니다" 확인을 보이는지 여부. */
-  confirming: boolean;
-  /** 평소 줄의 [완료]를 눌렀다. 내보냈으면 완료하고 아니면 확인을 띄운다. */
-  onComplete: () => void;
-  /** 확인의 [완료]를 눌렀다. 내보내지 않은 채 완료한다. */
-  onConfirmComplete: () => void;
-  /** 확인의 [취소]를 눌렀다. */
-  onCancelConfirm: () => void;
-  /** [내보내기]를 눌렀다. 평소 줄과 확인 줄 모두에 있다. */
+  /** [내보내기]를 눌렀다. */
   onExport: () => void;
-  /** [다시 진단 ▾]에서 항목을 골랐다. 평소 줄에만 있다. 없으면 [다시 진단 ▾]를 보이지 않는다. */
-  onRediagnose?: (choice: RediagnoseChoice) => void;
+  /** [다시 진단 ▾]에서 항목을 골랐다. */
+  onRediagnose: (choice: RediagnoseChoice) => void;
+  /** [완료]를 눌렀다. */
+  onComplete: () => void;
 }
 
-/**
- * 검토 대기 바닥 줄의 모양. 평소에는 왼쪽 [완료], 오른쪽 [다시 진단 ▾]와 주 버튼 [내보내기]다.
- * 확인 줄은 왼쪽에 안내 글, 오른쪽에 [취소] · [내보내기] · 주 버튼 [완료]다.
- */
-export function ReadyFooterView({ confirming, onComplete, onConfirmComplete, onCancelConfirm, onExport, onRediagnose }: ReadyFooterViewProps) {
-  if (confirming) {
-    return (
-      <footer className="review-foot">
-        <span className="small">{EXPORT_CONFIRM_TEXT}</span>
-        <span className="spacer" />
-        <button type="button" className="btn" onClick={onCancelConfirm}>
-          취소
-        </button>
-        <button type="button" className="btn" onClick={onExport}>
-          내보내기
-        </button>
-        <button type="button" className="btn primary" onClick={onConfirmComplete}>
-          완료
-        </button>
-      </footer>
-    );
-  }
+/** 검토 대기 바닥 줄의 모양. 왼쪽 [내보내기], 오른쪽 [다시 진단 ▾]와 주 버튼 [완료]다. */
+export function ReadyFooterView({ onExport, onRediagnose, onComplete }: ReadyFooterViewProps) {
   return (
     <footer className="review-foot">
-      <button type="button" className="btn" onClick={onComplete}>
-        완료
+      <button type="button" className="btn" onClick={onExport}>
+        내보내기
       </button>
       <span className="spacer" />
-      {onRediagnose && <RediagnoseMenu onPick={onRediagnose} />}
-      <button type="button" className="btn primary" onClick={onExport}>
-        내보내기
+      <RediagnoseMenu onPick={onRediagnose} />
+      <button type="button" className="btn primary" onClick={onComplete}>
+        완료
       </button>
     </footer>
   );

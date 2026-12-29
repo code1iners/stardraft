@@ -245,6 +245,7 @@ function currentReviewSnapshot({ bundles, sentryDiagnoses, drafts, posting, revi
     (bundleId) => posting.countdownEndsAt(bundleId),
     (diagnosisId) => diagnosisProgress(drafts, diagnosisId),
     (projectId) => sentryProjects.reproductionAllowed(projectId),
+    (diagnosisId) => sentryDiagnoses.canRestore(diagnosisId),
   );
 }
 
@@ -523,6 +524,9 @@ async function runCommand(services: IpcServices, command: AppCommand): Promise<v
     case 'complete-diagnosis':
       await services.sentryDiagnoses.complete(command.diagnosisId);
       return;
+    case 'restore-diagnosis':
+      await services.sentryDiagnoses.restore(command.diagnosisId);
+      return;
     case 'export-diagnosis':
       await exportDiagnosis(services, command.diagnosisId);
       return;
@@ -742,7 +746,7 @@ async function openDiagnosisEvidenceInEditor(
   await editorOpener.open(target);
 }
 
-/** 진단 보고서를 내보내고 결과를 창에 알린다. 내보낼 수 없는 진단(이미 완료함 등)이면 아무것도 알리지 않고, 파일을 만들지 못하면 실패를 알린다. */
+/** 진단 보고서를 내보내고 결과를 창에 알린다. 내보낼 수 없는 진단(보고서가 없거나 다시 진단하는 중)이면 아무것도 알리지 않고, 파일을 만들지 못하면 실패를 알린다. */
 async function exportDiagnosis({ diagnosisExports, windows, logger }: IpcServices, diagnosisId: number): Promise<void> {
   try {
     /** 새로 만들었거나 이미 있던 파일. 내보낼 수 없는 진단이면 `null`. */

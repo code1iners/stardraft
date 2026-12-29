@@ -1186,7 +1186,7 @@ describe('게시', () => {
 
   it('펼친 창에서 게시 중 묶음과 게시됨 묶음은 같은 초안 묶음에 태그로 보이고, 게시됨 묶음에는 [되돌리기]가 없다', () => {
     /** 게시됨 묶음. */
-    const posted: BundleSnapshot = { ...READY, id: 10, status: 'posted', group: 'posted', draft: { ...READY.draft!, canEdit: false, canRegenerate: false, canPost: false } };
+    const posted: BundleSnapshot = { ...POSTED, id: 10 };
     const list = textOf(<ReviewContent snapshot={snapshot([countingDown(), posted])} initialBundleId={10} />);
 
     expect(list).toContain('초안 2');

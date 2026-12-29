@@ -167,7 +167,7 @@ export interface ReviewSelection {
   selectBundle: (bundleId: number) => void;
   /** 진단을 고른다. */
   selectDiagnosis: (diagnosisId: number) => void;
-  /** 완료하거나 게시한 칸을 떠난다. 넘어갈 칸은 `itemAfter`가 고르고, 없으면 빈 화면이다. */
+  /** 완료하거나 게시한 칸을 떠난다. 넘어갈 칸은 `itemAfter`가 고르고, 없으면 빈 화면이다. 마지막 묶음을 게시했으면 게시 중 상태가 온 뒤 그 묶음이 다시 보인다. */
   leave: (item: QueueItem) => void;
 }
 

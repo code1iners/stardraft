@@ -72,8 +72,13 @@ export function isAutoProcessed(status: BundleStatus): boolean {
   return status === 'already-answered' || status === 'source-gone';
 }
 
+/** 아직 볼 것이 남은 상태인지 본다. 게시됨도 처리됨도 아니다. */
+export function isUnfinished(status: BundleStatus): boolean {
+  return status !== 'posted' && !isProcessed(status);
+}
+
 /** 이 PC가 게시한 글이 있는지 본다. 게시됨이거나 게시한 뒤 완료한 묶음이다. */
-export function isPostedAnswer(bundle: Pick<MentionBundle, 'posting'>): boolean {
+export function hasPostedAnswer(bundle: Pick<MentionBundle, 'posting'>): boolean {
   return bundle.posting !== null && bundle.posting.postedId !== null;
 }
 
@@ -210,7 +215,7 @@ export function isBeforePostRequest(bundle: Pick<MentionBundle, 'status' | 'post
  * 게시한 글이 있는 묶음(게시됨, 게시한 뒤 완료함)과 게시 요청을 이미 보낸 게시 중은 빼고, 처리됨이어도 되돌려 게시할 수 있는 초안은 넣는다.
  */
 export function hasUnpostedDraft(bundle: Pick<MentionBundle, 'draft' | 'status' | 'posting'>): boolean {
-  if (bundle.draft === null || isPostedAnswer(bundle)) return false;
+  if (bundle.draft === null || hasPostedAnswer(bundle)) return false;
   return bundle.status !== 'posting' || isBeforePostRequest(bundle);
 }
 
@@ -473,11 +478,11 @@ export function answeredSinceAssignment(assignment: TaskAssignment | undefined, 
  * 게시됨 묶음은 그 뒤에 게시한 순서로, 처리됨 묶음은 맨 뒤에 최근에 처리한 것부터 온다.
  */
 export function compareBundles(a: MentionBundle, b: MentionBundle): number {
-  /** 대기열의 앞뒤 자리. */
+  /** 대기열의 단계. */
   const [aStage, bStage] = [queueStage(a), queueStage(b)];
-  if (aStage !== bStage) return aStage - bStage;
-  if (aStage === 1) return (a.posting?.sentAt ?? 0) - (b.posting?.sentAt ?? 0) || a.id - b.id;
-  if (aStage === 2) return (b.processedAt ?? 0) - (a.processedAt ?? 0) || b.id - a.id;
+  if (aStage !== bStage) return QUEUE_STAGES.indexOf(aStage) - QUEUE_STAGES.indexOf(bStage);
+  if (aStage === 'posted') return (a.posting?.sentAt ?? 0) - (b.posting?.sentAt ?? 0) || a.id - b.id;
+  if (aStage === 'processed') return (b.processedAt ?? 0) - (a.processedAt ?? 0) || b.id - a.id;
 
   /** 묶음마다 가장 오래된 미처리 멘션. 남은 멘션이 없으면 첫 멘션이다. */
   const [aFirst, bFirst] = [oldestMention(a), oldestMention(b)];
@@ -485,10 +490,13 @@ export function compareBundles(a: MentionBundle, b: MentionBundle): number {
   return a.id - b.id;
 }
 
-/** 대기열의 앞뒤 자리. 아직 볼 것이 남은 묶음은 0, 게시됨은 1, 처리됨은 2다. */
-function queueStage(bundle: MentionBundle): 0 | 1 | 2 {
-  if (bundle.status === 'posted') return 1;
-  return isProcessed(bundle.status) ? 2 : 0;
+/** 대기열의 단계. 앞에 오는 것부터다. 아직 볼 것이 남은 묶음, 게시됨, 처리됨이다. */
+const QUEUE_STAGES = ['unfinished', 'posted', 'processed'] as const;
+
+/** 묶음이 드는 대기열의 단계. */
+function queueStage({ status }: MentionBundle): (typeof QUEUE_STAGES)[number] {
+  if (isUnfinished(status)) return 'unfinished';
+  return status === 'posted' ? 'posted' : 'processed';
 }
 
 /** 묶음에서 가장 오래된 미처리 멘션. 남은 멘션이 없으면 첫 멘션이다. */

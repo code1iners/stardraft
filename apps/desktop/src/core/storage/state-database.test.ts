@@ -1660,6 +1660,7 @@ it('형식 30에서 올리면 게시됨과 무시함이 보관 중인 계정까�
 
   /** 마지막 형식으로 올린 DB. */
   const db = openDb(path, STATE_MIGRATIONS, '0.1.17');
+  /** 올린 DB의 저장소. */
   const store = new SqliteStateStore(db);
   /** 상태와 처리한 시각만 본 묶음. */
   const statuses = (bundles: readonly MentionBundle[]) => bundles.map(({ id, status, processedAt }) => [id, status, processedAt]);

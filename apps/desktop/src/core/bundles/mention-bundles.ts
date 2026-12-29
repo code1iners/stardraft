@@ -27,10 +27,11 @@ import {
   canRegenerate,
   compareBundles,
   compareMentions,
+  hasPostedAnswer,
   hasUnpostedDraft,
   isBeforePostRequest,
-  isPostedAnswer,
   isProcessed,
+  isUnfinished,
   isAutoProcessed,
   isDraftTouched,
   isRepoUndetermined,
@@ -351,7 +352,7 @@ export class MentionBundles {
 
   /**
    * 판정을 통과한 멘션을 묶음에 넣고 기준점을 옮긴다. 둘은 함께 저장한다.
-   * 같은 자리에 처리되지 않은 묶음이 있으면 합치고, 없거나 처리됨뿐이면 새 묶음을 만든다.
+   * 같은 자리에 아직 볼 것이 남은 묶음이 있으면 합치고, 없거나 게시됨·처리됨뿐이면 새 묶음을 만든다.
    * 새 묶음은 저장소 매핑의 폴더가 모두 있으면 생성 중, 매핑이 없으면 저장소 매핑 필요, 매핑된 폴더가 없으면 저장소 확인 필요로 올린다.
    * 자리마다 `lookups`의 내 답으로 "이미 답함"을 판정하고, 모든 멘션이 빠진 묶음은 초안 없이 이미 답함으로 둔다.
    * 새로 저장소 확인 필요가 된 묶음이 있으면 OS 알림을 하나 띄운다.
@@ -1177,7 +1178,7 @@ export class MentionBundles {
     const restored = await this.change(bundleId, 'bundle.restored', (latest) => {
       if (!isProcessed(latest.status) || isExpired(latest, this.options.clock.now())) return null;
       // 게시한 뒤 완료한 묶음은 이미 끝난 답변이라 다시 판정하지 않고 게시됨으로 돌린다.
-      if (latest.status === 'completed' && isPostedAnswer(latest)) return { ...latest, status: 'posted', processedAt: null };
+      if (latest.status === 'completed' && hasPostedAnswer(latest)) return { ...latest, status: 'posted', processedAt: null };
       /** 판정에서 뺄 것을 기록하는지 여부. */
       const recording = isAutoProcessed(latest.status);
       /** 되돌린 뒤의 내 답 기록. */
@@ -1456,8 +1457,7 @@ export class MentionBundles {
     return this.bundles
       .filter(
         (bundle) =>
-          !isProcessed(bundle.status) &&
-          bundle.status !== 'posted' &&
+          isUnfinished(bundle.status) &&
           (bundle.status !== 'posting' || this.isCheckingPost(bundle)) &&
           bundlePlaceKey(bundle) === place,
       )

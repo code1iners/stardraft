@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { bundleChanges, type BundleChanges } from '../core/bundles/bundle-changes';
-import { activeMentions, repoWaitKey, canEditDraft, canRegenerate, isRepoUndetermined, isRestorable, isUnassignedBlocked, listGroupOf, type MentionBundle, type RepoCheck } from '../core/bundles/mention-bundle';
+import { activeMentions, repoWaitKey, canEditDraft, canRegenerate, isRepoUndetermined, isUnassignedBlocked, isProcessed, listGroupOf, type MentionBundle, type RepoCheck } from '../core/bundles/mention-bundle';
 import type { Draft } from '../core/drafts/draft';
 import { bundleRecipients, draftEditorText, isPostable, postBody } from '../core/drafts/post-body';
 import { bundleSourceWords, developerTerms } from '../core/drafts/style-check';
@@ -324,7 +324,7 @@ export function bundleSnapshot(
     directives: [...bundle.directives],
     lastMentionAt: shown.length > 0 ? Math.max(...shown.map((mention) => mention.at)) : bundle.createdAt,
     processedAt: bundle.processedAt,
-    canRestore: isRestorable(bundle.status),
+    canRestore: isProcessed(bundle.status),
     canOpenInFlow: flowUrlOf(bundle, projectOf) !== null,
     thread: threadEntries(bundle.watchedContext ?? bundle.context, changes),
     draft: bundle.draft && draftSnapshot(bundle, bundle.draft, mappingOf(bundle.projectId, bundle.draft.repositories)),

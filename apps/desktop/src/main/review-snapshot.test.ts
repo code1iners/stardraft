@@ -469,10 +469,10 @@ describe('묶음 스냅숏: 저장소 대기', () => {
     /** 고른 저장소로 만든 초안의 스냅숏. 매핑이 없어도 저장소가 정해져 있다. */
     const chosen = bundleSnapshot(bundle({ status: 'ready', draft, userRepos: ['/fake/work/web'] }), () => null, undefined, () => 'unmapped').draft;
 
-    /** 무시한 묶음의 스냅숏. 처리됨 묶음은 다시 만들 수 없다는 안내를 따로 하지 않는다. */
-    const ignored = bundleSnapshot(bundle({ status: 'ignored', processedAt: 20_000, draft }), () => null, undefined, () => 'unmapped').draft;
+    /** 완료한 묶음의 스냅숏. 처리됨 묶음은 다시 만들 수 없다는 안내를 따로 하지 않는다. */
+    const completed = bundleSnapshot(bundle({ status: 'completed', processedAt: 20_000, draft }), () => null, undefined, () => 'unmapped').draft;
 
-    expect(ignored?.repoUndetermined).toBe(false);
+    expect(completed?.repoUndetermined).toBe(false);
     expect(undetermined).toMatchObject({ repoUndetermined: true, canRegenerate: false, canPost: true, canEdit: true });
     expect(mapped).toMatchObject({ repoUndetermined: false, canRegenerate: true });
     expect(chosen).toMatchObject({ repoUndetermined: false, canRegenerate: true });
@@ -638,8 +638,8 @@ describe('초안 편집기와 받는 사람', () => {
   });
 
   it('준비됨이 아닌 묶음의 초안은 고칠 수 없다고 넘긴다', () => {
-    /** 무시한 묶음의 초안. */
-    const snapshot = bundleSnapshot(bundle({ status: 'ignored', processedAt: 2_000, draft, mentions, editedText: '고친 초안입니다.' }), () => null).draft;
+    /** 완료한 묶음의 초안. */
+    const snapshot = bundleSnapshot(bundle({ status: 'completed', processedAt: 2_000, draft, mentions, editedText: '고친 초안입니다.' }), () => null).draft;
 
     expect(snapshot).toMatchObject({ editorText: '고친 초안입니다.', edited: true, canEdit: false });
   });
@@ -686,15 +686,21 @@ describe('게시', () => {
     expect(snapshot.posting).toEqual({ phase: 'sending' });
   });
 
-  it('게시됨 묶음은 처리됨이고 되돌릴 수 없으며, 게시 중이 아니면 게시 단계가 없다', () => {
+  it('게시됨 묶음은 처리됨이 아니고, 게시한 뒤 완료하면 되돌릴 수 있는 처리됨이다. 둘 다 고치거나 게시할 수 없고 게시 단계가 없다', () => {
     /** 게시됨 묶음의 스냅숏. */
     const snapshot = bundleSnapshot(
-      bundle({ status: 'posted', processedAt: 20_000, draft, mentions, posting: { body: '답입니다.', sentAt: 15_000, postedId: '950000001', failure: null, answeredMentions: [] } }),
+      bundle({ status: 'posted', draft, mentions, posting: { body: '답입니다.', sentAt: 15_000, postedId: '950000001', failure: null, answeredMentions: [] } }),
+      () => null,
+    );
+    /** 게시한 뒤 완료한 묶음의 스냅숏. */
+    const completed = bundleSnapshot(
+      bundle({ status: 'completed', processedAt: 20_000, draft, mentions, posting: { body: '답입니다.', sentAt: 15_000, postedId: '950000001', failure: null, answeredMentions: [] } }),
       () => null,
     );
 
-    expect(snapshot).toMatchObject({ status: 'posted', group: 'processed', canRestore: false, posting: null });
-    expect(snapshot.draft?.canPost).toBe(false);
+    expect(snapshot).toMatchObject({ status: 'posted', group: 'posted', canRestore: false, processedAt: null, posting: null });
+    expect(completed).toMatchObject({ status: 'completed', group: 'processed', canRestore: true, processedAt: 20_000, posting: null });
+    for (const { draft: shown } of [snapshot, completed]) expect(shown).toMatchObject({ canEdit: false, canRegenerate: false, canPost: false });
   });
 
   it('게시 실패 묶음은 실패 목록에 들고 사유를 넘기며, 편집하고 다시 게시할 수 있지만 다시 만들 수는 없다', () => {
@@ -709,13 +715,13 @@ describe('게시', () => {
   });
 
   it('게시 실패가 아니면 게시 실패의 사유를 넘기지 않고, 준비됨 묶음은 다시 만들 수 있다', () => {
-    /** 무시한 게시 실패 묶음. 게시 기록에 사유가 남아 있다. */
-    const ignored = bundleSnapshot(
-      bundle({ status: 'ignored', processedAt: 20_000, draft, mentions, posting: { body: '답입니다.', sentAt: 15_000, postedId: null, failure: 'gone', answeredMentions: [] } }),
+    /** 완료한 게시 실패 묶음. 게시 기록에 사유가 남아 있다. */
+    const completed = bundleSnapshot(
+      bundle({ status: 'completed', processedAt: 20_000, draft, mentions, posting: { body: '답입니다.', sentAt: 15_000, postedId: null, failure: 'gone', answeredMentions: [] } }),
       () => null,
     );
 
-    expect(ignored.postFailure).toBeNull();
+    expect(completed.postFailure).toBeNull();
     expect(bundleSnapshot(bundle({ status: 'ready', draft, mentions }), () => null, undefined, MAPPED).draft?.canRegenerate).toBe(true);
   });
 
@@ -725,7 +731,7 @@ describe('게시', () => {
 
     expect(returned).toMatchObject({ status: 'ready', quitDuringCountdown: true, posting: null });
     expect(returned.draft?.canPost).toBe(true);
-    expect(bundleSnapshot(bundle({ status: 'ignored', processedAt: 20_000, draft, mentions, quitDuringCountdown: true }), () => null).quitDuringCountdown).toBe(false);
+    expect(bundleSnapshot(bundle({ status: 'completed', processedAt: 20_000, draft, mentions, quitDuringCountdown: true }), () => null).quitDuringCountdown).toBe(false);
     expect(bundleSnapshot(bundle({ status: 'ready', draft, mentions }), () => null).quitDuringCountdown).toBe(false);
   });
 

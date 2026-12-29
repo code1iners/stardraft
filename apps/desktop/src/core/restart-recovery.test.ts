@@ -234,7 +234,7 @@ describe('다시 켜기: 카운트다운 중에 꺼진 게시', () => {
     await expect(env.stateStore.listBundles()).resolves.toMatchObject([{ status: 'ready', quitDuringCountdown: true }]);
   });
 
-  it('그 표시는 다시 [게시]하거나(취소해도), 다시 만들거나, 무시했다가 되돌리면 지운다', async () => {
+  it('그 표시는 다시 [게시]하거나(취소해도), 다시 만들거나, 완료했다가 되돌리면 지운다', async () => {
     /** 카운트다운 중에 꺼진 묶음. */
     const interrupted = { status: 'posting', draft: draftOf('/fake/repo') } as const;
     const env = await environment([seededBundle('700', '101', interrupted), seededBundle('701', '102', interrupted), seededBundle('702', '103', interrupted)]);
@@ -246,7 +246,7 @@ describe('다시 켜기: 카운트다운 중에 꺼진 게시', () => {
     await posting.post(1);
     await posting.cancel(1);
     await drafts.regenerate(2, { path: 'again' });
-    await bundles.ignore(3);
+    await bundles.complete(3);
     await bundles.restore(3);
 
     expect(bundles.get(1)).toMatchObject({ status: 'ready', quitDuringCountdown: false });

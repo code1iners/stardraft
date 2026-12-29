@@ -92,9 +92,9 @@ interface CompactReviewProps {
 }
 
 /**
- * 작은 창의 대기열 보기. 처리되지 않은 묶음을 가장 오래된 미처리 멘션 순으로, 그 뒤에 완료하지 않은 진단을 감지한 순서로 하나씩 보인다.
+ * 작은 창의 대기열 보기. 볼 것이 남은 묶음을 가장 오래된 미처리 멘션 순으로, 그 뒤에 완료하지 않은 진단을 감지한 순서로, 맨 뒤에 게시됨 묶음을 게시한 순서로 하나씩 보인다.
  * 진단도 초안과 같은 차례(`2 / 6`)에 들어가고, 머리에 `진단` 태그가 붙는다.
- * 머리에 대기열 위치, ‹ › 이동, 상태 태그, ⋯ 메뉴("최근 멘션 확인"·"펼쳐 보기")가 있고, 무시하거나 진단을 완료하면 다음 검토할 항목으로 넘어간다.
+ * 머리에 대기열 위치, ‹ › 이동, 상태 태그, ⋯ 메뉴("최근 멘션 확인"·"펼쳐 보기")가 있고, 초안이나 진단을 완료하면 다음 검토할 항목으로 넘어간다.
  */
 function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: CompactReviewProps) {
   /** 묶음과 진단 상태, 열린 저장소 선택 창. */
@@ -108,7 +108,7 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
   /** 초안과 진단에 하는 행동과 토스트. */
   const actions = useReviewActions(selection);
   /** 묶음과 진단에 하는 행동. */
-  const { ignore, restore, cancel, retry, post, cancelPost, completeDiagnosis, restoreDiagnosis } = actions;
+  const { complete, restore, cancel, retry, post, cancelPost, completeDiagnosis, restoreDiagnosis } = actions;
   /** 이동한 칸을 보인다. */
   const selectItem = (item: QueueItem) => (item.kind === 'draft' ? selectBundle(item.id) : selectDiagnosis(item.id));
 
@@ -164,7 +164,7 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
           </main>
           <BundleFooter
             bundle={selected}
-            onIgnore={() => ignore(selected)}
+            onComplete={() => complete(selected)}
             onRestore={() => restore(selected.id)}
             onCancel={() => cancel(selected.id)}
             onRetry={() => retry(selected.id)}

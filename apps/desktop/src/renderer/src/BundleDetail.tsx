@@ -107,11 +107,11 @@ export function RunLine({ bundle }: BundleProps) {
 /**
  * 상세 머리에 더하는 게시 상태 한 줄. 게시 실패면 쉬운 말 사유, 게시 요청을 보내고 결과를 기다리면 "게시 결과 확인 중",
  * 카운트다운 중에 앱이 꺼져 준비됨으로 돌아왔으면 "앱이 꺼져서 게시하지 않았습니다", 검토 중 담당자에서 제외됐으면 게시할 수 없다는 줄이다.
- * 모두 아니면 그리지 않는다. 담당 해제로 처리됨이 된 묶음은 바닥 줄 안내가 알린다.
+ * 모두 아니면 그리지 않는다. 담당 해제로 처리됨이 된 묶음은 바닥 줄 안내가 알리고, 이미 게시한 묶음에는 알릴 일이 아니다.
  */
 export function PostStatusLine({ bundle }: BundleProps) {
   // 게시 실패 묶음도 담당 해제로 막혔으면 [다시 게시]가 꺼진 까닭을 먼저 보인다.
-  if (bundle.assignment?.blockedByUnassignment && bundle.group !== 'processed') return <p className="post-status-line warning">{UNASSIGNED_TEXT}</p>;
+  if (bundle.assignment?.blockedByUnassignment && bundle.group !== 'posted' && bundle.group !== 'processed') return <p className="post-status-line warning">{UNASSIGNED_TEXT}</p>;
   if (bundle.postFailure) return <p className="post-status-line failure">{POST_FAILURE_TEXT[bundle.postFailure]}</p>;
   if (bundle.posting?.phase === 'sending') return <p className="post-status-line">{POST_CHECKING_TEXT}</p>;
   if (bundle.quitDuringCountdown) return <p className="post-status-line warning">{QUIT_DURING_COUNTDOWN_TEXT}</p>;
@@ -760,8 +760,8 @@ export function BundleSections({ bundle, windowKind, sections, movedWhileViewing
 
 /** 바닥 줄에 넘기는 값. */
 interface BundleFooterProps extends BundleProps {
-  /** [무시]를 눌렀다. */
-  onIgnore: () => void;
+  /** [완료]를 눌렀다. */
+  onComplete: () => void;
   /** [되돌리기]를 눌렀다. */
   onRestore: () => void;
   /** 생성 중 묶음의 [취소]를 눌렀다. */
@@ -777,14 +777,14 @@ interface BundleFooterProps extends BundleProps {
 }
 
 /**
- * 상세 바닥 줄. 처리되지 않은 묶음은 왼쪽에 [무시], 처리됨 묶음은 안내와 [되돌리기]다.
- * 저장소 대기 묶음은 노란 바닥 줄에 이유와 [무시]·[저장소를 골라 만들기]·주 버튼([저장소 매핑하기]나 [매핑 고치기])을 둔다.
+ * 상세 바닥 줄. 처리되지 않은 묶음은 왼쪽에 [완료], 처리됨 묶음은 안내와 [되돌리기]다. 게시됨 묶음은 [완료]만 있다.
+ * 저장소 대기 묶음은 노란 바닥 줄에 이유와 [완료]·[저장소를 골라 만들기]·주 버튼([저장소 매핑하기]나 [매핑 고치기])을 둔다.
  * 생성 중 묶음은 [취소]만 있고, 실패 묶음은 오른쪽에 [다시 시도]가, 준비됨 묶음은 오른쪽에 재생성 메뉴와 [게시]가 있다.
  * 게시 실패 묶음은 오른쪽에 [다시 게시]만 있다. 편집해 다시 게시할 수는 있지만 다시 만들지는 않는다.
  * 게시 중 묶음은 카운트다운 중이면 남은 초와 [취소]만, 게시 요청을 보냈으면 결과를 기다린다는 말과 꺼진 [게시]만 있다.
  * 재생성 메뉴에서 지시를 덧붙이기로 하면 바닥 줄이 지시를 쓰는 칸이 되고, 편집한 초안이 있으면 다시 만들기 전에 바닥 줄에서 버릴지 묻는다.
  */
-export function BundleFooter({ bundle, onIgnore, onRestore, onCancel, onRetry, onPost, onCancelPost, windowKind = 'expanded' }: BundleFooterProps) {
+export function BundleFooter({ bundle, onComplete, onRestore, onCancel, onRetry, onPost, onCancelPost, windowKind = 'expanded' }: BundleFooterProps) {
   // 바닥 줄의 칸은 보고 있는 묶음에만 연다. 다른 묶음으로 넘어가거나 준비됨이 아니게 되면 닫힌다.
   /** 바닥 줄에 연 칸과 그 묶음 ID. 지시를 쓰는 칸이거나, 그 경로로 다시 만들기 전에 편집본을 버릴지 묻는 칸이다. 열지 않았으면 `null`. */
   const [pane, setPane] = useState<{ bundleId: number; kind: RegenerateChoice } | null>(null);
@@ -835,7 +835,7 @@ export function BundleFooter({ bundle, onIgnore, onRestore, onCancel, onRetry, o
     return <PostingFooter key={`${bundle.id}-${bundle.posting.phase}`} posting={bundle.posting} onCancel={onCancelPost} />;
   }
   if (bundle.status === 'repo-check-needed') {
-    return <RepoWaitFooter bundle={bundle} windowKind={windowKind} onIgnore={onIgnore} />;
+    return <RepoWaitFooter bundle={bundle} windowKind={windowKind} onComplete={onComplete} />;
   }
   if (bundle.group === 'processed') {
     return (
@@ -852,8 +852,8 @@ export function BundleFooter({ bundle, onIgnore, onRestore, onCancel, onRetry, o
   }
   return (
     <footer className="review-foot">
-      <button type="button" className="btn" onClick={onIgnore}>
-        무시
+      <button type="button" className="btn" onClick={onComplete}>
+        완료
       </button>
       <span className="spacer" />
       {bundle.status === 'failed' && (
@@ -884,16 +884,16 @@ export function BundleFooter({ bundle, onIgnore, onRestore, onCancel, onRetry, o
 interface RepoWaitFooterProps extends BundleProps {
   /** 바닥 줄이 놓인 창. */
   windowKind: 'compact' | 'expanded';
-  /** [무시]를 눌렀다. */
-  onIgnore: () => void;
+  /** [완료]를 눌렀다. */
+  onComplete: () => void;
 }
 
 /**
  * 저장소 대기(저장소 매핑 필요, 저장소 확인 필요)의 노란 바닥 줄. 이유 상자 대신 이 줄이 이유를 알린다.
- * 펼친 창은 한 줄(왼쪽 [무시], 글, 오른쪽 버튼)이고, 작은 창은 글을 윗줄에, 버튼을 아랫줄에 둔다(스타일이 정한다).
+ * 펼친 창은 한 줄(왼쪽 [완료], 글, 오른쪽 버튼)이고, 작은 창은 글을 윗줄에, 버튼을 아랫줄에 둔다(스타일이 정한다).
  * [저장소를 골라 만들기]는 이 묶음만 만들고, 주 버튼은 설정의 그 프로젝트 매핑 편집으로 보낸다.
  */
-function RepoWaitFooter({ bundle, windowKind, onIgnore }: RepoWaitFooterProps) {
+function RepoWaitFooter({ bundle, windowKind, onComplete }: RepoWaitFooterProps) {
   /** 사유. 사유가 남지 않은 옛 묶음은 저장소 매핑 필요로 본다. */
   const repoCheck: RepoWaitSnapshot = bundle.repoCheck ?? { kind: 'unmapped', waitingCount: 1 };
   /** 바닥 줄 글. */
@@ -905,8 +905,8 @@ function RepoWaitFooter({ bundle, windowKind, onIgnore }: RepoWaitFooterProps) {
 
   return (
     <footer className={`review-foot warn ${windowKind}`}>
-      <button type="button" className="btn repo-wait-ignore" onClick={onIgnore}>
-        무시
+      <button type="button" className="btn repo-wait-complete" onClick={onComplete}>
+        완료
       </button>
       <p className="repo-wait-text">
         <strong>{text.lead}</strong> {text.before}
@@ -933,7 +933,7 @@ interface PostingFooterProps {
 }
 
 /**
- * 게시 중 묶음의 바닥 줄. 카운트다운 중이면 남은 초와 [취소]만 둔다(무시·재생성 없음).
+ * 게시 중 묶음의 바닥 줄. 카운트다운 중이면 남은 초와 [취소]만 둔다(완료·재생성 없음).
  * 게시 요청을 보낸 뒤에는 꺼진 [게시]만 둔다. 결과를 기다린다는 말은 상세 머리에 있다.
  */
 function PostingFooter({ posting, onCancel }: PostingFooterProps) {
@@ -1373,7 +1373,7 @@ interface UndoToastProps {
   onClose: () => void;
 }
 
-/** 묶음을 무시하거나 진단을 완료한 직후 창 아래에 뜨는 토스트. [되돌리기]로 살릴 수 있고, [닫기]를 누를 때까지 남는다. 오류 제목은 길 수 있어 한 줄로 두고 넘치면 줄인다. */
+/** 묶음이나 진단을 완료한 직후 창 아래에 뜨는 토스트. [되돌리기]로 살릴 수 있고, [닫기]를 누를 때까지 남는다. 오류 제목은 길 수 있어 한 줄로 두고 넘치면 줄인다. */
 function UndoToast({ toast, onUndo, onClose }: UndoToastProps) {
   return (
     <div className="toast">

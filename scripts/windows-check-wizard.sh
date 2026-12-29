@@ -486,7 +486,7 @@ stage_6() {
   say "생성 중에 새로 생긴 claude·node·cmd가 취소 뒤 모두 사라졌으면 통과입니다."
   ask_result ".cmd 래퍼 claude 실행"
   ask_result "취소할 때 프로세스 트리 종료"
-  step "다시 ${BOLD}최근 멘션 확인${RESET}으로 초안을 끝까지 만들어 보고, 게시하지 않을 거라면 ${BOLD}무시${RESET}합니다."
+  step "다시 ${BOLD}최근 멘션 확인${RESET}으로 초안을 끝까지 만들어 보고, 게시하지 않을 거라면 ${BOLD}완료${RESET}를 누릅니다."
   pause "Enter를 누르면 다음 스테이지로"
 }
 

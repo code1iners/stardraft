@@ -107,14 +107,17 @@ function seededMention(overrides: Partial<BundledMention> = {}): BundledMention 
   };
 }
 
-/** 앱을 켜기 전에 있던, 이 PC가 댓글 700에 대댓글 950을 올린 게시됨 묶음. `processedAt`에 처리했다. */
-function postedBundle(processedAt: number): UnsavedBundle {
+/**
+ * 앱을 켜기 전에 있던, 이 PC가 댓글 700에 `sentAt`에 대댓글 950을 올린 묶음. 기본은 완료하지 않은 게시됨이고,
+ * `processedAt`을 주면 게시한 뒤 그때 완료한 묶음이다.
+ */
+function postedBundle(sentAt: number, processedAt: number | null = null): UnsavedBundle {
   return {
     id: null,
     postId: POST_ID,
     remarkId: '700',
     projectId: '900001',
-    status: 'posted',
+    status: processedAt === null ? 'posted' : 'completed',
     postTitle: '가짜 게시물',
     connectUrl: null,
     mentions: [seededMention()],
@@ -136,7 +139,7 @@ function postedBundle(processedAt: number): UnsavedBundle {
     runs: [],
     posting: {
       body: '가짜 답',
-      sentAt: processedAt,
+      sentAt,
       postedId: '950',
       failure: null,
       answeredMentions: [{ postId: POST_ID, remarkId: '700', replyId: '-1' }],
@@ -152,12 +155,12 @@ describe('보관: 처리됨 목록의 7일', () => {
     await poll(alarm('101'));
     /** 묶음 ID. */
     const id = bundles.state()[0]!.id;
-    await bundles.ignore(id);
+    await bundles.complete(id);
 
     await advance(7 * DAY_MS - 1);
     retention.start();
     await settle();
-    expect(bundles.state().map(({ id: bundleId, status }) => [bundleId, status])).toEqual([[id, 'ignored']]);
+    expect(bundles.state().map(({ id: bundleId, status }) => [bundleId, status])).toEqual([[id, 'completed']]);
     retention.stop();
 
     clock.advance(1);
@@ -170,11 +173,11 @@ describe('보관: 처리됨 목록의 7일', () => {
   it('켜 둔 앱은 하루에 한 번 정리해, 처리한 지 7일째 정리에서 목록에서 뺀다', async () => {
     const { bundles, retention, poll, advance } = await setup();
     await poll(alarm('101'));
-    await bundles.ignore(bundles.state()[0]!.id);
+    await bundles.complete(bundles.state()[0]!.id);
     retention.start();
 
     await advance(7 * DAY_MS - 1);
-    expect(bundles.state().map(({ status }) => status)).toEqual(['ignored']);
+    expect(bundles.state().map(({ status }) => status)).toEqual(['completed']);
 
     await advance(1);
     expect(bundles.state()).toEqual([]);
@@ -186,16 +189,16 @@ describe('보관: 처리됨 목록의 7일', () => {
     await poll(alarm('101'));
     /** 묶음 ID. */
     const id = bundles.state()[0]!.id;
-    await bundles.ignore(id);
+    await bundles.complete(id);
     retention.start();
 
     await advance(5 * DAY_MS);
     await bundles.restore(id);
-    await bundles.ignore(id);
+    await bundles.complete(id);
     expect(bundles.state()[0]?.processedAt).toBe(NOW + 5 * DAY_MS);
 
     await advance(2 * DAY_MS);
-    expect(bundles.state().map(({ status }) => status)).toEqual(['ignored']);
+    expect(bundles.state().map(({ status }) => status)).toEqual(['completed']);
 
     await advance(5 * DAY_MS);
     expect(bundles.state()).toEqual([]);
@@ -221,12 +224,12 @@ describe('보관: 처리됨 목록의 7일', () => {
   it('잠자기에서 깨어나 정리하면 하루마다 하는 정리를 기다리지 않고 7일이 된 묶음을 뺀다', async () => {
     const { bundles, retention, poll, advance } = await setup();
     await poll(alarm('101'));
-    await bundles.ignore(bundles.state()[0]!.id);
+    await bundles.complete(bundles.state()[0]!.id);
     // 처리한 지 한 시간 뒤에 켠 앱이라, 하루마다 하는 정리는 처리한 지 7일 1시간에 돈다.
     await advance(60 * 60 * 1000);
     retention.start();
     await advance(7 * DAY_MS - 60 * 60 * 1000);
-    expect(bundles.state().map(({ status }) => status)).toEqual(['ignored']);
+    expect(bundles.state().map(({ status }) => status)).toEqual(['completed']);
 
     retention.cleanUpNow();
     await settle();
@@ -246,17 +249,34 @@ describe('보관: 처리됨 목록의 7일', () => {
     retention.stop();
   });
 
+  it('게시됨은 게시한 지 7일이 지나도 완료할 때까지 남고, 완료하면 그때부터 7일 뒤에 빠진다', async () => {
+    const { stateStore, bundles, retention, advance } = await setup([postedBundle(NOW)]);
+    retention.start();
+    await advance(30 * DAY_MS);
+    expect(bundles.state()).toMatchObject([{ status: 'posted', processedAt: null, mentions: [{ alarmId: '90' }] }]);
+
+    await bundles.complete(1);
+    await advance(7 * DAY_MS - 1);
+    expect(bundles.state()).toMatchObject([{ status: 'completed', processedAt: NOW + 30 * DAY_MS }]);
+    await expect(stateStore.listMinimalRecords()).resolves.toEqual([]);
+
+    await advance(1);
+    expect(bundles.state()).toEqual([]);
+    await expect(stateStore.listMinimalRecords()).resolves.toMatchObject([{ status: 'completed', processedAt: NOW + 30 * DAY_MS, posted: { postedId: '950' } }]);
+    retention.stop();
+  });
+
   it('7일이 지났지만 아직 정리하지 않은 묶음은 되돌리지 않고 그때 목록에서 뺀다', async () => {
     const { bundles, retention, poll, advance } = await setup();
     await poll(alarm('101'));
     /** 묶음 ID. */
     const id = bundles.state()[0]!.id;
-    await bundles.ignore(id);
+    await bundles.complete(id);
     // 처리한 지 한 시간 뒤에 켠 앱이라, 하루마다 하는 정리는 처리한 지 7일 1시간에 돈다.
     await advance(60 * 60 * 1000);
     retention.start();
     await advance(7 * DAY_MS - 60 * 60 * 1000);
-    expect(bundles.state().map(({ status }) => status)).toEqual(['ignored']);
+    expect(bundles.state().map(({ status }) => status)).toEqual(['completed']);
 
     await bundles.restore(id);
 
@@ -266,8 +286,8 @@ describe('보관: 처리됨 목록의 7일', () => {
 });
 
 describe('보관: 최소 기록', () => {
-  it('목록에서 빠진 게시됨 묶음은 전체 기록을 지우고 묶음 자리·멘션 위치·상태·처리한 시각·게시한 글과 답한 범위만 남긴다', async () => {
-    const { stateStore, bundles, retention } = await setup([postedBundle(NOW - 7 * DAY_MS)]);
+  it('게시한 뒤 완료해 목록에서 빠진 묶음은 전체 기록을 지우고 묶음 자리·멘션 위치·상태·처리한 시각·게시한 글과 답한 범위만 남긴다', async () => {
+    const { stateStore, bundles, retention } = await setup([postedBundle(NOW - 7 * DAY_MS, NOW - 7 * DAY_MS)]);
 
     retention.start();
     await settle();
@@ -280,7 +300,7 @@ describe('보관: 최소 기록', () => {
         postId: POST_ID,
         remarkId: '700',
         mentions: [{ postId: POST_ID, remarkId: '700', replyId: '-1' }],
-        status: 'posted',
+        status: 'completed',
         processedAt: NOW - 7 * DAY_MS,
         posted: { postedId: '950', answeredMentions: [{ postId: POST_ID, remarkId: '700', replyId: '-1' }] },
       },
@@ -292,7 +312,7 @@ describe('보관: 최소 기록', () => {
   it('목록에서 빠진 묶음의 멘션 위치에서 다시 온 알림은 글이 수정됐더라도 다시 감지하지 않는다', async () => {
     const { flow, bundles, retention, poll, advance } = await setup();
     await poll(alarm('101'));
-    await bundles.ignore(bundles.state()[0]!.id);
+    await bundles.complete(bundles.state()[0]!.id);
     retention.start();
     await advance(7 * DAY_MS);
     expect(bundles.state()).toEqual([]);
@@ -305,7 +325,7 @@ describe('보관: 최소 기록', () => {
   });
 
   it('최소 기록만 남은 게시한 글도 그 글이 답한 범위의 멘션에만 답한 것으로 본다. 게시 중에 온 멘션의 새 묶음은 숨지 않는다', async () => {
-    const { flow, bundles, retention, poll } = await setup([postedBundle(NOW - 7 * DAY_MS)]);
+    const { flow, bundles, retention, poll } = await setup([postedBundle(NOW - 7 * DAY_MS, NOW - 7 * DAY_MS)]);
     retention.start();
     await settle();
     // 게시를 누른 뒤 카운트다운 중에 대댓글 801로 멘션이 왔고, 이 PC가 올린 대댓글 950은 그보다 나중에 올라갔다.

@@ -18,7 +18,7 @@ import {
 } from '../../shared/ipc';
 import { AGENT_INFO } from '../../shared/agent-info';
 
-/** 상태 태그의 이름과 색. 준비됨은 파랑, 생성 중·게시 중은 회색, 실패는 빨강, 확인이 필요한 상태는 노랑, 처리됨은 옅은 회색이다. */
+/** 상태 태그의 이름과 색. 준비됨은 파랑, 생성 중·게시 중은 회색, 실패는 빨강, 확인이 필요한 상태는 노랑, 게시됨과 처리됨은 옅은 회색이다. */
 export const BUNDLE_STATUS_TAGS: Record<BundleStatusSnapshot, { label: string; className: string }> = {
   generating: { label: '생성 중', className: 'generating' },
   ready: { label: '준비됨', className: 'ready' },
@@ -27,7 +27,7 @@ export const BUNDLE_STATUS_TAGS: Record<BundleStatusSnapshot, { label: string; c
   failed: { label: '실패', className: 'failed' },
   'post-failed': { label: '게시 실패', className: 'failed' },
   posted: { label: '게시됨', className: 'done' },
-  ignored: { label: '무시함', className: 'done' },
+  completed: { label: '완료함', className: 'done' },
   'already-answered': { label: '이미 답함', className: 'done' },
   'source-gone': { label: '원문 사라짐', className: 'done' },
   unassigned: { label: '담당 해제', className: 'done' },
@@ -57,10 +57,12 @@ export const MENTION_PLACE_LABELS: Record<MentionPlaceSnapshot, string> = {
   reply: '대댓글',
 };
 
+/** 완료한 초안이나 진단의 바닥 줄 안내. 내용은 7일 동안 남는다. */
+export const COMPLETED_NOTE = '완료했습니다. 7일이 지나면 지워집니다.';
+
 /** 처리됨 묶음의 바닥 줄 안내. */
 export const PROCESSED_NOTES: Partial<Record<BundleStatusSnapshot, string>> = {
-  posted: '게시한 묶음입니다. 되돌릴 수 없습니다.',
-  ignored: '무시한 묶음입니다.',
+  completed: COMPLETED_NOTE,
   'already-answered': 'Flow에 이미 내 답이 있어 처리했습니다.',
   'source-gone': 'Flow에서 멘션이 모두 사라져 처리했습니다.',
   unassigned: '담당자에서 제외되어 초안을 만들지 않았습니다.',
@@ -145,9 +147,14 @@ export function postLine(bundle: BundleSnapshot): string {
   return bundle.projectTitle ? `${bundle.projectTitle} › ${postTitleOf(bundle)}` : postTitleOf(bundle);
 }
 
-/** 무시 토스트 문구. */
-export function ignoredText(bundle: BundleSnapshot): string {
-  return `무시했습니다: ${bundle.assignment ? '담당 업무 초안' : `${senderLine(bundle.senderNames)}님 멘션`}`;
+/** 초안이나 진단을 완료한 직후의 토스트 문구. `target`은 완료한 것의 이름이다. */
+export function completionText(target: string): string {
+  return `완료했습니다: ${target}`;
+}
+
+/** 묶음 완료 토스트 문구. 대상은 누구의 멘션인지고, 담당 업무면 "담당 업무 초안"이다. */
+export function completedBundleText(bundle: BundleSnapshot): string {
+  return completionText(bundle.assignment ? '담당 업무 초안' : `${senderLine(bundle.senderNames)}님 멘션`);
 }
 
 /** 카운트다운의 남은 초를 알리는 말. 예: 5초 뒤 게시합니다 */

@@ -487,6 +487,53 @@ export const STATE_MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE sentry_diagnosis ADD COLUMN without_reproduction INTEGER NOT NULL DEFAULT 0;
   `,
+  // 31: 공통 완료. 사용자가 끝낸 묶음의 상태를 완료함(`completed`) 하나로 맞춘다. 게시됨과 무시함(`ignored`)은 그때 이미 끝난 것이라 완료함이 된다.
+  // 처리한 시각과 게시 기록은 그대로다. 게시했던 묶음은 게시 기록에 올라간 글의 ID가 있어 되돌리면 게시됨이 된다. 보관 중인 계정의 줄도 같다.
+  // 최소 기록의 상태에는 CHECK가 있어 20과 같은 순서로 표를 새로 만들어 옮긴다.
+  `
+  UPDATE mention_bundle SET status = 'completed' WHERE status IN ('posted', 'ignored');
+
+  CREATE TABLE minimal_record_new (
+    bundle_id INTEGER PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    post_id TEXT NOT NULL,
+    remark_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('completed', 'already-answered', 'source-gone', 'unassigned')),
+    processed_at INTEGER NOT NULL,
+    posted_id TEXT
+  ) STRICT;
+  INSERT INTO minimal_record_new (bundle_id, account_id, post_id, remark_id, status, processed_at, posted_id)
+    SELECT bundle_id, account_id, post_id, remark_id,
+      CASE WHEN status IN ('posted', 'ignored') THEN 'completed' ELSE status END, processed_at, posted_id
+    FROM minimal_record;
+  CREATE TABLE minimal_record_mention_new (
+    account_id TEXT NOT NULL,
+    post_id TEXT NOT NULL,
+    remark_id TEXT NOT NULL,
+    reply_id TEXT NOT NULL,
+    bundle_id INTEGER NOT NULL REFERENCES minimal_record_new (bundle_id) ON DELETE CASCADE,
+    PRIMARY KEY (account_id, post_id, remark_id, reply_id)
+  ) STRICT;
+  INSERT INTO minimal_record_mention_new (account_id, post_id, remark_id, reply_id, bundle_id)
+    SELECT account_id, post_id, remark_id, reply_id, bundle_id FROM minimal_record_mention ORDER BY rowid;
+  CREATE TABLE minimal_record_answered_new (
+    bundle_id INTEGER NOT NULL REFERENCES minimal_record_new (bundle_id) ON DELETE CASCADE,
+    post_id TEXT NOT NULL,
+    remark_id TEXT NOT NULL,
+    reply_id TEXT NOT NULL,
+    PRIMARY KEY (bundle_id, post_id, remark_id, reply_id)
+  ) STRICT;
+  INSERT INTO minimal_record_answered_new (bundle_id, post_id, remark_id, reply_id)
+    SELECT bundle_id, post_id, remark_id, reply_id FROM minimal_record_answered ORDER BY rowid;
+  DROP TABLE minimal_record_answered;
+  DROP TABLE minimal_record_mention;
+  DROP TABLE minimal_record;
+  ALTER TABLE minimal_record_new RENAME TO minimal_record;
+  ALTER TABLE minimal_record_mention_new RENAME TO minimal_record_mention;
+  ALTER TABLE minimal_record_answered_new RENAME TO minimal_record_answered;
+  CREATE INDEX minimal_record_account_id ON minimal_record (account_id);
+  CREATE INDEX minimal_record_mention_bundle_id ON minimal_record_mention (bundle_id);
+  `,
 ];
 
 /** 계정에 매이는 대기열 줄의 종류. Flow 초안만 계정에 매이고, 다른 종류(진단 등)는 계정과 무관하다. */
@@ -1323,7 +1370,7 @@ interface MinimalRecordRow {
   status: string;
   /** 처리한 시각(Unix epoch 밀리초). */
   processed_at: number;
-  /** 이 PC가 게시한 글의 ID. 게시됨이 아니면 `null`. */
+  /** 이 PC가 게시한 글의 ID. 게시하지 않고 처리했으면 `null`. */
   posted_id: string | null;
 }
 

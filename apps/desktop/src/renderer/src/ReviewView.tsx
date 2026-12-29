@@ -56,7 +56,7 @@ export function ReviewContent({ snapshot, initialBundleId = null, initialDiagnos
   /** 초안과 진단에 하는 행동과 토스트. */
   const actions = useReviewActions(selection);
   /** 묶음과 진단에 하는 행동. */
-  const { ignore, restore, cancel, retry, post, cancelPost, completeDiagnosis, restoreDiagnosis } = actions;
+  const { complete, restore, cancel, retry, post, cancelPost, completeDiagnosis, restoreDiagnosis } = actions;
 
   /** 펼친 창을 닫고 작은 창으로 돌아간다. */
   const handleCollapse = () => {
@@ -114,7 +114,7 @@ export function ReviewContent({ snapshot, initialBundleId = null, initialDiagnos
               </main>
               <BundleFooter
                 bundle={selected}
-                onIgnore={() => ignore(selected)}
+                onComplete={() => complete(selected)}
                 onRestore={() => restore(selected.id)}
                 onCancel={() => cancel(selected.id)}
                 onRetry={() => retry(selected.id)}

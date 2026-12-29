@@ -6,7 +6,7 @@ import type { DiagnosisReport, DiagnosisReproduction, ReproductionImpossibleReas
 
 /** 내보내기에 필요한 것. */
 export interface ExportDiagnosisOptions {
-  /** 내보낼 진단. 검토 대기 보고서가 있어야 한다. */
+  /** 내보낼 진단. 보고서가 있어야 한다. */
   diagnosis: SentryDiagnosis;
   /** 보고서를 만들 폴더. 없으면 만든다. */
   folder: string;

@@ -84,7 +84,7 @@ export interface IpcServices {
   sentryProjects: SentryProjects;
   /** 감지한 Sentry 진단. 검토 화면의 `진단` 묶음과 프로젝트 줄의 "n건 대기"가 따른다. */
   sentryDiagnoses: SentryDiagnoses;
-  /** 검토 대기 진단 보고서의 마크다운 내보내기. */
+  /** 진단 보고서의 마크다운 내보내기. */
   diagnosisExports: DiagnosisExports;
   /** Flow 초안의 작업 지시서 내보내기. */
   draftExports: DraftExports;

@@ -790,7 +790,9 @@ export function BundleSections({ bundle, windowKind, sections, movedWhileViewing
 
 /** 바닥 줄에 연 칸과 그 묶음 ID. 지시를 쓰는 칸이거나, 그 경로로 다시 만들기 전에 편집본을 버릴지 묻는 줄이다. */
 interface OpenRegeneratePane {
+  /** 칸을 연 묶음 ID. */
   bundleId: number;
+  /** 고른 재생성 경로. */
   kind: RegenerateChoice;
 }
 

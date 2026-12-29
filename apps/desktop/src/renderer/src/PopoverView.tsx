@@ -101,11 +101,13 @@ function CompactReview({ snapshot, initialBundleId, initialDiagnosisId }: Compac
   const { bundles, diagnoses, sections, repoPicker } = snapshot.review;
   /** 보이는 초안이나 진단과 대기열. */
   const selection = useReviewSelection(bundles, diagnoses, initialBundleId, initialDiagnosisId);
+  /** 대기열, 보이는 묶음과 진단, 고르는 함수. */
   const { items, bundle: selected, diagnosis: shownDiagnosis, movedWhileViewing, selectBundle, selectDiagnosis } = selection;
   /** 진단의 지시 입력. 보고서 위 알림 줄과 바닥 줄이 함께 쓴다. */
   const directivePane = useDirectivePane();
   /** 초안과 진단에 하는 행동과 토스트. */
   const actions = useReviewActions(selection);
+  /** 묶음과 진단에 하는 행동. */
   const { ignore, restore, cancel, retry, post, cancelPost, completeDiagnosis, restoreDiagnosis } = actions;
   /** 이동한 칸을 보인다. */
   const selectItem = (item: QueueItem) => (item.kind === 'draft' ? selectBundle(item.id) : selectDiagnosis(item.id));

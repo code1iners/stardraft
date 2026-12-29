@@ -18,10 +18,8 @@ export interface Selection {
   moved: number | null;
 }
 
-/** 창에서 고른 묶음과 대기열. */
+/** 창에서 고른 묶음. */
 export interface BundleSelection {
-  /** 작은 창 대기열. 처리되지 않은 묶음이고 순서는 main이 정한다. */
-  queue: BundleSnapshot[];
   /** 보이는 묶음. 고른 묶음이 없거나 사라졌으면 대기열 첫 묶음이다. 보일 묶음이 없으면 `null`. */
   selected: BundleSnapshot | null;
   /** 보이는 묶음이 보는 사이 변화 감시로 이미 답함·원문 사라짐이 되었는지 여부. 참이면 "Flow에 이미 내 답이 있습니다 · 되돌리기"를 띄운다. */
@@ -37,8 +35,18 @@ export interface BundleSelection {
 /** 변화 감시가 묶음을 옮기는 처리됨 상태. 보던 묶음이 이 상태가 되면 화면을 넘기지 않는다. */
 const AUTO_PROCESSED: readonly BundleSnapshot['status'][] = ['already-answered', 'source-gone'];
 
-/** 게시하거나 무시한 뒤 넘어가도 검토할 것이 있는 상태. 준비됨과 저장소 확인 필요다. */
+/** 게시, 무시, 완료한 뒤 넘어가도 검토할 것이 있는 상태. 준비됨과 저장소 확인 필요다. */
 const REVIEWABLE: readonly BundleSnapshot['status'][] = ['ready', 'repo-check-needed'];
+
+/**
+ * 대기열의 한 자리를 떠날 때 넘어갈 것. 뒤의 첫 검토할 것이고, 뒤에 없으면 앞에서 찾는다. 검토할 것이 없으면 바로 뒤, 그것도 없으면 바로 앞이다.
+ * 떠나는 것이 대기열에 없으면(`index`가 -1) 처음부터 찾는다. 넘어갈 것이 없으면 `null`.
+ */
+function nextInQueue<Item>(queue: readonly Item[], index: number, isReviewable: (item: Item) => boolean): Item | null {
+  /** 떠나는 자리의 뒤와 앞. 뒤가 먼저다. */
+  const others = [...queue.slice(index + 1), ...queue.slice(0, Math.max(index, 0))];
+  return others.find(isReviewable) ?? queue[index + 1] ?? queue[index - 1] ?? null;
+}
 
 /**
  * 게시하거나 무시한 묶음을 떠날 때 넘어갈 묶음. 대기열에서 떠나는 묶음 뒤의 첫 준비된 묶음(준비됨, 저장소 확인 필요)이고, 뒤에 없으면 앞에서 찾는다.
@@ -47,11 +55,7 @@ const REVIEWABLE: readonly BundleSnapshot['status'][] = ['ready', 'repo-check-ne
 export function nextBundleAfter(queue: readonly BundleSnapshot[], bundleId: number): BundleSnapshot | null {
   /** 떠나는 묶음의 대기열 위치. */
   const index = queue.findIndex((bundle) => bundle.id === bundleId);
-  /** 떠나는 묶음 뒤와 앞의 묶음. 뒤가 먼저다. */
-  const others = index >= 0 ? [...queue.slice(index + 1), ...queue.slice(0, index)] : queue.filter((bundle) => bundle.id !== bundleId);
-  /** 바로 뒤나 바로 앞 묶음. */
-  const adjacent = index >= 0 ? (queue[index + 1] ?? queue[index - 1]) : others[0];
-  return others.find((bundle) => REVIEWABLE.includes(bundle.status)) ?? adjacent ?? null;
+  return nextInQueue(queue, index, (bundle) => REVIEWABLE.includes(bundle.status));
 }
 
 /**
@@ -115,7 +119,6 @@ export function useBundleSelection(bundles: readonly BundleSnapshot[], initialBu
   if (resolved.selection !== selection) setSelection(resolved.selection);
 
   return {
-    queue,
     selected: resolved.selected,
     movedWhileViewing: resolved.movedWhileViewing,
     select: (bundleId) => setSelection((current) => ({ ...current, id: bundleId, skip: null, moved: null })),
@@ -126,7 +129,7 @@ export function useBundleSelection(bundles: readonly BundleSnapshot[], initialBu
   };
 }
 
-/** 작은 창 대기열의 한 칸. 초안(멘션 묶음)이거나 진단이다. */
+/** 검토 화면이 다루는 항목 하나. 초안(멘션 묶음)이거나 진단이다. 작은 창 대기열의 칸과 되돌릴 대상을 가리킨다. */
 export interface QueueItem {
   /** 종류. */
   kind: 'draft' | 'diagnosis';
@@ -155,7 +158,7 @@ export function itemAfterDiagnosis(bundles: readonly BundleSnapshot[], diagnoses
   /** 검토할 칸인지 본다. */
   const isReviewable = ({ kind, id }: QueueItem) =>
     REVIEWABLE.some((status) => status === (kind === 'draft' ? bundles.find((bundle) => bundle.id === id) : diagnoses.find((diagnosis) => diagnosis.id === id))?.status);
-  return [...items.slice(index + 1), ...items.slice(0, Math.max(index, 0))].find(isReviewable) ?? items[index + 1] ?? items[index - 1] ?? null;
+  return nextInQueue(items, index, isReviewable);
 }
 
 /** 창에서 고른 초안이나 진단과 대기열. */

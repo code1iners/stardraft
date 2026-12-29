@@ -1382,7 +1382,7 @@ p.post-status-line.failure {
   user-select: text;
 }
 
-/* 완료함 기록의 파일 경로 버튼. 긴 경로는 줄을 바꿔 보이고 글자는 왼쪽에 맞춘다. */
+/* 완료한 진단의 `기록`과 `오류 정보`에 있는 파일 경로 버튼. 긴 경로는 줄을 바꿔 보이고 글자는 왼쪽에 맞춘다. */
 .exported-path {
   font: inherit;
   text-align: left;

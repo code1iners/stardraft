@@ -1,3 +1,4 @@
+import type { FlowFetch } from '../core/flow/http-flow-api';
 import type { Clock } from '../core/ports/clock';
 import type { ImageDownload, ImageDownloader, ImageDownloadFailure, ImageDownloadLimits, ImageExtension } from '../core/ports/image-downloader';
 
@@ -8,8 +9,8 @@ const HEAD_BYTES = 12;
 
 /** 이미지 받기를 만드는 데 필요한 것. */
 export interface FlowImageDownloaderOptions {
-  /** 요청을 보낼 fetch. Electron `net.fetch`와 Node `fetch` 모두 이 모양이다. */
-  fetch: (url: string, init: RequestInit) => Promise<Response>;
+  /** 요청을 보낼 fetch. */
+  fetch: FlowFetch;
   /** 제한 시간을 재는 시계. */
   clock: Clock;
 }
@@ -66,13 +67,14 @@ export class FlowImageDownloader implements ImageDownloader {
       let extension: ImageExtension | null = null;
       for await (const chunk of response.body ?? []) {
         size += chunk.length;
-        if (size > maxBytes) return failed('too-large');
         chunks.push(chunk);
         // 앞부분이 모였는데 아직 형식을 가리지 않았나요?
         if (extension === null && size >= HEAD_BYTES) {
           extension = imageExtensionOf(Buffer.concat(chunks));
           if (extension === null) return failed('not-image');
         }
+        // 남은 용량을 넘었나요? 이미지가 아닌 응답을 용량 초과로 적지 않게 형식을 먼저 본다.
+        if (size > maxBytes) return failed('too-large');
       }
       // 앞부분만큼도 오지 않은 응답은 이미지가 아니다.
       return extension === null ? failed('not-image') : { ok: true, bytes: new Uint8Array(Buffer.concat(chunks)), extension };

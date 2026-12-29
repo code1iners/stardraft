@@ -168,7 +168,7 @@ async function setup(seed: UnsavedBundle = readyBundle(), folderSetting?: Pick<E
   const images = new FakeImageDownloader();
   /** 초안 내보내기. */
   const exports = new DraftExports({
-    images,
+    imageDownloader: images,
     bundles,
     folder: folderSetting ?? { path: () => folder.current },
     sourceOf: () => source,

@@ -18,6 +18,7 @@ import type {
   FlowReplyPage,
   FlowTextComponent,
 } from '../ports/flow-api';
+import { IMAGE_FILE_NAME } from '../ports/image-downloader';
 
 /** Flow 공개 API 주소. 모든 회사가 같은 주소를 쓰므로 설정으로 받지 않는다. 코드에서 이 주소는 여기에만 둔다. */
 const FLOW_API_BASE_URL = 'https://api.flow.team';
@@ -25,8 +26,6 @@ const FLOW_API_BASE_URL = 'https://api.flow.team';
 const RESPONSE_TIMEOUT_MS = 20_000;
 /** 헤더 값으로 보낼 수 있는 키. 공백 없는 ASCII 글자만이다. */
 const HEADER_SAFE_KEY = /^[\x21-\x7e]+$/;
-/** 댓글 첨부에는 종류 필드가 없어 이름으로 이미지를 가린다. 내보낼 때 받아 담는 형식(PNG, JPEG, GIF, WebP)만이다. */
-const IMAGE_FILE_NAME = /\.(png|jpe?g|gif|webp)$/i;
 /** 참여 Flow 프로젝트 목록을 이어 받는 최대 쪽 수. 서버가 `hasNext`를 계속 참으로 줘도 여기서 멈춘다. */
 const MAX_PROJECT_PAGES = 50;
 /** 멘션 알림 목록 한 쪽의 크기. */
@@ -441,7 +440,7 @@ function fileNameOf(item: unknown): string {
   return trimmedString(item.fileName) || trimmedString(item.ORCP_FILE_NM) || trimmedString(item.FILE_NM);
 }
 
-/** 댓글이나 대댓글의 첨부 파일 이름과, 그 가운데 이미지의 주소(`attachUrl`). */
+/** 댓글이나 대댓글의 첨부 파일 이름과, 그 가운데 이미지의 주소(`attachUrl`). 첨부에는 종류 필드가 없어 이름으로 이미지를 가린다. */
 function remarkFiles(item: Record<string, unknown>): { attachments: string[]; images?: FlowImage[] } {
   /** 이름이 있는 첨부. */
   const files = (Array.isArray(item.attachments) ? item.attachments.filter(isRecord) : [])

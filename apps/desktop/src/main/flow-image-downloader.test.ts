@@ -129,6 +129,12 @@ describe('이미지 받기: 형식과 한도', () => {
     await expect(downloader.download(URL_OK, LIMITS)).resolves.toEqual({ ok: false, reason: 'not-image' });
   });
 
+  it('이미지가 아닌 응답은 첫 조각이 최대 크기를 넘어도 용량 초과가 아니라 이미지가 아님이다', async () => {
+    const { downloader } = setup(() => new Response(Uint8Array.from(Buffer.from('<!doctype html><html></html>'))));
+
+    await expect(downloader.download(URL_OK, { ...LIMITS, maxBytes: 14 })).resolves.toEqual({ ok: false, reason: 'not-image' });
+  });
+
   it('이미지가 아닌 것을 알면 나머지를 받지 않고 끊는다', async () => {
     const { body, seen } = chunked([[...Buffer.from('<!doctype html>')], [1], [2], [3]]);
     const { downloader, requests } = setup(() => new Response(body));

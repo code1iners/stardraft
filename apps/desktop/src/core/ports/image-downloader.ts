@@ -1,6 +1,9 @@
 /** 받아 담는 이미지 형식의 확장자. */
 export type ImageExtension = 'png' | 'jpg' | 'gif' | 'webp';
 
+/** 이름의 확장자가 받아 담는 이미지 형식인 파일 이름. */
+export const IMAGE_FILE_NAME = /\.(png|jpe?g|gif|webp)$/i;
+
 /** 이미지를 받지 못한 까닭. 열 수 없음, 이미지가 아님, 용량 초과, 시간 초과다. */
 export type ImageDownloadFailure = 'unavailable' | 'not-image' | 'too-large' | 'timed-out';
 
@@ -15,6 +18,7 @@ export interface ImageDownloadLimits {
 /** 이미지 하나를 받은 결과. */
 export type ImageDownload =
   | {
+      /** 받았는지 여부. */
       ok: true;
       /** 이미지의 내용. */
       bytes: Uint8Array;
@@ -22,6 +26,7 @@ export type ImageDownload =
       extension: ImageExtension;
     }
   | {
+      /** 받았는지 여부. */
       ok: false;
       /** 받지 못한 까닭. */
       reason: ImageDownloadFailure;

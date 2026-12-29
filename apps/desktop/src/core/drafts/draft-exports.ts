@@ -25,7 +25,7 @@ export interface DraftExportsOptions {
   /** 묶음이 온 Flow 프로젝트의 이름과 원문의 링크. */
   sourceOf: (bundle: MentionBundle) => DraftExportSource;
   /** 글에 붙은 이미지 받기. */
-  images: ImageDownloader;
+  imageDownloader: ImageDownloader;
   /** 내보낸 시각을 읽고 이미지를 기다리는 시간을 재는 시계. */
   clock: Clock;
   /** 파일을 OS 파일 관리자(Finder, 탐색기)에서 선택해 보인다. 못 열면 오류를 던져도 된다. */
@@ -93,7 +93,7 @@ export class DraftExports {
             content,
             source: this.options.sourceOf(bundle),
             folder: this.options.folder.path(),
-            downloader: this.options.images,
+            downloader: this.options.imageDownloader,
             clock: this.options.clock,
           });
           missingImages = exported.missingImages;

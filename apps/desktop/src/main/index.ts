@@ -618,7 +618,7 @@ function start(): void {
         const projectOf = projectLookup(repoMappings);
         return { projectTitle: projectOf(bundle.projectId)?.title || null, url: flowUrlOf(bundle, projectOf) };
       },
-      images: new FlowImageDownloader({ fetch: net.fetch, clock: systemClock }),
+      imageDownloader: new FlowImageDownloader({ fetch: net.fetch, clock: systemClock }),
       clock: systemClock,
       reveal: (path) => shell.showItemInFolder(path),
       logger,

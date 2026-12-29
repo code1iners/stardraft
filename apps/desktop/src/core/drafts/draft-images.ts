@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { namePart, type ExportAttachment } from '../export/export-file';
 import type { Clock } from '../ports/clock';
 import type { FlowImage } from '../ports/flow-api';
-import type { ImageDownloader, ImageDownloadFailure } from '../ports/image-downloader';
+import { IMAGE_FILE_NAME, type ImageDownloader, type ImageDownloadFailure } from '../ports/image-downloader';
 
 /** 파일 하나에 담는 이미지의 최대 수. */
 const MAX_IMAGES = 10;
@@ -37,9 +37,6 @@ export interface CollectImagesOptions {
   clock: Clock;
 }
 
-/** 이름 끝의 이미지 확장자. 담을 때는 내용으로 가린 확장자를 붙이므로 뗀다. */
-const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp)$/i;
-
 /**
  * 이미지를 순서대로 하나씩 받아 첨부 폴더에 담을 파일로 만든다. 파일 이름은 `01-<정리한 이름>.<확장자>`이고 번호는 담는 이미지만 센다.
  * 최대 10개, 합계 20MB까지 담고 하나에 10초, 전체에 30초까지 기다린다. 받지 못한 이미지는 까닭을 남기고 이어 간다. 결과는 받은 `images`의 항목마다 하나다.
@@ -64,17 +61,19 @@ export async function collectImages({ images, downloader, clock }: CollectImages
     }
     /** 받은 결과. */
     const downloaded = await downloader.download(image.url, { maxBytes: remainingBytes, timeoutMs: Math.min(IMAGE_TIMEOUT_MS, remainingMs) });
+    // 받지 못했으면 까닭만 남기고 다음 이미지로 넘어간다.
     if (!downloaded.ok) {
       results.set(image, { missing: downloaded.reason });
       continue;
     }
+    // 내용으로 가린 확장자를 붙여 담고, 남은 개수와 용량을 줄인다.
     count += 1;
     /** 받은 내용. */
     const { bytes, extension } = downloaded;
     remainingBytes -= bytes.length;
     results.set(image, {
       file: {
-        name: `${String(count).padStart(2, '0')}-${namePart(image.name.replace(IMAGE_EXTENSION, '')) || 'image'}.${extension}`,
+        name: `${String(count).padStart(2, '0')}-${namePart(image.name.replace(IMAGE_FILE_NAME, '')) || 'image'}.${extension}`,
         writeTo: (path) => writeFile(path, bytes),
       },
     });

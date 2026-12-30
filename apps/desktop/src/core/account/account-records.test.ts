@@ -162,6 +162,7 @@ async function openApp({ clock, flows, executor, settingsStore, dbPath }: Return
     stateStore,
     myName: () => flowAccount.state().account?.name ?? null,
     projectTitle: async () => '가짜 프로젝트',
+    repoState: async () => ({ headCommit: null, uncommittedChanges: null }),
     clock,
     logger,
   });
@@ -371,9 +372,9 @@ describe('Flow 기록의 계정별 보관', { timeout: 20_000 }, () => {
     executor.script({ outcome: { type: 'completed', output: draftOutput(repo) } });
     addThreadMention(me, '102', '702');
     await nextPoll(clock);
-    /** 무시할 묶음과 그대로 둘 묶음. */
-    const [ignored, kept] = app.bundles.state().sort((a, b) => a.id - b.id);
-    await app.bundles.ignore(ignored!.id);
+    /** 완료할 묶음과 그대로 둘 묶음. */
+    const [completed, kept] = app.bundles.state().sort((a, b) => a.id - b.id);
+    await app.bundles.complete(completed!.id);
     await app.switchTo('key-other');
 
     clock.advance(8 * DAY_MS);
@@ -381,7 +382,7 @@ describe('Flow 기록의 계정별 보관', { timeout: 20_000 }, () => {
     await settle();
     await app.switchTo('key-me');
     // 보관 중에 7일이 지나 처리됨 목록에서 빠졌다. 처리하지 않은 묶음은 그대로다.
-    expect(app.bundles.get(ignored!.id)).toBeNull();
+    expect(app.bundles.get(completed!.id)).toBeNull();
     expect(app.bundles.get(kept!.id)?.status).toBe('ready');
 
     await app.switchTo('key-other');

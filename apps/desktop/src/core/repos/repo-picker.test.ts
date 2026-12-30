@@ -75,6 +75,7 @@ function bundle(overrides: Partial<MentionBundle> = {}): MentionBundle {
     posting: null,
     quitDuringCountdown: false,
     manual: false,
+    lastExport: null,
     ...overrides,
   };
 }
@@ -170,7 +171,7 @@ describe('저장소 선택 창의 후보', () => {
     picker.open(7);
     expect(picker.state()).toBeNull();
 
-    current.bundle = bundle({ status: 'ignored' });
+    current.bundle = bundle({ status: 'completed' });
     picker.open(7);
     expect(picker.state()).toBeNull();
   });
@@ -300,7 +301,7 @@ describe('저장소 선택 창 닫기', () => {
     expect(picker.state()).toBeNull();
 
     picker.open(7);
-    current.bundle = bundle({ status: 'ignored', draft: draft([api]) });
+    current.bundle = bundle({ status: 'completed', draft: draft([api]) });
     picker.bundlesChanged();
     expect(picker.state()).toBeNull();
   });

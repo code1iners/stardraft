@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
-/** 진단 보고서의 실행 정보에 적는 저장소의 git 상태. */
+/** 진단 보고서의 실행 정보와 초안에 남기는 저장소의 git 상태. */
 export interface RepoGitState {
   /** HEAD 커밋 해시. git 저장소가 아니거나 읽지 못하면 `null`. */
   headCommit: string | null;

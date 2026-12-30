@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_SECTIONS, type ReportFolderSnapshot, type SentryConnectionSnapshot, type SentryProjectsSnapshot } from '../../shared/ipc';
+import { SETTINGS_SECTIONS, type ExportFolderSnapshot, type SentryConnectionSnapshot, type SentryProjectsSnapshot } from '../../shared/ipc';
 import { SentrySection } from './SentrySection';
 
 /** 토큰이 없는 상태. */
@@ -17,7 +17,7 @@ const CONNECTED: SentryConnectionSnapshot = {
 const NO_PROJECTS: SentryProjectsSnapshot = { reproductionSupported: true, projects: [], candidates: { status: 'idle' } };
 
 /** 기본 보고서 폴더. */
-const REPORT_FOLDER: ReportFolderSnapshot = { path: '/가짜/문서/Stardraft/Reports/Sentry', isDefault: true };
+const REPORT_FOLDER: ExportFolderSnapshot = { path: '/가짜/문서/Stardraft/Reports/Sentry', isDefault: true };
 
 /** 그린 HTML. */
 function htmlOf(

@@ -1,4 +1,5 @@
 import type { MentionLocation } from '../detection/mention';
+import { flowTimeToEpochMs } from './flow-time';
 import { compareRemarks, type BundleContext, type ContextRemark, type ContextWriting } from './bundle-context';
 import { isPostBody, mentionPlaceOf } from './mention-place';
 
@@ -66,7 +67,7 @@ export function watchedWritings(context: BundleContext): WatchedWriting[] {
 
 /**
  * 비교 기준(초안을 만들 때 넘긴 맥락)과 지금 내용을 지켜볼 범위 안에서 견준다.
- * 비교 기준에 없던 글은 새 글, 있었는데 글이 바뀐 글은 수정된 글이다. `notNew`의 글(묶음의 멘션, 되돌릴 때 기록한 내 답)은 새 글로 세지 않는다.
+ * 비교 기준에 없던 글은 새 글, 있었는데 글이 바뀐 글은 수정된 글이다. `notNew`의 글(묶음의 멘션, 되돌릴 때 기록한 내 답, 업데이트 전 비교 기준에서 빠진 첨부 댓글)은 새 글로 세지 않는다.
  * 본문 묶음의 비교 기준에는 최근 댓글만 들어 있으므로, 비교 기준의 가장 오래된 댓글보다 앞선 댓글은 새 글이 아니다.
  */
 export function contextChanges(baseline: BundleContext, current: BundleContext, notNew: ReadonlySet<string>): ContextChanges {
@@ -91,8 +92,21 @@ export function contextChanges(baseline: BundleContext, current: BundleContext, 
   return changes;
 }
 
+/**
+ * 비교 기준을 만들 때 이미 있었지만 그때는 시스템 댓글로 보고 뺀 첨부 댓글의 글 키. 첨부가 붙은 댓글을 넣기 전에 저장한 비교 기준에만 있다.
+ * 그 비교 기준에는 뺀 기록이 없으므로, 첨부가 있고 비교 기준을 조회한 시각까지 쓴 글로 가린다. 쓴 시각을 모르는 글은 가리지 않는다.
+ */
+export function attachmentRemarksMissedBy(baseline: BundleContext, current: BundleContext): string[] {
+  if (baseline.includesAttachmentRemarks) return [];
+  return watchedWritings(current).flatMap(({ key, writing }) => {
+    /** 글을 쓴 시각. */
+    const writtenAt = flowTimeToEpochMs(writing.registeredDateTime);
+    return isRemark(writing) && writing.attachments.length > 0 && writtenAt !== null && writtenAt <= baseline.fetchedAt ? [key] : [];
+  });
+}
+
 /** 댓글이나 대댓글인지 본다. 게시물 본문에는 ID가 없다. */
-function isRemark(writing: ContextWriting): writing is ContextRemark {
+export function isRemark(writing: ContextWriting): writing is ContextRemark {
   return 'id' in writing;
 }
 

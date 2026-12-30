@@ -71,11 +71,11 @@ describe('30일이 지난 계정 지우기', () => {
     await store.saveDetectedBundles(
       [
         bundle([mention('101', { text: '옛 계정의 가짜 멘션 본문' })]),
-        bundle([mention('102', { postId: '90000012' })], { postId: '90000012', status: 'ignored', processedAt: 2_000 }),
+        bundle([mention('102', { postId: '90000012' })], { postId: '90000012', status: 'completed', processedAt: 2_000 }),
       ],
       '102',
     );
-    await store.archiveBundles([{ bundleId: 2, postId: '90000012', remarkId: '-1', mentions: [{ postId: '90000012', remarkId: '-1', replyId: '-1' }], status: 'ignored', processedAt: 2_000, posted: null }]);
+    await store.archiveBundles([{ bundleId: 2, postId: '90000012', remarkId: '-1', mentions: [{ postId: '90000012', remarkId: '-1', replyId: '-1' }], status: 'completed', processedAt: 2_000, posted: null }]);
     await store.setAssignmentState({ accountId: OLD_ACCOUNT.userId, enabledAt: 1_000, baselineReady: true, baselineAlarmId: '7', initialPostIds: [], pending: [] });
     await store.setGenerationQueue([{ kind: 'flow', targetId: 1, priority: 'auto' }]);
     await switchTo(store, NEW_ACCOUNT, 10_000);
@@ -151,8 +151,8 @@ describe('계정별 보관', () => {
     const assignment = { taskId: 'same-task', authorId: 'author@example.test', authorName: '작성자', assignedAt: '20261020090100' };
     await store.setAccount(OLD_ACCOUNT);
     await store.saveDetectedBundles([bundle([mention('101')])], '101');
-    await store.saveDetectedBundles([bundle([mention('102', { postId: '90000012' })], { postId: '90000012', status: 'ignored', processedAt: 2_000 })], '102');
-    await store.archiveBundles([{ bundleId: 2, postId: '90000012', remarkId: '-1', mentions: [{ postId: '90000012', remarkId: '-1', replyId: '-1' }], status: 'ignored', processedAt: 2_000, posted: null }]);
+    await store.saveDetectedBundles([bundle([mention('102', { postId: '90000012' })], { postId: '90000012', status: 'completed', processedAt: 2_000 })], '102');
+    await store.archiveBundles([{ bundleId: 2, postId: '90000012', remarkId: '-1', mentions: [{ postId: '90000012', remarkId: '-1', replyId: '-1' }], status: 'completed', processedAt: 2_000, posted: null }]);
     expect(await store.addAssignmentBundle(bundle([], { postId: '90000013', assignment }), OLD_ACCOUNT.userId)).not.toBeNull();
 
     await switchTo(store, NEW_ACCOUNT);
@@ -173,7 +173,7 @@ describe('계정별 보관', () => {
     await expect(store.listMinimalRecords()).resolves.toMatchObject([{ bundleId: 2 }]);
     expect(await store.addAssignmentBundle(bundle([], { postId: '90000013', assignment }), OLD_ACCOUNT.userId)).toBeNull();
     // 보관 중인 계정의 묶음은 움직이는 계정의 저장으로 바꿀 수 없다.
-    await expect(store.saveBundle({ ...(mine as MentionBundle), status: 'ignored' })).rejects.toThrow();
+    await expect(store.saveBundle({ ...(mine as MentionBundle), status: 'completed' })).rejects.toThrow();
   });
 
   it('대기열의 Flow 줄은 계정에 매여 보관되고, 다른 종류의 줄은 계정과 상관없이 남는다', async () => {
@@ -203,16 +203,16 @@ describe('계정별 보관', () => {
   it('보관 중인 계정의 처리한 묶음도 최소 기록으로 바꿀 수 있고, 최소 기록은 그 계정에 남는다', async () => {
     const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
-    const [ignored] = await store.saveDetectedBundles([bundle([mention('101')], { status: 'ignored', processedAt: 2_000 })], '101');
+    const [completed] = await store.saveDetectedBundles([bundle([mention('101')], { status: 'completed', processedAt: 2_000 })], '101');
     await switchTo(store, NEW_ACCOUNT);
 
-    await expect(store.listStoredBundles()).resolves.toMatchObject([{ id: ignored!.id, status: 'ignored' }]);
-    await store.archiveBundles([{ bundleId: ignored!.id, postId: '90000011', remarkId: '-1', mentions: [{ postId: '90000011', remarkId: '-1', replyId: '-1' }], status: 'ignored', processedAt: 2_000, posted: null }]);
+    await expect(store.listStoredBundles()).resolves.toMatchObject([{ id: completed!.id, status: 'completed' }]);
+    await store.archiveBundles([{ bundleId: completed!.id, postId: '90000011', remarkId: '-1', mentions: [{ postId: '90000011', remarkId: '-1', replyId: '-1' }], status: 'completed', processedAt: 2_000, posted: null }]);
     await expect(store.listStoredBundles()).resolves.toEqual([]);
     await expect(store.listMinimalRecords()).resolves.toEqual([]);
 
     await switchTo(store, OLD_ACCOUNT);
-    await expect(store.listMinimalRecords()).resolves.toMatchObject([{ bundleId: ignored!.id }]);
+    await expect(store.listMinimalRecords()).resolves.toMatchObject([{ bundleId: completed!.id }]);
     await expect(store.hasMentionLocation(mention('101'))).resolves.toBe(true);
   });
 
@@ -336,6 +336,7 @@ function bundle(mentions: BundledMention[], overrides: Partial<UnsavedBundle> = 
     posting: null,
     quitDuringCountdown: false,
     manual: false,
+    lastExport: null,
     ...overrides,
   };
 }
@@ -394,14 +395,14 @@ describe('멘션 묶음', () => {
       [{ ...first!, newMentionCount: 1, mentions: [...first!.mentions, mention('102', { remarkId: '700', replyId: '801', registeredDateTime: '20261020090000' })] }],
       '102',
     );
-    // 무시하면서 내 답을 빼기로 기록한다.
-    await store.saveBundle({ ...merged!, status: 'ignored', processedAt: 3_000, answers: [{ answerId: '9', registeredDateTime: '20261020080000', excluded: true }] });
+    // 완료하면서 내 답을 빼기로 기록한다.
+    await store.saveBundle({ ...merged!, status: 'completed', processedAt: 3_000, answers: [{ answerId: '9', registeredDateTime: '20261020080000', excluded: true }] });
 
     expect(merged?.id).toBe(first?.id);
     expect(await store.listBundles()).toEqual([
       {
         ...merged!,
-        status: 'ignored',
+        status: 'completed',
         processedAt: 3_000,
         newMentionCount: 1,
         answers: [{ answerId: '9', registeredDateTime: '20261020080000', excluded: true }],
@@ -959,13 +960,13 @@ describe('멘션 묶음', () => {
 });
 
 describe('최소 기록', () => {
-  /** 게시됨 본문 묶음의 최소 기록. 올린 글은 본문 멘션과, 게시를 누를 때 조회한 내용에 있던 댓글 멘션에 답했다. */
+  /** 게시한 뒤 완료한 본문 묶음의 최소 기록. 올린 글은 본문 멘션과, 게시를 누를 때 조회한 내용에 있던 댓글 멘션에 답했다. */
   const POSTED_RECORD = {
     bundleId: 1,
     postId: '90000011',
     remarkId: '-1',
     mentions: [{ postId: '90000011', remarkId: '-1', replyId: '-1' }],
-    status: 'posted' as const,
+    status: 'completed' as const,
     processedAt: 6_000,
     posted: {
       postedId: '950000001',
@@ -983,7 +984,7 @@ describe('최소 기록', () => {
     await store.saveDetectedBundles(
       [
         bundle([mention('101')], {
-          status: 'posted',
+          status: 'completed',
           processedAt: 6_000,
           answers: [{ answerId: '950000001', registeredDateTime: '20261020090000', excluded: false }],
           posting: { body: '가짜 답', sentAt: 5_000, postedId: '950000001', failure: null, answeredMentions: POSTED_RECORD.posted.answeredMentions },
@@ -1013,7 +1014,7 @@ describe('최소 기록', () => {
     await store.saveDetectedBundles(
       [
         bundle([mention('101', { text: secret('가짜 원문'), senderName: secret('가짜 송신자') })], {
-          status: 'ignored',
+          status: 'completed',
           processedAt: 6_000,
           editedText: secret('가짜 편집본'),
           directives: [secret('가짜 지시')],
@@ -1022,7 +1023,7 @@ describe('최소 기록', () => {
       '101',
     );
 
-    await store.archiveBundles([{ ...POSTED_RECORD, status: 'ignored', posted: null }]);
+    await store.archiveBundles([{ ...POSTED_RECORD, status: 'completed', posted: null }]);
 
     for (const label of ['가짜 원문', '가짜 송신자', '가짜 편집본', '가짜 지시']) {
       expect(readFileSync(path).includes(Buffer.from(label))).toBe(false);
@@ -1033,8 +1034,8 @@ describe('최소 기록', () => {
 
   it('지운 묶음의 ID는 최소 기록으로 바꾼 뒤에도 다시 쓰지 않는다', async () => {
     const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
-    await store.saveDetectedBundles([bundle([mention('101')], { status: 'ignored', processedAt: 6_000 })], '101');
-    await store.archiveBundles([{ ...POSTED_RECORD, status: 'ignored', posted: null }]);
+    await store.saveDetectedBundles([bundle([mention('101')], { status: 'completed', processedAt: 6_000 })], '101');
+    await store.archiveBundles([{ ...POSTED_RECORD, status: 'completed', posted: null }]);
 
     /** 새로 저장한 묶음. */
     const [saved] = await store.saveDetectedBundles([bundle([mention('102', { postId: '90000012' })])], '102');
@@ -1045,8 +1046,8 @@ describe('최소 기록', () => {
   it('다른 계정으로 바꾸면 최소 기록도 보이지 않는다', async () => {
     const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.setAccount(OLD_ACCOUNT);
-    await store.saveDetectedBundles([bundle([mention('101')], { status: 'ignored', processedAt: 6_000 })], '101');
-    await store.archiveBundles([{ ...POSTED_RECORD, status: 'ignored', posted: null }]);
+    await store.saveDetectedBundles([bundle([mention('101')], { status: 'completed', processedAt: 6_000 })], '101');
+    await store.archiveBundles([{ ...POSTED_RECORD, status: 'completed', posted: null }]);
 
     await switchTo(store, NEW_ACCOUNT);
 
@@ -1070,7 +1071,7 @@ describe('최소 기록', () => {
     /** 마지막 형식으로 올린 저장소. */
     const store = new SqliteStateStore(openDb(path, STATE_MIGRATIONS, '0.1.0'));
 
-    expect((await store.listBundles()).map(({ status, processedAt }) => ({ status, processedAt }))).toEqual([{ status: 'ignored', processedAt: 6_000 }]);
+    expect((await store.listBundles()).map(({ status, processedAt }) => ({ status, processedAt }))).toEqual([{ status: 'completed', processedAt: 6_000 }]);
     await expect(store.listMinimalRecords()).resolves.toEqual([]);
   });
 });
@@ -1292,9 +1293,9 @@ describe('수동 요청 묶음', () => {
 
   it('최소 기록만 남은 멘션이면 그 최소 기록을 지우고 새 묶음을 함께 저장한다', async () => {
     const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
-    await store.saveDetectedBundles([bundle([mention('101')], { status: 'ignored', processedAt: 2_000 })], '101');
+    await store.saveDetectedBundles([bundle([mention('101')], { status: 'completed', processedAt: 2_000 })], '101');
     await store.archiveBundles([
-      { bundleId: 1, postId: '90000011', remarkId: '-1', mentions: [mention('101')], status: 'ignored', processedAt: 2_000, posted: null },
+      { bundleId: 1, postId: '90000011', remarkId: '-1', mentions: [mention('101')], status: 'completed', processedAt: 2_000, posted: null },
     ]);
 
     /** 저장한 수동 요청 묶음. */
@@ -1309,11 +1310,11 @@ describe('수동 요청 묶음', () => {
   it('멘션 위치가 다른 묶음에 이미 있으면 실패하고 최소 기록도 지우지 않는다', async () => {
     const store = new SqliteStateStore(openDb(join(dir, 'state.db'), STATE_MIGRATIONS, '0.1.0'));
     await store.saveDetectedBundles(
-      [bundle([mention('101')], { status: 'ignored', processedAt: 2_000 }), bundle([mention('102', { postId: '90000012' })], { status: 'ready' })],
+      [bundle([mention('101')], { status: 'completed', processedAt: 2_000 }), bundle([mention('102', { postId: '90000012' })], { status: 'ready' })],
       '102',
     );
     await store.archiveBundles([
-      { bundleId: 1, postId: '90000011', remarkId: '-1', mentions: [mention('101')], status: 'ignored', processedAt: 2_000, posted: null },
+      { bundleId: 1, postId: '90000011', remarkId: '-1', mentions: [mention('101')], status: 'completed', processedAt: 2_000, posted: null },
     ]);
 
     await expect(
@@ -1335,13 +1336,13 @@ describe('수동 요청 묶음', () => {
     const state = { accountId: OLD_ACCOUNT.userId, enabledAt: 1_000, baselineReady: true, baselineAlarmId: '300', initialPostIds: ['90000011'], pending: [] };
     await store.setAssignmentState(state);
     // 같은 본문 자리를 처리하고 최소 기록만 남은 본문 멘션 묶음과 담당 업무 묶음. 업무 묶음의 최소 기록만 지운다.
-    await store.saveDetectedBundles([bundle([mention('101')], { status: 'ignored', processedAt: 2_000 })], '200');
+    await store.saveDetectedBundles([bundle([mention('101')], { status: 'completed', processedAt: 2_000 })], '200');
     /** 처리한 업무. */
     const assignment = { taskId: 'manual-task', authorId: 'author@example.test', authorName: '작성자', assignedAt: '20261020090100' };
-    await store.addAssignmentBundle(bundle([], { assignment, status: 'ignored', processedAt: 2_000 }), OLD_ACCOUNT.userId);
+    await store.addAssignmentBundle(bundle([], { assignment, status: 'completed', processedAt: 2_000 }), OLD_ACCOUNT.userId);
     await store.archiveBundles([
-      { bundleId: 1, postId: '90000011', remarkId: '-1', mentions: [mention('101')], status: 'ignored', processedAt: 2_000, posted: null },
-      { bundleId: 2, postId: '90000011', remarkId: '-1', mentions: [], status: 'ignored', processedAt: 2_000, posted: null },
+      { bundleId: 1, postId: '90000011', remarkId: '-1', mentions: [mention('101')], status: 'completed', processedAt: 2_000, posted: null },
+      { bundleId: 2, postId: '90000011', remarkId: '-1', mentions: [], status: 'completed', processedAt: 2_000, posted: null },
     ]);
 
     /** 근거 없이 알림 시각을 배정 시각으로 쓴 배정 자료. */
@@ -1560,10 +1561,10 @@ it('형식 19에서 올리면 이미 있던 최소 기록과 그 멘션 위치·
   const path = join(dir, 'state.db');
   /** 형식 19로 만든 DB. */
   const old = openDb(path, STATE_MIGRATIONS.slice(0, 19), '0.0.19');
-  /** 게시됨 최소 기록. */
+  /** 올린 뒤 읽을 최소 기록. 게시됨은 완료함이 된다. */
   const record = {
     bundleId: 1, postId: '90000011', remarkId: '-1', mentions: [{ postId: '90000011', remarkId: '-1', replyId: '-1' }],
-    status: 'posted' as const, processedAt: 6_000,
+    status: 'completed' as const, processedAt: 6_000,
     posted: { postedId: '950000001', answeredMentions: [{ postId: '90000011', remarkId: '-1', replyId: '-1' }, { postId: '90000011', remarkId: '701', replyId: '-1' }] },
   };
   // 지금 저장 코드는 뒤 형식의 열까지 쓰므로, 형식 19의 최소 기록은 직접 넣는다.
@@ -1619,4 +1620,115 @@ it('형식 18에서 올리면 이미 있던 묶음은 담당 업무 사유 없�
     expect(await reopened.addAssignmentBundle(bundle([], { assignment }), OLD_ACCOUNT.userId)).toBeNull();
     expect(await reopened.listBundles()).toHaveLength(1);
   } finally { reopenedDb.close(); }
+});
+
+it('형식 30에서 올리면 게시됨과 무시함이 보관 중인 계정까지 완료함이 되고, 처리한 시각과 게시한 글이 답한 범위는 그대로다', async () => {
+  /** `state.db` 경로. */
+  const path = join(dir, 'state.db');
+  /** 형식 30으로 만든 DB. 움직이는 계정과 보관 중인 계정이 하나씩 있다. */
+  const old = openDb(path, STATE_MIGRATIONS.slice(0, 30), '0.1.16');
+  old.exec(`
+    INSERT INTO account (user_id, name, division, email, active, last_used_at) VALUES
+      ('old@example.test', '옛 사용자', '옛 팀', 'old@example.test', 0, 1000),
+      ('new@example.test', '새 사용자', '새 팀', 'new@example.test', 1, 2000);
+  `);
+  /** 묶음 한 줄을 넣는 문장. */
+  const insertBundle = old.prepare(
+    `INSERT INTO mention_bundle (id, account_id, post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at, posting)
+     VALUES (?, ?, ?, '-1', '900001', ?, '가짜 게시물', NULL, 0, 1000, ?, ?)`,
+  );
+  /** 올라간 글이 있는 게시 기록. */
+  const posting = JSON.stringify({ body: '답', sentAt: 5_000, postedId: '950000001', failure: null, answeredMentions: [{ postId: '90000011', remarkId: '-1', replyId: '-1' }] });
+  insertBundle.run(1, 'new@example.test', '90000011', 'posted', 6_000, posting);
+  insertBundle.run(2, 'new@example.test', '90000012', 'ignored', 6_100, null);
+  insertBundle.run(3, 'new@example.test', '90000013', 'ready', null, null);
+  insertBundle.run(4, 'new@example.test', '90000014', 'already-answered', 6_200, null);
+  insertBundle.run(5, 'old@example.test', '90000011', 'posted', 6_300, posting);
+  insertBundle.run(6, 'old@example.test', '90000012', 'ignored', 6_400, null);
+  old.exec(`
+    INSERT INTO minimal_record (bundle_id, account_id, post_id, remark_id, status, processed_at, posted_id) VALUES
+      (11, 'new@example.test', '90000021', '-1', 'posted', 2100, '950000011'),
+      (12, 'new@example.test', '90000022', '-1', 'ignored', 2200, NULL),
+      (13, 'new@example.test', '90000023', '-1', 'unassigned', 2300, NULL),
+      (14, 'old@example.test', '90000021', '-1', 'ignored', 2400, NULL);
+    INSERT INTO minimal_record_mention (account_id, post_id, remark_id, reply_id, bundle_id) VALUES
+      ('new@example.test', '90000021', '-1', '-1', 11),
+      ('new@example.test', '90000022', '-1', '-1', 12),
+      ('old@example.test', '90000021', '-1', '-1', 14);
+    INSERT INTO minimal_record_answered (bundle_id, post_id, remark_id, reply_id) VALUES (11, '90000021', '-1', '-1'), (11, '90000021', '701', '-1');
+  `);
+  old.close();
+
+  /** 마지막 형식으로 올린 DB. */
+  const db = openDb(path, STATE_MIGRATIONS, '0.1.17');
+  /** 올린 DB의 저장소. */
+  const store = new SqliteStateStore(db);
+  /** 상태와 처리한 시각만 본 묶음. */
+  const statuses = (bundles: readonly MentionBundle[]) => bundles.map(({ id, status, processedAt }) => [id, status, processedAt]);
+
+  expect(statuses(await store.listBundles())).toEqual([
+    [1, 'completed', 6_000],
+    [2, 'completed', 6_100],
+    [3, 'ready', null],
+    [4, 'already-answered', 6_200],
+  ]);
+  expect((await store.listBundles())[0]?.posting?.postedId).toBe('950000001');
+  expect(statuses(await store.listStoredBundles())).toEqual([
+    [5, 'completed', 6_300],
+    [6, 'completed', 6_400],
+  ]);
+  await expect(store.listMinimalRecords()).resolves.toEqual([
+    {
+      bundleId: 11, postId: '90000021', remarkId: '-1', mentions: [{ postId: '90000021', remarkId: '-1', replyId: '-1' }], status: 'completed', processedAt: 2_100,
+      posted: { postedId: '950000011', answeredMentions: [{ postId: '90000021', remarkId: '-1', replyId: '-1' }, { postId: '90000021', remarkId: '701', replyId: '-1' }] },
+    },
+    { bundleId: 12, postId: '90000022', remarkId: '-1', mentions: [{ postId: '90000022', remarkId: '-1', replyId: '-1' }], status: 'completed', processedAt: 2_200, posted: null },
+    { bundleId: 13, postId: '90000023', remarkId: '-1', mentions: [], status: 'unassigned', processedAt: 2_300, posted: null },
+  ]);
+  await expect(store.hasMentionLocation({ postId: '90000022', remarkId: '-1', replyId: '-1' })).resolves.toBe(true);
+
+  // 완료함은 올린 뒤의 최소 기록 표에도 들어간다.
+  await store.archiveBundles([{ bundleId: 6, postId: '90000012', remarkId: '-1', mentions: [], status: 'completed', processedAt: 6_400, posted: null }]);
+  await switchTo(store, OLD_ACCOUNT);
+  expect((await store.listMinimalRecords()).map(({ bundleId, status, processedAt }) => [bundleId, status, processedAt])).toEqual([
+    [6, 'completed', 6_400],
+    [14, 'completed', 2_400],
+  ]);
+  expect(db.pragma('foreign_key_check')).toEqual([]);
+  db.close();
+});
+
+it('형식 31에서 올리면 옛 묶음은 내보낸 적 없는 묶음으로 열리고, 내보낸 기록은 앱을 다시 켜도 남으며 최소 기록으로 옮기지 않는다', async () => {
+  /** `state.db` 경로. */
+  const path = join(dir, 'state.db');
+  /** 내보낸 기록 칸이 없는 형식 31로 만든 DB. */
+  const old = openDb(path, STATE_MIGRATIONS.slice(0, 31), '0.1.16');
+  old.exec(`
+    INSERT INTO account (user_id, name, division, email, active, last_used_at) VALUES ('old@example.test', '옛 사용자', '옛 팀', 'old@example.test', 1, 1000);
+    INSERT INTO mention_bundle (account_id, post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at)
+      VALUES ('old@example.test', '90000011', '-1', '900001', 'completed', '가짜 게시물', NULL, 0, 1000, 2000);
+  `);
+  old.close();
+
+  /** 마지막 형식으로 올린 저장소. */
+  const upgradedDb = openDb(path, STATE_MIGRATIONS, '0.1.17');
+  const upgraded = new SqliteStateStore(upgradedDb);
+  /** 올린 뒤 읽은 묶음. */
+  const [loaded] = await upgraded.listBundles();
+  expect(loaded).toMatchObject({ status: 'completed', processedAt: 2000, lastExport: null });
+  /** 내보낸 기록. */
+  const lastExport = { path: '/내보냄/a.md', at: 3000, fingerprint: 'abc' };
+  await upgraded.saveBundle({ ...loaded!, lastExport });
+  upgradedDb.close();
+
+  /** 다시 연 저장소. */
+  const reopenedDb = openDb(path, STATE_MIGRATIONS, '0.1.17');
+  try {
+    expect((await new SqliteStateStore(reopenedDb).listBundles())[0]?.lastExport).toEqual(lastExport);
+    /** 최소 기록 표의 칸 이름. */
+    const columns = (reopenedDb.pragma('table_info(minimal_record)') as { name: string }[]).map(({ name }) => name);
+    expect(columns).not.toContain('last_export');
+  } finally {
+    reopenedDb.close();
+  }
 });

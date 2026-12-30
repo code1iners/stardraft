@@ -89,6 +89,43 @@ describe('참여 Flow 프로젝트 목록', () => {
     expect(rejected.count).toBe(1);
   });
 
+  it('앱을 켤 때 한 번 받아 두면 다시 조회하지 않고 프로젝트 이름과 주소를 안다', async () => {
+    const { mappings, flow } = await setup();
+
+    await mappings.loadProjectsAtStart();
+
+    expect(mappings.state().projects).toEqual({ status: 'loaded', projects: [PROJECT_A, PROJECT_B] });
+    expect(mappings.loadedProjectTitle('101')).toBe('가짜 프로젝트 A');
+    // 켜는 사이 다른 일이 이미 받았으면 또 받지 않는다.
+    await mappings.loadProjectsAtStart();
+    expect(flow?.requests).toEqual(['GET /user/projects/participants']);
+  });
+
+  it('앱을 켤 때 다른 일이 목록을 받는 중이면 겹쳐 받지 않는다', async () => {
+    const { mappings, flow } = await setup();
+
+    await Promise.all([mappings.refresh(), mappings.loadProjectsAtStart()]);
+
+    expect(flow?.requests).toEqual(['GET /user/projects/participants']);
+    expect(mappings.state().projects.status).toBe('loaded');
+  });
+
+  it('앱을 켤 때 쓸 키가 없으면 목록 상태를 바꾸지 않고, 받지 못해도 던지지 않으며 나중에 다시 받을 수 있다', async () => {
+    const { mappings: withoutKey } = await setup({}, null);
+    await withoutKey.loadProjectsAtStart();
+    expect(withoutKey.state().projects).toEqual({ status: 'idle' });
+
+    const flow = new FakeFlowApi();
+    flow.respondToListParticipantProjects({ ok: false, failure: { kind: 'network' } });
+    const { mappings } = await setup({}, flow);
+    await mappings.loadProjectsAtStart();
+    expect(mappings.loadedProjectTitle('101')).toBeNull();
+
+    flow.respondToListParticipantProjects({ ok: true, value: [PROJECT_A] });
+    await mappings.refresh();
+    expect(mappings.loadedProjectTitle('101')).toBe('가짜 프로젝트 A');
+  });
+
   it('연결 실패는 실패 이유만 보이고 저장된 매핑은 그대로 보인다', async () => {
     const api = await folder('api');
     const flow = new FakeFlowApi();

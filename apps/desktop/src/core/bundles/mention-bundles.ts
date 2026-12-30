@@ -27,19 +27,21 @@ import {
   canRegenerate,
   compareBundles,
   compareMentions,
+  hasPostedAnswer,
   hasUnpostedDraft,
   isBeforePostRequest,
   isProcessed,
+  isUnfinished,
   isAutoProcessed,
   isDraftTouched,
   isRepoUndetermined,
-  isRestorable,
   isUnassignedBlocked,
   isWatched,
   judgeAnswered,
   listGroupOf,
   mentionSetKey,
   type BundledMention,
+  type BundleExport,
   type BundleStatus,
   type MentionBundle,
   type MinimalRecord,
@@ -137,7 +139,7 @@ interface PostCheck {
 }
 
 /**
- * 멘션 묶음. 감지한 멘션을 묶음 자리(`postId`, `remarkId`)로 묶고, 초안 실행의 결과와 무시·되돌리기를 저장한다.
+ * 멘션 묶음. 감지한 멘션을 묶음 자리(`postId`, `remarkId`)로 묶고, 초안 실행의 결과와 완료·되돌리기를 저장한다.
  * 작은 창 대기열, 펼친 창 목록, 트레이 표시, OS 알림이 이 상태를 따른다. 초안 실행은 초안 대기열이 돌리고 결과를 여기에 맡긴다.
  * 묶음을 바꾸는 일은 감지, 초안 대기열, 사용자 행동이 서로 끼어들지 않게 맡긴 순서대로 하나씩 한다.
  */
@@ -237,7 +239,7 @@ export class MentionBundles {
     return this.lane.run(async () => {});
   }
 
-  /** 묶음 전부. 작은 창 대기열 순서(가장 오래된 미처리 멘션 순)이고, 처리됨 묶음은 그 뒤에 최근에 처리한 것부터 온다. */
+  /** 묶음 전부. 작은 창 대기열 순서(가장 오래된 미처리 멘션 순)이고, 그 뒤에 게시됨 묶음이 게시한 순서로, 처리됨 묶음이 최근에 처리한 것부터 온다. */
   state(): MentionBundle[] {
     return [...this.bundles].sort(compareBundles).map((bundle) => structuredClone(bundle));
   }
@@ -351,7 +353,7 @@ export class MentionBundles {
 
   /**
    * 판정을 통과한 멘션을 묶음에 넣고 기준점을 옮긴다. 둘은 함께 저장한다.
-   * 같은 자리에 처리되지 않은 묶음이 있으면 합치고, 없거나 처리됨뿐이면 새 묶음을 만든다.
+   * 같은 자리에 아직 볼 것이 남은 묶음이 있으면 합치고, 없거나 게시됨·처리됨뿐이면 새 묶음을 만든다.
    * 새 묶음은 저장소 매핑의 폴더가 모두 있으면 생성 중, 매핑이 없으면 저장소 매핑 필요, 매핑된 폴더가 없으면 저장소 확인 필요로 올린다.
    * 자리마다 `lookups`의 내 답으로 "이미 답함"을 판정하고, 모든 멘션이 빠진 묶음은 초안 없이 이미 답함으로 둔다.
    * 새로 저장소 확인 필요가 된 묶음이 있으면 OS 알림을 하나 띄운다.
@@ -393,7 +395,7 @@ export class MentionBundles {
         /** 이 자리에서 이번에 바뀌는 묶음. */
         let entry = touched.get(place);
         if (!entry) {
-          /** 이 자리의 처리되지 않은 묶음. 없으면 같은 본문의 담당 업무 묶음이다. 처리됨이어도 이미 답한 본문이라 새 묶음을 만들지 않는다. */
+          /** 이 자리의 아직 볼 것이 남은 묶음. 없으면 같은 본문의 담당 업무 묶음이다. 게시됨이나 처리됨이어도 이미 답한 본문이라 새 묶음을 만들지 않는다. */
           const open = this.openBundleAt(place) ?? this.assignmentBundleAt(place);
           entry = { bundle: open ? structuredClone(open) : newBundle(mention, now, resolutions.get(mention.projectId)), added: new Set() };
           touched.set(place, entry);
@@ -950,6 +952,16 @@ export class MentionBundles {
     });
   }
 
+  /**
+   * 초안을 내보낸 기록을 남긴다. 상태와 처리한 시각은 바꾸지 않는다. `draftCreatedAt`은 내보낸 초안을 만든 시각이다.
+   * 내보내는 사이 다시 만들어 그 초안이 없어졌으면 기록하지 않는다. 이미 만든 파일은 그대로 남는다.
+   */
+  async recordExport(bundleId: number, draftCreatedAt: number, exported: BundleExport): Promise<void> {
+    await this.change(bundleId, 'bundle.export-recorded', (bundle) =>
+      bundle.draft?.createdAt === draftCreatedAt ? { ...bundle, lastExport: exported } : null,
+    );
+  }
+
   /** "원래 초안으로 되돌리기". 준비됨 묶음의 편집본을 버려, 편집기 텍스트가 원래 초안으로 돌아가고 근거 번호가 다시 보인다. */
   async revertDraftEdit(bundleId: number): Promise<void> {
     await this.change(bundleId, 'bundle.draft-reverted', (bundle) =>
@@ -1107,11 +1119,11 @@ export class MentionBundles {
     return changed?.posting?.body ?? null;
   }
 
-  /** 게시 요청이 성공했다. 올라간 글의 ID(`commentId`나 `replyId`)를 게시 기록에 더하고 처리됨의 "게시됨"으로 둔다. */
+  /** 게시 요청이 성공했다. 올라간 글의 ID(`commentId`나 `replyId`)를 게시 기록에 더하고 게시됨으로 둔다. 처리한 시각은 완료할 때 적는다. */
   async markPosted(bundleId: number, postedId: string): Promise<void> {
     await this.change(bundleId, 'bundle.posted', (bundle) =>
       bundle.status === 'posting' && bundle.posting
-        ? { ...bundle, status: 'posted', processedAt: this.options.clock.now(), posting: { ...bundle.posting, postedId } }
+        ? { ...bundle, status: 'posted', posting: { ...bundle.posting, postedId } }
         : null,
     );
   }
@@ -1141,26 +1153,27 @@ export class MentionBundles {
   }
 
   /**
-   * 묶음을 무시한다. 처리됨의 "무시함"이 되고, 7일 안에 되돌릴 수 있다. 이미 처리됨이거나 게시 중이면 아무것도 하지 않는다.
+   * 묶음을 완료한다. 처리됨의 "완료함"이 되고, 7일 안에 되돌릴 수 있다. 이미 처리됨이거나 생성 중·게시 중이면 아무것도 하지 않는다.
+   * Flow에는 아무 요청도 보내지 않는다.
    */
-  async ignore(bundleId: number): Promise<void> {
-    await this.change(bundleId, 'bundle.ignored', (bundle) => {
-      if (isProcessed(bundle.status) || bundle.status === 'posting') return null;
-      return { ...bundle, status: 'ignored', processedAt: this.options.clock.now() };
+  async complete(bundleId: number): Promise<void> {
+    await this.change(bundleId, 'bundle.completed', (bundle) => {
+      if (isProcessed(bundle.status) || bundle.status === 'generating' || bundle.status === 'posting') return null;
+      return { ...bundle, status: 'completed', processedAt: this.options.clock.now() };
     });
   }
 
   /**
-   * 무시함, 이미 답함, 원문 사라짐, 담당 해제에서 되돌린다. 초안이 있으면 그대로 준비됨이 되고, 없으면 새로 만들도록 생성 중으로 올린다.
+   * 완료함, 이미 답함, 원문 사라짐, 담당 해제에서 되돌린다. 게시한 뒤 완료했으면 그대로 게시됨이 된다. 그 밖에는 초안이 있으면 그대로 준비됨이 되고, 없으면 새로 만들도록 생성 중으로 올린다.
    * 초안이 없는데 정해 둔 저장소의 폴더가 사라졌으면 저장소 확인 필요로, 매핑도 고른 저장소도 없으면 저장소 매핑 필요로 돌아간다.
    * 이미 답함·원문 사라짐에서 되돌리면 그때 있던 내 답과 사라진 멘션을 기록해 이후 판정에서 뺀다. 내 답은 Flow에서 새로 조회한다.
    * 같은 답이나 같은 사라짐으로 다시 처리됨이 되지 않게 하려는 것이고, 그래서 빠졌던 멘션도 다시 든다. 조회하지 못하면 판정 때 기록한 답만 뺀다.
-   * 무시함에서 되돌리면 답을 빼지 않아, 이미 답한 앞선 멘션은 빠진 채로 둔다.
+   * 완료함에서 되돌리면 답을 빼지 않아, 이미 답한 앞선 멘션은 빠진 채로 둔다.
    */
   async restore(bundleId: number): Promise<void> {
     /** 되돌릴 묶음. */
     const bundle = this.bundles.find((item) => item.id === bundleId);
-    if (!bundle || !isRestorable(bundle.status)) return;
+    if (!bundle || !isProcessed(bundle.status)) return;
     // 7일이 지났으면 아직 정리하지 않았어도 되돌리지 않고 지금 정리해 목록에서 뺀다.
     if (isExpired(bundle, this.options.clock.now())) {
       await this.archiveExpired();
@@ -1174,7 +1187,9 @@ export class MentionBundles {
     // 조회하는 사이에 상태가 바뀌었을 수 있으므로 줄에 들어가 지금 값으로 다시 본다.
     /** 되돌린 묶음. */
     const restored = await this.change(bundleId, 'bundle.restored', (latest) => {
-      if (!isRestorable(latest.status) || isExpired(latest, this.options.clock.now())) return null;
+      if (!isProcessed(latest.status) || isExpired(latest, this.options.clock.now())) return null;
+      // 게시한 뒤 완료한 묶음은 이미 끝난 답변이라 다시 판정하지 않고 게시됨으로 돌린다.
+      if (latest.status === 'completed' && hasPostedAnswer(latest)) return { ...latest, status: 'posted', processedAt: null };
       /** 판정에서 뺄 것을 기록하는지 여부. */
       const recording = isAutoProcessed(latest.status);
       /** 되돌린 뒤의 내 답 기록. */
@@ -1287,7 +1302,7 @@ export class MentionBundles {
 
   /**
    * 최근 멘션 확인에서 고른 담당 업무로 게시할 수 있는 수동 요청 묶음을 만든다. 업무의 묶음 자리인 게시물 본문으로 기존 기록을 찾는다(`assignmentPlaceOf`와 같은 기준).
-   * - 본문 자리에 묶음이 있으면(본문 멘션 묶음 포함, 처리되지 않았거나 처리한 지 7일 안) 새로 만들지 않고 그 묶음을 돌려준다.
+   * - 본문 자리에 묶음이 있으면(본문 멘션 묶음 포함, 처리되지 않았거나 처리한 지 7일 안. 게시됨도 넣는다) 새로 만들지 않고 그 묶음을 돌려준다.
    * - 업무 묶음의 최소 기록만 남았으면 그 최소 기록을 지우고 새 묶음을 만든다. 기록이 없으면 새 묶음을 만든다.
    *   같은 본문에서 처리한 본문 멘션의 최소 기록은 그 멘션 줄의 기록이라 남긴다. 멘션 위치를 다시 감지하지 않고 멘션 줄이 "처리됨"으로 남게 한다.
    * 새 묶음은 업무 작성자를 기본 받는 사람으로 둔 담당 업무 묶음이고, 배정 시각이 추정이면 그 사실을 배정 자료에 남긴다. 만들 때 "이미 답함"을 판정하지 않는다.
@@ -1350,7 +1365,7 @@ export class MentionBundles {
   }
 
   /**
-   * 처리한 지 7일이 된 처리됨 묶음을 목록에서 뺀다. 전체 기록을 지우고 최소 기록만 남긴다. 게시됨도 같다. 뺀 묶음 수를 돌려준다.
+   * 처리한 지 7일이 된 처리됨 묶음을 목록에서 뺀다. 전체 기록을 지우고 최소 기록만 남긴다. 게시됨은 완료하기 전에는 빼지 않는다. 뺀 묶음 수를 돌려준다.
    * 보관 정리가 앱을 켤 때와 하루에 한 번 부르고, 7일이 지난 묶음을 되돌리려 할 때도 부른다.
    */
   archiveExpired(): Promise<number> {
@@ -1446,24 +1461,26 @@ export class MentionBundles {
   }
 
   /**
-   * 자리의 새 멘션을 합칠 묶음. 처리되지 않은 실제 묶음이고, 되돌린 묶음과 새 묶음이 함께 있으면 가장 최근에 만든 묶음이다.
+   * 자리의 새 멘션을 합칠 묶음. 게시됨도 처리됨도 아닌 실제 묶음이고, 되돌린 묶음과 새 묶음이 함께 있으면 가장 최근에 만든 묶음이다.
    * 게시 중 묶음에는 게시를 누를 때의 확인이 끝나기 전에만 합친다(합치면 게시를 멈춘다). 확인이 끝난 뒤에는 게시를 그대로 진행하고 새 멘션은 새 묶음이 된다.
    */
   private openBundleAt(place: string): MentionBundle | undefined {
     return this.bundles
       .filter(
         (bundle) =>
-          !isProcessed(bundle.status) && (bundle.status !== 'posting' || this.isCheckingPost(bundle)) && bundlePlaceKey(bundle) === place,
+          isUnfinished(bundle.status) &&
+          (bundle.status !== 'posting' || this.isCheckingPost(bundle)) &&
+          bundlePlaceKey(bundle) === place,
       )
       .sort((a, b) => b.id - a.id)[0];
   }
 
-  /** 이 자리의 가장 최근 실제 묶음. 처리됨과 게시 중도 넣는다. 본문 자리의 멘션과 담당자 지정을 한 묶음으로 합칠 때 쓴다. */
+  /** 이 자리의 가장 최근 실제 묶음. 게시됨·처리됨과 게시 중도 넣는다. 본문 자리의 멘션과 담당자 지정을 한 묶음으로 합칠 때 쓴다. */
   private latestBundleAt(place: string): MentionBundle | undefined {
     return this.bundles.filter((bundle) => bundlePlaceKey(bundle) === place).sort((a, b) => b.id - a.id)[0];
   }
 
-  /** 이 자리의 담당 업무 묶음. 처리됨과 게시 중도 넣는다. */
+  /** 이 자리의 담당 업무 묶음. 게시됨·처리됨과 게시 중도 넣는다. */
   private assignmentBundleAt(place: string): MentionBundle | undefined {
     /** 이 자리의 가장 최근 실제 묶음. */
     const latest = this.latestBundleAt(place);
@@ -1520,6 +1537,7 @@ function newBundle(mention: Pick<Mention, 'postId' | 'remarkId' | 'projectId'>, 
     posting: null,
     quitDuringCountdown: false,
     manual: false,
+    lastExport: null,
   };
 }
 

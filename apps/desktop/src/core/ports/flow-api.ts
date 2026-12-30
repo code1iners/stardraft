@@ -83,6 +83,18 @@ export interface FlowPost {
   textComponents: FlowTextComponent[];
   /** 첨부 파일 이름. 이미지는 넣지 않는다. */
   attachments: string[];
+  /** 본문의 이미지. 문서 순서다. 없으면 이 값이 없다. */
+  images?: FlowImage[];
+}
+
+/** 글에 붙은 이미지. */
+export interface FlowImage {
+  /** Flow의 첨부 번호. 주소가 달라져도 같은 이미지인지 가린다. Flow가 주지 않았으면 이 값이 없다. */
+  id?: string;
+  /** 파일 이름. 본문 이미지는 비어 있을 수 있다. */
+  name: string;
+  /** 이미지를 받는 주소. 로그인 없이 열리므로 파일, 로그, 렌더러에 보내지 않는다. Flow가 주지 않았으면 빈 문자열. */
+  url: string;
 }
 
 /** 댓글과 대댓글이 함께 갖는, 누가 언제 썼는지에 관한 값. "이미 답함" 판정과 맥락 수집에 쓴다. */
@@ -93,7 +105,7 @@ export interface FlowRemarkAuthorship {
   registerName: string;
   /** 쓴 시각. Flow 형식(`yyyyMMddHHmmss`) 그대로다. 없으면 빈 문자열. */
   registeredDateTime: string;
-  /** 시스템 댓글(제목 변경, 업무 상태 변경 등)의 종류. 사람이 쓴 글이면 빈 문자열이다. */
+  /** 시스템 댓글(제목 변경, 업무 상태 변경 등)의 종류. 사람이 쓴 글이면 빈 문자열이고, 이미지나 파일이 붙었으면 `S13`·`S14`·`S20`이다. */
   systemCode: string;
 }
 
@@ -105,6 +117,8 @@ export interface FlowReply extends FlowRemarkAuthorship {
   contents: string;
   /** 첨부 파일 이름. */
   attachments: string[];
+  /** 이미지인 첨부. 이름은 `attachments`에도 있다. 없으면 이 값이 없다. */
+  images?: FlowImage[];
 }
 
 /** 댓글 하나. `GET /user/comments/{postId}?replyYn=Y` 응답에서 앱이 쓰는 값이다. */
@@ -115,6 +129,8 @@ export interface FlowComment extends FlowRemarkAuthorship {
   contents: string;
   /** 첨부 파일 이름. */
   attachments: string[];
+  /** 이미지인 첨부. 이름은 `attachments`에도 있다. 없으면 이 값이 없다. */
+  images?: FlowImage[];
   /** 댓글과 함께 받은 대댓글. Flow는 처음 10개까지만 준다(`replyId` 오름차순). */
   replies: FlowReply[];
   /** 함께 받은 대댓글 뒤에 대댓글이 더 있는지 여부. 있으면 대댓글 목록 API로 넘겨 받는다. */

@@ -1,6 +1,6 @@
 import { activeMentions, type MentionBundle } from '../bundles/mention-bundle';
 import { mentionLocationOf, type MentionLocation } from '../detection/mention';
-import type { FlowApi, FlowApiFailure, FlowApiResult, FlowComment, FlowPost, FlowRemarkAuthorship, FlowReply } from '../ports/flow-api';
+import type { FlowApi, FlowApiFailure, FlowApiResult, FlowComment, FlowImage, FlowPost, FlowRemarkAuthorship, FlowReply } from '../ports/flow-api';
 import { compareAlarmIds } from './alarm-id';
 import { readableFlowTime } from './flow-time';
 import { myAnswersAmong, type MyAnswer } from './mention-judgement';
@@ -19,6 +19,12 @@ const OTHER_COMMENT_LIMIT = 20;
 /** 다른 댓글마다 담는 대댓글 수. 댓글과 함께 받은 처음 10개다. */
 const OTHER_REPLY_LIMIT = 10;
 
+/**
+ * 첨부가 붙은 글에 Flow가 붙이는 `systemCode`. 이미지(`S13`), 파일(`S14`), 둘 다(`S20`)다.
+ * `S13`만 실제 응답에서 보았고 나머지는 Flow의 공개 클라이언트 코드에서 추정했으므로, 이 코드만으로 사람 글이라고 보지 않는다.
+ */
+const ATTACHMENT_CODES: ReadonlySet<string> = new Set(['S13', 'S14', 'S20']);
+
 /** 맥락의 글 하나가 갖는 값. 게시물 본문, 댓글, 대댓글이 함께 갖는다. 쓴 사람의 사용자 ID는 받는 사람에만 쓰고 맥락 문서와 화면에는 넣지 않는다. */
 export interface ContextWriting {
   /** 담당 업무 본문의 답변 대상 표시. 직접 멘션 표기와 구별한다. */
@@ -31,8 +37,10 @@ export interface ContextWriting {
   registeredDateTime: string;
   /** 글. 멘션 표기가 그대로 들어 있다. 에이전트에게 넘길 때 이름 표기로 바꾼다. */
   contents: string;
-  /** 첨부 파일 이름. 이미지는 넣지 않는다. */
+  /** 첨부 파일 이름. 댓글과 대댓글은 이미지인 첨부의 이름도 들고, 게시물 본문의 이미지는 들지 않는다. */
   attachments: string[];
+  /** 글에 붙은 이미지. 없으면 이 값이 없다. 맥락 문서와 화면에는 넣지 않고, 이것만 달라진 글은 수정된 글이 아니다. */
+  images?: FlowImage[];
   /** 묶음의 멘션인지 여부. 게시물 본문은 본문 묶음이면 참이다. */
   mention: boolean;
 }
@@ -68,6 +76,10 @@ export interface BundleContext {
   targetThread: ContextComment | null;
   /** 대상 댓글 스레드가 아닌 댓글 가운데 최근 20개. 오래된 것부터다. 본문 묶음이면 본문 아래의 댓글이 모두 여기에 든다. */
   otherComments: ContextComment[];
+  /** 첨부가 붙은 댓글을 거르지 않고 모았다는 표시. 첨부가 붙은 댓글을 시스템 댓글로 보고 빼던 때 저장한 맥락에는 없다. */
+  includesAttachmentRemarks?: true;
+  /** 글의 이미지를 함께 담았다는 표시. 이미지 정보를 저장하기 전의 맥락에는 없어, 이미지가 있었는지 알 수 없다. */
+  includesImages?: true;
 }
 
 /** 맥락을 모으지 못한 이유. Flow API 실패이거나, 대상 댓글 스레드의 머리 댓글이 목록에 없다. */
@@ -127,7 +139,7 @@ export type ContextTarget = Pick<MentionBundle, 'postId' | 'remarkId' | 'mention
 
 /**
  * 묶음의 맥락을 Flow에서 새로 조회해 모은다. 게시물, 댓글 전부, 대상 댓글 스레드의 대댓글 전부를 받는다.
- * 시스템 댓글(`systemCode`가 있는 글)은 맥락에 넣지 않고 다른 댓글 20개를 셀 때도 세지 않는다.
+ * 시스템 댓글은 맥락에 넣지 않고 다른 댓글 20개를 셀 때도 세지 않는다. 첨부가 붙은 댓글은 `systemCode`가 있어도 사람 글이라 넣는다.
  * 대상 댓글 스레드는 댓글과 함께 받은 처음 10개 뒤에 대댓글이 더 있으면 대댓글 목록 API로 끝까지 넘긴다.
  * `myIds`(내 사용자 ID들)로 같은 조회에서 묶음 자리의 내 답도 찾는다.
  */
@@ -174,7 +186,7 @@ export async function collectBundleContext(api: FlowApi, bundle: ContextTarget, 
   let myMentions: MentionLocation[] = [{ postId: bundle.postId, remarkId: '-1', replyId: '-1' }].filter((location) => postBody && stillMentions(location));
   if (!postBody) {
     /**
-     * 대상 댓글 스레드의 머리 댓글. 첨부가 있는 사람 글에도 `systemCode`가 붙어 오므로, 거르기 전 전체 목록에서 찾는다.
+     * 대상 댓글 스레드의 머리 댓글. 멘션이 일어난 자리라 `systemCode`가 무엇이든 사람 글로 보고, 거르기 전 전체 목록에서 찾는다.
      * 그래서 여기서 못 찾았다면 Flow 목록에 정말 없는 것이다.
      */
     const head = allComments.find((comment) => comment.commentId === bundle.remarkId);
@@ -185,8 +197,7 @@ export async function collectBundleContext(api: FlowApi, bundle: ContextTarget, 
     /** 묶음의 멘션이 일어난 대댓글 ID. */
     const mentionedReplyIds = new Set(bundle.mentions.filter((mention) => mentionPlaceOf(mention) === 'reply').map((mention) => mention.replyId));
     /**
-     * 사람이 쓴 대댓글. 오래된 것부터다. 머리 댓글처럼 첨부가 있는 사람 글에도 `systemCode`가 붙어 오므로,
-     * 멘션이 일어난 대댓글은 `systemCode`가 있어도 사람 글로 둔다.
+     * 사람이 쓴 대댓글. 오래된 것부터다. 머리 댓글처럼 멘션이 일어난 대댓글은 `systemCode`가 무엇이든 사람 글로 둔다.
      */
     const humanReplies = replies.value
       .filter((reply) => isHumanRemark(reply) || mentionedReplyIds.has(reply.replyId))
@@ -229,6 +240,8 @@ export async function collectBundleContext(api: FlowApi, bundle: ContextTarget, 
           .filter(isHumanRemark)
           .map((reply) => remarkOf(reply.replyId, reply)),
       })),
+    includesAttachmentRemarks: true,
+    includesImages: true,
   };
   return {
     ok: true,
@@ -262,6 +275,7 @@ export function contextPostOf(post: FlowPost): ContextPost {
     registeredDateTime: post.registeredDateTime,
     contents: post.textComponents.map(({ contents }) => contents).join('\n'),
     attachments: [...post.attachments],
+    ...imagesOf(post),
     mention: false,
   };
 }
@@ -303,13 +317,16 @@ async function allReplies(api: FlowApi, postId: string, commentId: string): Prom
   return walk.ok ? { ok: true, value: replies } : walk;
 }
 
-/** 사람이 쓴 글인지 본다. 시스템 댓글(제목 변경, 업무 상태 변경 등)은 행동한 사람 명의로 와서 사람의 글과 섞이므로 뺀다. */
-function isHumanRemark(remark: FlowRemarkAuthorship): boolean {
-  return remark.systemCode === '';
+/**
+ * 사람이 쓴 글인지 본다. 시스템 댓글(제목 변경, 업무 상태 변경 등)은 행동한 사람 명의로 와서 사람의 글과 섞이므로 뺀다.
+ * 첨부 코드가 붙은 글은 첨부가 실제로 있을 때만 사람 글로 본다. "이미 답함" 판정(`myAnswersAmong`)은 이 규칙을 쓰지 않는다.
+ */
+function isHumanRemark(remark: FlowComment | FlowReply): boolean {
+  return remark.systemCode === '' || (ATTACHMENT_CODES.has(remark.systemCode) && remark.attachments.length > 0);
 }
 
 /** 댓글이나 대댓글을 맥락의 글로 바꾼다. 멘션 표시는 `markContextMentions`가 한다. */
-function remarkOf(id: string, remark: FlowRemarkAuthorship & { contents: string; attachments: string[] }): ContextRemark {
+function remarkOf(id: string, remark: FlowRemarkAuthorship & { contents: string; attachments: string[]; images?: FlowImage[] }): ContextRemark {
   return {
     id,
     authorId: remark.registerId,
@@ -317,8 +334,14 @@ function remarkOf(id: string, remark: FlowRemarkAuthorship & { contents: string;
     registeredDateTime: remark.registeredDateTime,
     contents: remark.contents,
     attachments: [...remark.attachments],
+    ...imagesOf(remark),
     mention: false,
   };
+}
+
+/** 맥락의 글에 둘 이미지. 이미지가 있을 때만 `images`를 둔다. */
+function imagesOf({ images }: { images?: FlowImage[] }): { images?: FlowImage[] } {
+  return images ? { images: images.map((image) => ({ ...image })) } : {};
 }
 
 /** 글을 쓴 시각, 같으면 ID 크기로 비교하는 함수. 시각이 없는 글은 ID로만 비교한다. 맥락의 댓글과 대댓글이 이 순서다. */
@@ -356,17 +379,76 @@ export function omittedItemCount(omissions: ContextOmissions): number {
   return omissions.otherReplies + omissions.otherComments + omissions.threadReplies + (omissions.postBodyTruncated ? 1 : 0);
 }
 
+/** 길이 상한에 맞춰 남긴 맥락. 맥락 문서와 내보낸 작업 지시서가 같은 범위를 싣도록 함께 쓴다. */
+export interface FittedContext {
+  /** 게시물. 문서에 실을 본문은 `postBody`다. */
+  post: ContextPost;
+  /** 문서에 실을 게시물 본문. 멘션 표기를 이름으로 바꿨고, 잘랐으면 앞 10,000자다. */
+  postBody: string;
+  /** 게시물 본문의 뒷부분을 잘랐는지 여부. */
+  postBodyTruncated: boolean;
+  /** 대상 댓글 스레드. 본문 묶음이면 `null`. */
+  targetThread: FittedComment | null;
+  /** 앞에서부터(오래된 것부터) 뺀 다른 댓글 수. */
+  omittedOtherComments: number;
+  /** 남긴 다른 댓글. 오래된 것부터다. */
+  otherComments: FittedComment[];
+}
+
+/** 남긴 댓글 하나와 그 대댓글. */
+export interface FittedComment {
+  /** 댓글. */
+  comment: ContextRemark;
+  /** 대댓글 자리. 이어서 뺀 대댓글은 그 자리에 뺀 수 하나로 남는다. */
+  replies: FittedReply[];
+}
+
+/** 대댓글 자리 하나. */
+export type FittedReply =
+  | {
+      /** 남긴 대댓글. */
+      kind: 'reply';
+      /** 대댓글. */
+      reply: ContextRemark;
+    }
+  | {
+      /** 이어서 뺀 대댓글. */
+      kind: 'omitted';
+      /** 뺀 대댓글 수. */
+      count: number;
+    };
+
+/** 길이 상한 때문에 뺀 자리에 넣는 표시. */
+export const OMISSION_TEXT = {
+  /** 게시물 본문의 뒷부분. */
+  postBody: '[본문 뒷부분 생략]',
+  /** 다른 댓글. */
+  otherComments: (count: number) => `[다른 댓글 ${count}개 생략]`,
+  /** 대댓글. */
+  replies: (count: number) => `[대댓글 ${count}개 생략]`,
+} as const;
+
 /**
  * 맥락을 에이전트에게 넘길 한 문서로 쓴다. 멘션 표기 `@[이름](ID)`는 `@이름`으로 바꾸고 첨부는 파일 이름만 쓴다.
- * 30,000자를 넘으면 다른 댓글의 대댓글(오래된 댓글부터) → 다른 댓글(오래된 것부터) → 게시물 본문(댓글 스레드 묶음에서만 앞 10,000자)
- * → 대상 댓글 스레드의 멘션이 아닌 대댓글(오래된 것부터) 순서로, 상한 안에 들어올 때까지 하나씩 빼고 뺀 자리에 생략 표시를 넣는다.
- * 게시물 제목, 묶음의 멘션 전부(본문 묶음이면 본문 전체), 머리 댓글은 빼지 않는다. 그것만으로 넘치면 그대로 둔다.
+ * 길이 상한을 넘으면 `fitContext`가 뺀 자리에 생략 표시를 넣는다.
  */
 export function contextDocument(context: BundleContext): ContextDocument {
+  /** 상한에 맞춰 남긴 맥락과 뺀 것. */
+  const { fitted, omissions } = fitContext(context);
+  return { text: writeDocument(fitted), omissions };
+}
+
+/**
+ * 맥락을 맥락 문서의 길이 상한에 맞춘다.
+ * 30,000자를 넘으면 다른 댓글의 대댓글(오래된 댓글부터) → 다른 댓글(오래된 것부터) → 게시물 본문(댓글 스레드 묶음에서만 앞 10,000자)
+ * → 대상 댓글 스레드의 멘션이 아닌 대댓글(오래된 것부터) 순서로, 상한 안에 들어올 때까지 하나씩 뺀다.
+ * 게시물 제목, 묶음의 멘션 전부(본문 묶음이면 본문 전체), 머리 댓글은 빼지 않는다. 그것만으로 넘치면 그대로 둔다.
+ */
+export function fitContext(context: BundleContext): { fitted: FittedContext; omissions: ContextOmissions } {
   /** 지금까지 뺀 것. 하나씩 늘려 가며 다시 쓴다. */
   const cut: Cut = { otherRepliesOf: new Set(), otherComments: 0, postBodyTruncated: false, threadReplies: new Set() };
   /** 지금 뺀 것으로 쓴 문서가 상한 안인지 본다. */
-  const fits = () => charCount(writeDocument(context, cut)) <= CONTEXT_CHAR_LIMIT;
+  const fits = () => charCount(writeDocument(applyCut(context, cut))) <= CONTEXT_CHAR_LIMIT;
 
   // 단계마다 하나씩 빼고 다시 재서, 꼭 필요한 만큼만 뺀다.
   /** 빼는 일을 차례로 늘어놓은 것. 하나를 한 뒤에 들어오면 멈춘다. */
@@ -384,7 +466,7 @@ export function contextDocument(context: BundleContext): ContextDocument {
   }
 
   return {
-    text: writeDocument(context, cut),
+    fitted: applyCut(context, cut),
     omissions: {
       otherReplies: [...cut.otherRepliesOf].reduce((sum, index) => sum + (context.otherComments[index]?.replies.length ?? 0), 0),
       otherComments: cut.otherComments,
@@ -394,7 +476,7 @@ export function contextDocument(context: BundleContext): ContextDocument {
   };
 }
 
-/** 맥락 문서에서 뺀 것. 문서를 쓸 때 이 자리에 생략 표시를 넣는다. */
+/** 맥락에서 뺄 것. */
 interface Cut {
   /** 대댓글을 뺀 다른 댓글의 위치. */
   otherRepliesOf: Set<number>;
@@ -406,59 +488,60 @@ interface Cut {
   threadReplies: Set<number>;
 }
 
-/** 맥락과 뺀 것으로 문서를 쓴다. */
-function writeDocument(context: BundleContext, cut: Cut): string {
-  /** 게시물, 대상 댓글 스레드, 다른 댓글. */
-  const { post, targetThread, otherComments } = context;
+/** 맥락에서 `cut`을 뺀다. */
+function applyCut({ post, targetThread, otherComments }: BundleContext, cut: Cut): FittedContext {
   // 표기를 바꾼 뒤에 자른다. 원문을 자르면 자른 자리에 걸린 표기가 바뀌지 않아 사용자 ID 일부가 남는다.
-  /** 이름 표기로 바꾼 게시물 본문. 잘랐으면 앞 10,000자와 생략 표시다. */
+  /** 이름 표기로 바꾼 게시물 본문. */
   const named = namedMentionText(post.contents);
-  /** 문서에 쓸 본문. */
-  const body = cut.postBodyTruncated ? `${[...named].slice(0, TRUNCATED_BODY_CHARS).join('')}\n[본문 뒷부분 생략]` : named;
+  return {
+    post,
+    postBody: cut.postBodyTruncated ? [...named].slice(0, TRUNCATED_BODY_CHARS).join('') : named,
+    postBodyTruncated: cut.postBodyTruncated,
+    targetThread: targetThread && fittedComment(targetThread, cut.threadReplies),
+    omittedOtherComments: cut.otherComments,
+    otherComments: otherComments.flatMap((comment, index) =>
+      index < cut.otherComments ? [] : [fittedComment(comment, cut.otherRepliesOf.has(index) ? new Set(comment.replies.keys()) : new Set())],
+    ),
+  };
+}
+
+/** 댓글 하나에서 `dropped` 위치의 대댓글을 뺀다. 이어서 뺀 대댓글은 뺀 수 하나로 모은다. */
+function fittedComment(comment: ContextComment, dropped: ReadonlySet<number>): FittedComment {
+  /** 대댓글 자리. */
+  const replies: FittedComment['replies'] = [];
+  comment.replies.forEach((reply, index) => {
+    if (!dropped.has(index)) {
+      replies.push({ kind: 'reply', reply });
+      return;
+    }
+    /** 바로 앞 자리. */
+    const last = replies.at(-1);
+    if (last?.kind === 'omitted') last.count += 1;
+    else replies.push({ kind: 'omitted', count: 1 });
+  });
+  return { comment, replies };
+}
+
+/** 남긴 맥락으로 문서를 쓴다. */
+function writeDocument({ post, postBody, postBodyTruncated, targetThread, omittedOtherComments, otherComments }: FittedContext): string {
   /** 문서의 줄. */
-  const lines = [
-    '# 게시물',
-    `제목: ${post.title}`,
-    `작성: ${byline(post)}`,
-    ...attachmentLines(post.attachments, ''),
-    '',
-    ...body.split('\n'),
-  ];
-  if (targetThread) {
-    lines.push('', '# 대상 댓글 스레드', ...commentLines(targetThread, cut.threadReplies));
-  }
-  if (otherComments.length > 0) {
+  const lines = ['# 게시물', `제목: ${post.title}`, `작성: ${byline(post)}`, ...attachmentLines(post.attachments, ''), '', ...postBody.split('\n')];
+  if (postBodyTruncated) lines.push(OMISSION_TEXT.postBody);
+  if (targetThread) lines.push('', '# 대상 댓글 스레드', ...commentLines(targetThread));
+  if (omittedOtherComments > 0 || otherComments.length > 0) {
     lines.push('', '# 다른 댓글');
-    if (cut.otherComments > 0) lines.push(`[다른 댓글 ${cut.otherComments}개 생략]`);
-    otherComments.forEach((comment, index) => {
-      if (index < cut.otherComments) return;
-      lines.push(...commentLines(comment, cut.otherRepliesOf.has(index) ? new Set(comment.replies.keys()) : new Set()));
-    });
+    if (omittedOtherComments > 0) lines.push(OMISSION_TEXT.otherComments(omittedOtherComments));
+    for (const comment of otherComments) lines.push(...commentLines(comment));
   }
   return lines.join('\n');
 }
 
-/** 댓글 하나와 그 대댓글의 줄. `dropped` 위치의 대댓글은 빼고, 이어서 뺀 대댓글마다 생략 표시 하나를 넣는다. */
-function commentLines(comment: ContextComment, dropped: ReadonlySet<number>): string[] {
-  /** 쓴 줄. */
-  const lines = remarkLines(comment, '');
-  /** 아직 생략 표시를 넣지 않은, 이어서 뺀 대댓글 수. */
-  let skipped = 0;
-  /** 이어서 뺀 대댓글의 생략 표시를 넣는다. */
-  const flush = () => {
-    if (skipped > 0) lines.push(`  [대댓글 ${skipped}개 생략]`);
-    skipped = 0;
-  };
-  comment.replies.forEach((reply, index) => {
-    if (dropped.has(index)) {
-      skipped += 1;
-      return;
-    }
-    flush();
-    lines.push(...remarkLines(reply, '  '));
-  });
-  flush();
-  return lines;
+/** 댓글 하나와 그 대댓글의 줄. 대댓글을 뺀 자리에는 생략 표시를 넣는다. */
+function commentLines({ comment, replies }: FittedComment): string[] {
+  return [
+    ...remarkLines(comment, ''),
+    ...replies.flatMap((item) => (item.kind === 'reply' ? remarkLines(item.reply, '  ') : [`  ${OMISSION_TEXT.replies(item.count)}`])),
+  ];
 }
 
 /** 댓글이나 대댓글 하나의 줄. 머리 줄 아래에 글과 첨부를 두 칸 들여 쓴다. */
@@ -473,14 +556,14 @@ function remarkLines(remark: ContextRemark, indent: string): string[] {
 }
 
 /** 쓴 사람·시각 줄. 묶음의 멘션이면 "[멘션]"을 붙인다. */
-function byline({ authorName, registeredDateTime, mention, assignment }: ContextWriting): string {
+export function byline({ authorName, registeredDateTime, mention, assignment }: ContextWriting): string {
   /** 읽을 수 있게 바꾼 시각. */
   const time = readableFlowTime(registeredDateTime);
   return `${authorName || '이름 없음'}${time ? ` · ${time}` : ''}${assignment ? ' [담당 업무]' : mention ? ' [멘션]' : ''}`;
 }
 
 /** 첨부 줄. 파일 이름만 쓴다. 첨부가 없으면 줄이 없다. */
-function attachmentLines(attachments: readonly string[], indent: string): string[] {
+export function attachmentLines(attachments: readonly string[], indent: string): string[] {
   return attachments.length > 0 ? [`${indent}첨부 있음(${attachments.join(', ')})`] : [];
 }
 

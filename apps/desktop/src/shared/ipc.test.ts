@@ -194,8 +194,8 @@ describe('렌더러가 보낸 명령 검사', () => {
     for (const count of [0, 6, 2.5, '3', null]) expect(parseAppCommand({ type: 'set-parallel-work-count', count })).toBeNull();
   });
 
-  it('묶음 무시·되돌리기·생성 취소·다시 시도·Flow에서 열기·저장소 매핑 열기 명령은 묶음 ID(양의 정수)를 받는다', () => {
-    for (const type of ['ignore-bundle', 'restore-bundle', 'cancel-generation', 'retry-bundle', 'open-bundle-in-flow', 'open-repo-mapping'] as const) {
+  it('묶음 완료·되돌리기·생성 취소·다시 시도·Flow에서 열기·저장소 매핑 열기 명령은 묶음 ID(양의 정수)를 받는다', () => {
+    for (const type of ['complete-bundle', 'restore-bundle', 'cancel-generation', 'retry-bundle', 'open-bundle-in-flow', 'open-repo-mapping'] as const) {
       expect(parseAppCommand({ type, bundleId: 3 })).toEqual({ type, bundleId: 3 });
       expect(parseAppCommand({ type, bundleId: 0 })).toBeNull();
       expect(parseAppCommand({ type, bundleId: 1.5 })).toBeNull();
@@ -214,13 +214,25 @@ describe('렌더러가 보낸 명령 검사', () => {
     expect(parseAppCommand({ type: 'open-report-folder', path: '/아무데나' })).toEqual({ type: 'open-report-folder' });
   });
 
+  it('초안 폴더 명령은 인자가 없고, 경로를 받지 않는다', () => {
+    expect(parseAppCommand({ type: 'pick-draft-folder', path: '/아무데나' })).toEqual({ type: 'pick-draft-folder' });
+    expect(parseAppCommand({ type: 'open-draft-folder', path: '/아무데나' })).toEqual({ type: 'open-draft-folder' });
+  });
+
   it('내보낸 파일 열기 명령은 진단 ID(양의 정수)만 받고 경로는 받지 않는다', () => {
     expect(parseAppCommand({ type: 'open-diagnosis-export', diagnosisId: 7, path: '/etc/passwd' })).toEqual({ type: 'open-diagnosis-export', diagnosisId: 7 });
     for (const diagnosisId of [0, -1, 2.5, '7', undefined]) expect(parseAppCommand({ type: 'open-diagnosis-export', diagnosisId })).toBeNull();
   });
 
-  it('진단의 취소·다시 시도·재현 없이 다시 시도·연장 답·완료 명령은 진단 ID(양의 정수)를 받는다', () => {
-    for (const type of ['cancel-diagnosis', 'retry-diagnosis', 'retry-diagnosis-without-reproduction', 'continue-diagnosis', 'stop-diagnosis', 'complete-diagnosis', 'export-diagnosis'] as const) {
+  it('초안 내보내기와 내보낸 파일 보이기 명령은 묶음 ID(양의 정수)만 받고 경로는 받지 않는다', () => {
+    for (const type of ['export-bundle', 'open-bundle-export'] as const) {
+      expect(parseAppCommand({ type, bundleId: 3, path: '/etc/passwd' })).toEqual({ type, bundleId: 3 });
+      for (const bundleId of [0, -1, 1.5, '3', undefined]) expect(parseAppCommand({ type, bundleId })).toBeNull();
+    }
+  });
+
+  it('진단의 취소·다시 시도·재현 없이 다시 시도·연장 답·완료·되돌리기 명령은 진단 ID(양의 정수)를 받는다', () => {
+    for (const type of ['cancel-diagnosis', 'retry-diagnosis', 'retry-diagnosis-without-reproduction', 'continue-diagnosis', 'stop-diagnosis', 'complete-diagnosis', 'restore-diagnosis', 'export-diagnosis'] as const) {
       expect(parseAppCommand({ type, diagnosisId: 7 })).toEqual({ type, diagnosisId: 7 });
       for (const diagnosisId of [0, -1, 2.5, '7', undefined]) expect(parseAppCommand({ type, diagnosisId })).toBeNull();
     }

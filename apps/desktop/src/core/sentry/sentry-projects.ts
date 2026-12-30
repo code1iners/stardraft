@@ -268,6 +268,11 @@ export class SentryProjects {
     return this.registered[registration.projectId]?.registeredAt === registration.registeredAt;
   }
 
+  /** 이 프로젝트가 지금 등록되어 있는지 본다. */
+  has(projectId: string): boolean {
+    return this.registered[projectId] !== undefined;
+  }
+
   /** 등록한 프로젝트의 조직. 등록이 없거나 조직 목록에 없으면 `null`. 진단을 시작할 때 부를 지역 주소를 얻는다. */
   organizationFor(projectId: string): SentryOrganization | null {
     /** 등록. */

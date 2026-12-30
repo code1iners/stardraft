@@ -37,6 +37,7 @@ import { GlobalProblems } from '../problems/global-problems';
 import { AccountRecords } from '../account/account-records';
 import { FlowAccount } from '../account/flow-account';
 import { MemorySecretStore } from '../fakes/memory-secret-store';
+import type { RepoGitState } from '../repos/repo-git-state';
 import { RepoMappings } from '../repos/repo-mappings';
 import { DRAFT_INSTRUCTIONS } from './draft-input';
 import { draftAgentFrom, DraftQueue, type DraftQueueOptions } from './draft-queue';
@@ -271,6 +272,18 @@ async function setup(queueAgent?: Pick<DraftQueueOptions, 'agent' | 'onAgentChan
     listeners: new Set<() => void>(),
     confirmForRun: async (): Promise<boolean> => agent.connected,
   };
+  /** 저장소마다의 git 상태. 테스트가 바꾼다. 없는 저장소는 읽지 못해 오류를 던진다. */
+  const gitStates = new Map<string, RepoGitState>([
+    [repos.a, { headCommit: 'a'.repeat(40), uncommittedChanges: false }],
+    [repos.b, { headCommit: 'b'.repeat(40), uncommittedChanges: true }],
+  ]);
+  /** 가짜 git 상태 읽기. */
+  const repoState = async (repository: string): Promise<RepoGitState> => {
+    /** 정해 둔 상태. */
+    const state = gitStates.get(repository);
+    if (!state) throw new Error('읽지 못함');
+    return state;
+  };
   /** 초안 대기열을 만든다. 앱을 다시 켤 때처럼 같은 묶음과 포트로 새로 만들 수 있다. */
   const createQueue = () =>
     new DraftQueue({
@@ -288,6 +301,7 @@ async function setup(queueAgent?: Pick<DraftQueueOptions, 'agent' | 'onAgentChan
       stateStore,
       myName: () => FAKE_ME.name,
       projectTitle: (projectId) => repoMappings.projectTitle(projectId),
+      repoState,
       clock,
       logger,
     });
@@ -341,7 +355,7 @@ async function setup(queueAgent?: Pick<DraftQueueOptions, 'agent' | 'onAgentChan
     agent.connected = connected;
     for (const listener of agent.listeners) listener();
   };
-  return { clock, flow, stateStore, settingsStore, notifier, problems, bundles, executor, agent, drafts, repos, repoMappings, repoWait, poll, setConnected, restartApp, createQueue };
+  return { clock, flow, stateStore, settingsStore, notifier, problems, bundles, executor, agent, drafts, repos, repoMappings, repoWait, poll, setConnected, restartApp, createQueue, gitStates };
 }
 
 /** 가짜 CLI 경로. 실제 파일은 없고, 연결 확인이 실행할 수 있는 파일로 본다. */
@@ -407,6 +421,49 @@ async function realAgent(tempRoot: string) {
   return { cli, connection, problems, notifier, queueAgent, loginChecks, draftRuns };
 }
 
+describe('초안 실행: 저장소의 커밋 기록', () => {
+  it('초안 실행을 시작할 때 읽을 저장소마다의 HEAD와 커밋하지 않은 변경 유무를 초안에 담고, 다시 만든 초안은 그때의 값으로 바뀌며, 에이전트에게 넘기는 것은 그대로다', async () => {
+    /** 가짜 포트로 만든 초안 대기열. */
+    const { executor, bundles, drafts, repos, gitStates, poll } = await setup();
+    executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
+    executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
+
+    await poll(alarm('101'));
+    /** 처음 만든 묶음. */
+    const [first] = bundles.state();
+
+    expect(first?.draft?.repositoryStates).toEqual([
+      { repository: repos.a, headCommit: 'a'.repeat(40), uncommittedChanges: false },
+      { repository: repos.b, headCommit: 'b'.repeat(40), uncommittedChanges: true },
+    ]);
+
+    gitStates.set(repos.a, { headCommit: 'c'.repeat(40), uncommittedChanges: true });
+    await drafts.regenerate(first!.id, { path: 'again' });
+    await settle();
+
+    expect(bundles.state()[0]?.draft?.repositoryStates?.[0]).toEqual({ repository: repos.a, headCommit: 'c'.repeat(40), uncommittedChanges: true });
+    /** 처음과 다시 만들기의 실행 입력. */
+    const [before, after] = executor.requests;
+    expect([after?.input, after?.instructions, after?.outputSchema]).toEqual([before?.input, before?.instructions, before?.outputSchema]);
+    expect(after?.input).not.toContain('c'.repeat(7));
+  });
+
+  it('git 상태를 읽지 못해도 초안은 만들어지고 그 저장소만 모름으로 남는다', async () => {
+    /** 가짜 포트로 만든 초안 대기열. */
+    const { executor, bundles, repos, gitStates, poll } = await setup();
+    executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
+    gitStates.delete(repos.b);
+
+    await poll(alarm('101'));
+
+    expect(bundles.state()[0]).toMatchObject({ status: 'ready' });
+    expect(bundles.state()[0]?.draft?.repositoryStates).toEqual([
+      { repository: repos.a, headCommit: 'a'.repeat(40), uncommittedChanges: false },
+      { repository: repos.b, headCommit: null, uncommittedChanges: null },
+    ]);
+  });
+});
+
 describe('초안 실행: 생성 중에서 준비됨으로', () => {
   it('저장소 매핑이 있는 Flow 프로젝트의 멘션 묶음은 생성 중이 되고, 초안 실행이 끝나면 요구·초안·근거·쓴 저장소를 담아 준비됨이 되며 OS 알림을 띄운다', async () => {
     const { executor, bundles, notifier, repos, poll } = await setup();
@@ -448,6 +505,10 @@ describe('초안 실행: 생성 중에서 준비됨으로', () => {
         },
       ],
       repositories: [repos.a, repos.b],
+      repositoryStates: [
+        { repository: repos.a, headCommit: 'a'.repeat(40), uncommittedChanges: false },
+        { repository: repos.b, headCommit: 'b'.repeat(40), uncommittedChanges: true },
+      ],
       // 저장소 매핑으로 정한 저장소라 자동 선택의 내력이 없다.
       autoSelection: null,
       createdAt: NOW,
@@ -492,6 +553,23 @@ describe('초안 실행: 입력', () => {
     expect(input.indexOf('\n# 데이터\n')).toBeGreaterThan(input.indexOf('\n# 읽을 저장소\n'));
     expect(input.indexOf('\n# 데이터\n')).toBeLessThan(input.indexOf('## 멘션 2건'));
     for (const userId of [ME, SENDER, OTHER_SENDER]) expect(input).not.toContain(userId);
+  });
+
+  it('멘션 없이 이미지나 파일을 붙여 올린 댓글과 대댓글의 글과 첨부 이름을 맥락에 담고, 진짜 시스템 댓글은 담지 않는다', async () => {
+    const { flow, executor, repos, poll } = await setup();
+    executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
+    flow.addReply(POST_ID, '700', { replyId: '801', contents: '이 화면이요', registerId: OTHER_SENDER, registerName: '다른 사람', registeredDateTime: '20261020085500', systemCode: 'S13', attachments: ['오류화면.png'] });
+    flow.addComment(POST_ID, { commentId: '710', contents: '', registerId: OTHER_SENDER, registerName: '다른 사람', registeredDateTime: '20261020085600', systemCode: 'S14', attachments: ['서버로그.zip'] });
+    flow.addComment(POST_ID, { commentId: '711', contents: '업무 상태를 바꿨습니다.', registerId: OTHER_SENDER, registerName: '다른 사람', registeredDateTime: '20261020085700', systemCode: 'S45_2^^대기^^진행' });
+
+    await poll(alarm('101'));
+
+    /** 입력 문서. */
+    const input = executor.requests[0]?.input ?? '';
+    expect(input).toContain('이 화면이요');
+    expect(input).toContain('오류화면.png');
+    expect(input).toContain('서버로그.zip');
+    expect(input).not.toContain('업무 상태를 바꿨습니다.');
   });
 
   it('기본 지침 뒤에 추가 지침을 붙이고, 초안 실행 스키마와 함께 첫 저장소를 cwd로, 나머지를 읽기 범위로 넘긴다. 제한 시간은 10분이다', async () => {
@@ -1064,14 +1142,14 @@ describe('저장소 매핑 필요', () => {
     );
     /** 먼저 보인 묶음과 둘째 묶음. */
     const [first, second] = bundles.state();
-    // 둘째 묶음은 아직 없는 폴더를 골라 저장소 확인 필요로 멈춘 채 무시한다. 초안은 없다.
+    // 둘째 묶음은 아직 없는 폴더를 골라 저장소 확인 필요로 멈춘 채 완료한다. 초안은 없다.
     /** 나중에 생길 폴더. */
     const later = join(workDir, 'later');
     await drafts.regenerateWithRepos(second!.id, [later]);
     await settle();
     expect(bundles.get(second!.id)).toMatchObject({ status: 'repo-check-needed', repoCheck: { kind: 'missing-folders' }, userRepos: [later] });
-    await bundles.ignore(first!.id);
-    await bundles.ignore(second!.id);
+    await bundles.complete(first!.id);
+    await bundles.complete(second!.id);
     mkdirSync(later);
     executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
 
@@ -1188,7 +1266,7 @@ describe('저장소가 정해지지 않은 초안', () => {
     expect(bundles.get(ready.id)).toMatchObject({ status: 'ready', draft: ready.draft, newMentionCount: 1 });
   });
 
-  it('"다른 저장소로 다시 만들기"는 되고, 무시도 된다. 저장된 자동 선택 값은 그대로 남는다', async () => {
+  it('"다른 저장소로 다시 만들기"는 되고, 완료도 된다. 저장된 자동 선택 값은 그대로 남는다', async () => {
     const { stateStore, executor, drafts, bundles, repos, ready } = await draftWithoutRepo();
     // 자동 선택으로 만든 기존 초안처럼 보이게 저장된 자동 선택 값을 심는다.
     await stateStore.saveBundle({ ...bundles.get(ready.id)!, draft: { ...ready.draft!, autoSelection: { kind: 'chosen', reason: '웹 화면 저장소입니다.' } } });
@@ -1199,9 +1277,9 @@ describe('저장소가 정해지지 않은 초안', () => {
     await settle();
 
     expect(bundles.get(ready.id)).toMatchObject({ status: 'ready', userRepos: [repos.b], draft: { repositories: [repos.b] } });
-    await bundles.ignore(ready.id);
-    expect(bundles.get(ready.id)?.status).toBe('ignored');
-    expect((await stateStore.listBundles()).find((bundle) => bundle.id === ready.id)?.status).toBe('ignored');
+    await bundles.complete(ready.id);
+    expect(bundles.get(ready.id)?.status).toBe('completed');
+    expect((await stateStore.listBundles()).find((bundle) => bundle.id === ready.id)?.status).toBe('completed');
   });
 
   it('저장된 자동 선택 값이 있는 초안도 그대로 검토하고 게시할 수 있고, 값은 지워지지 않는다', async () => {
@@ -1390,7 +1468,7 @@ describe('초안 실행: 다시 시도와 되돌리기', () => {
     expect(bundles.get(failed!.id)?.runs.map((run) => run.result)).toEqual(['timed-out', 'succeeded']);
   });
 
-  it('준비됨에서 무시한 묶음을 되돌리면 초안 그대로 준비됨이 되고, 실패에서 무시한 묶음을 되돌리면 생성 중으로 새로 만든다', async () => {
+  it('준비됨에서 완료한 묶음을 되돌리면 초안 그대로 준비됨이 되고, 실패에서 완료한 묶음을 되돌리면 생성 중으로 새로 만든다', async () => {
     const { flow, executor, bundles, repos, poll } = await setup();
     executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
     executor.script({ outcome: { type: 'failed', reason: 'agent-error', detail: 'Claude usage limit reached.' } });
@@ -1400,8 +1478,8 @@ describe('초안 실행: 다시 시도와 되돌리기', () => {
     /** 준비된 묶음과 실패한 묶음. */
     const [ready, failed] = bundles.state();
     expect([ready?.status, failed?.status]).toEqual(['ready', 'failed']);
-    await bundles.ignore(ready!.id);
-    await bundles.ignore(failed!.id);
+    await bundles.complete(ready!.id);
+    await bundles.complete(failed!.id);
 
     await bundles.restore(ready!.id);
     await bundles.restore(failed!.id);
@@ -1410,6 +1488,23 @@ describe('초안 실행: 다시 시도와 되돌리기', () => {
     expect(bundles.get(ready!.id)).toMatchObject({ status: 'ready', processedAt: null, draft: ready!.draft });
     expect(bundles.get(failed!.id)).toMatchObject({ status: 'ready', failure: null, draft: { repositories: [repos.a, repos.b] } });
     expect(executor.requests).toHaveLength(3);
+  });
+
+  it('생성 중 묶음은 완료할 수 없고 초안 만들기가 이어진다. 취소해 실패가 되면 완료할 수 있다', async () => {
+    const { executor, drafts, bundles, poll } = await setup();
+    executor.script({ outcome: heldOutcome().outcome });
+    await poll(alarm('101'));
+    /** 생성 중인 묶음. */
+    const [generating] = bundles.state();
+    expect(generating?.status).toBe('generating');
+
+    await bundles.complete(generating!.id);
+    expect(bundles.get(generating!.id)).toMatchObject({ status: 'generating', processedAt: null });
+
+    await drafts.cancel(generating!.id);
+    await settle();
+    await bundles.complete(generating!.id);
+    expect(bundles.get(generating!.id)?.status).toBe('completed');
   });
 });
 
@@ -1490,11 +1585,11 @@ describe('저장소 선택 창으로 다시 만들기', () => {
     const [ready] = bundles.state();
 
     await drafts.regenerateWithRepos(ready!.id, []);
-    await bundles.ignore(ready!.id);
+    await bundles.complete(ready!.id);
     await drafts.regenerateWithRepos(ready!.id, [repos.b]);
     await settle();
 
-    expect(bundles.get(ready!.id)).toMatchObject({ status: 'ignored', userRepos: null });
+    expect(bundles.get(ready!.id)).toMatchObject({ status: 'completed', userRepos: null });
     expect(executor.requests).toHaveLength(1);
   });
 });
@@ -1589,13 +1684,13 @@ describe('대기열: 순서와 우선순위', () => {
     expect(bundles.state().map((bundle) => bundle.status)).toEqual(['ready', 'ready', 'ready', 'ready']);
   });
 
-  it('실패해서 무시한 묶음을 되돌려 새로 만들게 되면, 사용자 행동이라 감지해서 기다리는 묶음보다 앞에 든다', async () => {
+  it('실패해서 완료한 묶음을 되돌려 새로 만들게 되면, 사용자 행동이라 감지해서 기다리는 묶음보다 앞에 든다', async () => {
     const { flow, executor, drafts, bundles, repos, poll } = await setup();
     executor.script({ outcome: { type: 'failed', reason: 'agent-error', detail: 'Claude usage limit reached.' } });
     await poll(alarm('101'));
-    /** 실패해서 무시한 묶음. */
-    const [ignored] = bundles.state();
-    await bundles.ignore(ignored!.id);
+    /** 실패해서 완료한 묶음. */
+    const [completed] = bundles.state();
+    await bundles.complete(completed!.id);
     /** 끝나지 않고 기다리는 실행. */
     const run = heldOutcome();
     executor.script({ outcome: run.outcome });
@@ -1606,11 +1701,11 @@ describe('대기열: 순서와 우선순위', () => {
       addThreadMention(flow, '103', '702', '세 번째 질문', '20261020085700'),
     );
 
-    await drafts.restore(ignored!.id);
+    await drafts.restore(completed!.id);
     run.release({ type: 'completed', output: draftOutput(repos.a) });
     await settle();
 
-    expect(bundles.get(ignored!.id)?.status).toBe('ready');
+    expect(bundles.get(completed!.id)?.status).toBe('ready');
     expect(executor.requests.map(targetMentionOf)).toEqual([
       '@테스트 사용자 재시도는 몇 번 하나요?',
       '@테스트 사용자 두 번째 질문',
@@ -2571,11 +2666,11 @@ describe('설정: 비밀 파일 패턴 추가의 반영', () => {
       addThreadMention(flow, '102', '701', '두 번째 질문', '20261020085600'),
       addThreadMention(flow, '103', '702', '세 번째 질문', '20261020085700'),
     );
-    /** 카운트다운 중으로 둘 묶음, 걸리지 않는 묶음, 무시한 묶음. */
-    const [counting, safe, ignored] = bundles.state();
-    expect([counting?.status, safe?.status, ignored?.status]).toEqual(['ready', 'ready', 'ready']);
+    /** 카운트다운 중으로 둘 묶음, 걸리지 않는 묶음, 완료한 묶음. */
+    const [counting, safe, completed] = bundles.state();
+    expect([counting?.status, safe?.status, completed?.status]).toEqual(['ready', 'ready', 'ready']);
     await bundles.editDraft(counting!.id, '고친 초안입니다.');
-    await bundles.ignore(ignored!.id);
+    await bundles.complete(completed!.id);
     /** 버리는 진단 로그. */
     const logger = createLogger([{ write: () => {} }], clock);
     /** [게시]의 카운트다운. */
@@ -2604,9 +2699,40 @@ describe('설정: 비밀 파일 패턴 추가의 반영', () => {
     expect(posting.countdownEndsAt(counting!.id)).toBeNull();
     expect(flow.requests.filter((request) => request.startsWith('POST'))).toEqual([]);
     expect(bundles.get(safe!.id)).toMatchObject({ status: 'ready', draft: { evidence: [{ path: 'src/main/kotlin/RetryConfig.kt' }] } });
-    expect(bundles.get(ignored!.id)).toMatchObject({ status: 'ignored', draft: null });
+    expect(bundles.get(completed!.id)).toMatchObject({ status: 'completed', draft: null });
     // 이미 만든 초안은 다시 만들지 않는다.
     expect(executor.requests).toHaveLength(3);
+  });
+
+  it('게시됨과 게시한 뒤 완료한 묶음의 초안은 패턴을 추가해도 다시 검사하지 않고, 되돌리면 게시됨이 된다', async () => {
+    /** 가짜 포트로 만든 감지·묶음·대기열. */
+    const context = await setup();
+    const { flow, executor, bundles, clock, repos, poll } = context;
+    executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
+    executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
+    await poll(alarm('101'), addThreadMention(flow, '102', '701', '두 번째 질문', '20261020085600'));
+    /** 버리는 진단 로그. */
+    const logger = createLogger([{ write: () => {} }], clock);
+    /** [게시]. */
+    const posting = new Posting({ bundles, connectFlow: () => ({ api: flow, reportKeyRejected: () => {} }), myUserId: () => ME, clock, logger });
+    /** 게시됨으로 둘 묶음과 게시한 뒤 완료할 묶음. */
+    const [posted, completed] = bundles.state();
+    for (const { id } of [posted!, completed!]) {
+      await posting.post(id);
+      clock.advance(5_000);
+      await settle();
+    }
+    await bundles.complete(completed!.id);
+    /** 설정 "초안" 칸. */
+    const draftSettings = await draftSettingsOf(context);
+
+    await draftSettings.addSecretPattern('application-prod.yml');
+    await settle();
+
+    expect(bundles.get(posted!.id)).toMatchObject({ status: 'posted', draft: posted!.draft });
+    expect(bundles.get(completed!.id)).toMatchObject({ status: 'completed', draft: completed!.draft });
+    await bundles.restore(completed!.id);
+    expect(bundles.get(completed!.id)).toMatchObject({ status: 'posted', draft: completed!.draft });
   });
 
   it('실행이 끝나 초안을 저장하는 중에 패턴을 추가해도, 저장이 끝난 뒤 그 초안까지 다시 검사해 걸리면 결과를 버린다', async () => {
@@ -3229,7 +3355,7 @@ describe('본문 멘션과 담당자 지정의 합치기', () => {
     expect(flow.writes).toHaveLength(1);
   });
 
-  it.each(['posted', 'archived'] as const)('본문 멘션 묶음을 처리한 뒤(%s) 담당자 지정이 늦게 와도 또 다른 초기 초안을 만들지 않는다', async (kind) => {
+  it.each(['posted', 'completed', 'archived'] as const)('본문 멘션 묶음을 게시한 뒤(%s) 담당자 지정이 늦게 와도 또 다른 초기 초안을 만들지 않는다', async (kind) => {
     /** 서비스 검증 환경. */
     const env = await setup();
     const { flow, clock, bundles, executor, repos, poll } = env;
@@ -3240,6 +3366,7 @@ describe('본문 멘션과 담당자 지정의 합치기', () => {
     executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
     await poll(mention);
     await postApproved(env, bundles.state()[0]!.id);
+    if (kind !== 'posted') await bundles.complete(bundles.state()[0]!.id);
     if (kind === 'archived') {
       clock.advance(8 * 24 * 60 * 60 * 1000);
       await bundles.archiveExpired();
@@ -3248,7 +3375,7 @@ describe('본문 멘션과 담당자 지정의 합치기', () => {
     flow.addWorkerAlarm(worker);
     await assignments.checkNow();
     await settle();
-    expect(bundles.state()).toHaveLength(kind === 'archived' ? 0 : 1);
+    expect(bundles.state().map(({ status }) => status)).toEqual(kind === 'archived' ? [] : [kind]);
     expect(executor.requests).toHaveLength(1);
     expect(flow.writes).toHaveLength(1);
   });
@@ -3356,7 +3483,7 @@ describe('본문 멘션과 담당자 지정의 합치기', () => {
     expect(executor.requests).toEqual([]);
   });
 
-  it('무시한 담당 업무 묶음이 최소 기록만 남은 뒤 본문 멘션 알림이 늦게 와도 새 묶음을 만들지 않는다', async () => {
+  it('완료한 담당 업무 묶음이 최소 기록만 남은 뒤 본문 멘션 알림이 늦게 와도 새 묶음을 만들지 않는다', async () => {
     /** 서비스 검증 환경. */
     const env = await setup();
     const { flow, clock, bundles, executor, repos, poll } = env;
@@ -3368,8 +3495,8 @@ describe('본문 멘션과 담당자 지정의 합치기', () => {
     flow.addWorkerAlarm(worker);
     await assignments.checkNow();
     await settle();
-    // 게시한 글은 멘션 판정이 내 답으로 먼저 거르므로, 내 답이 없는 무시함으로 처리한다.
-    await bundles.ignore(bundles.state()[0]!.id);
+    // 게시한 글은 멘션 판정이 내 답으로 먼저 거르므로, 게시하지 않고 완료한다.
+    await bundles.complete(bundles.state()[0]!.id);
     clock.advance(8 * 24 * 60 * 60 * 1000);
     await bundles.archiveExpired();
     // 처음 시각의 알림은 멘션 감지 범위(72시간) 밖이므로, 본문을 고쳐 다시 온 같은 위치의 알림으로 늦은 중복을 만든다.
@@ -3705,6 +3832,7 @@ describe('재시작·재시도·재지정 복구', () => {
       stateStore,
       myName: () => me.name,
       projectTitle: (projectId) => repoMappings.projectTitle(projectId),
+      repoState: async () => ({ headCommit: null, uncommittedChanges: null }),
       clock,
       logger,
     });
@@ -4114,7 +4242,7 @@ describe('최근 멘션 확인: 수동 요청 묶음', () => {
     const [candidate] = await manualCandidatesOf(check);
 
     expect(await check.request(candidate!)).toEqual({ kind: 'existing', bundleId: detected!.id });
-    await bundles.ignore(detected!.id);
+    await bundles.complete(detected!.id);
     clock.advance(6 * DAY_MS);
     expect(await check.request(candidate!)).toEqual({ kind: 'existing', bundleId: detected!.id });
     expect(bundles.state()).toHaveLength(1);
@@ -4222,7 +4350,7 @@ describe('최근 멘션 확인: 수동 요청 묶음', () => {
     expect(bundles.get(bundleId)?.status).toBe('already-answered');
   });
 
-  it('무시한 수동 요청 묶음은 기록째 지워지지 않고 처리됨 "무시함"이 되어 되돌릴 수 있다', async () => {
+  it('완료한 수동 요청 묶음은 기록째 지워지지 않고 처리됨 "완료함"이 되어 되돌릴 수 있다', async () => {
     const { flow, executor, bundles, clock, repos, poll } = await setup();
     executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
     await poll();
@@ -4234,12 +4362,12 @@ describe('최근 멘션 확인: 수동 요청 묶음', () => {
     const { bundleId } = await check.request(candidate!);
     await settle();
 
-    await bundles.ignore(bundleId);
-    expect(bundles.get(bundleId)).toMatchObject({ manual: true, status: 'ignored' });
+    await bundles.complete(bundleId);
+    expect(bundles.get(bundleId)).toMatchObject({ manual: true, status: 'completed' });
 
     await bundles.restore(bundleId);
     expect(bundles.get(bundleId)).toMatchObject({ manual: true });
-    expect(bundles.get(bundleId)?.status).not.toBe('ignored');
+    expect(bundles.get(bundleId)?.status).not.toBe('completed');
   });
 
   it('저장소 매핑이 없는 프로젝트의 멘션은 일반 묶음처럼 저장소 매핑 필요로 기다리고, 매핑을 저장하면 사용자 요청 칸에서 감지한 묶음보다 앞서 만들어진다', async () => {
@@ -4403,7 +4531,7 @@ describe('최근 멘션 확인 시트', () => {
     executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
     await poll(alarm('101'));
     const [detected] = bundles.state();
-    await bundles.ignore(detected!.id);
+    await bundles.complete(detected!.id);
     clock.advance(8 * DAY_MS);
     await bundles.archiveExpired();
     const { session, env } = manualSessionOf(flow, bundles, clock);
@@ -4615,7 +4743,7 @@ describe('최근 멘션 확인: 담당 업무 후보', () => {
     const detection = new AssignmentDetection({ stateStore, bundles, clock, connectFlow: () => ({ api: flow, reportKeyRejected: () => {} }) });
     await detection.checkNow();
     clock.advance(10 * 60_000);
-    // 감지가 묶음을 만들 업무 둘. 하나는 무시한 뒤 7일이 지나 최소 기록만 남긴다.
+    // 감지가 묶음을 만들 업무 둘. 하나는 완료한 뒤 7일이 지나 최소 기록만 남긴다.
     addTask(flow, '201', 'bundled', { registeredDateTime: '20261020090100', editedDateTime: '20261020090100' });
     addTask(flow, '202', 'archived', { registeredDateTime: '20261020090200', editedDateTime: '20261020090200' });
     executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
@@ -4624,7 +4752,7 @@ describe('최근 멘션 확인: 담당 업무 후보', () => {
     await settle();
     /** 감지가 만든 묶음. */
     const [bundled, archived] = ['bundled', 'archived'].map((postId) => bundles.state().find((bundle) => bundle.postId === postId)!);
-    await bundles.ignore(archived!.id);
+    await bundles.complete(archived!.id);
     clock.advance(8 * DAY_MS);
     await bundles.archiveExpired();
     // 감지가 아직 보지 않은, 배정 뒤에 내가 답한 업무와 다른 사람만 댓글을 단 업무.
@@ -4743,7 +4871,7 @@ describe('최근 멘션 확인: 담당 업무 수동 요청', () => {
     const { flow, bundles, clock, stateStore, executor, repos } = env;
     /** 기능 시작 시각을 남긴 담당 업무 감지. */
     const detection = await startAssignmentDetection(env);
-    // 감지가 묶음을 만들 업무 둘. 하나는 무시한 뒤 7일이 지나 최소 기록만 남는다.
+    // 감지가 묶음을 만들 업무 둘. 하나는 완료한 뒤 7일이 지나 최소 기록만 남는다.
     addTask(flow, '201', 'bundled', { registeredDateTime: '20261020090100', editedDateTime: '20261020090100' });
     addTask(flow, '202', 'archived', { registeredDateTime: '20261020090200', editedDateTime: '20261020090200' });
     executor.script({ outcome: { type: 'completed', output: draftOutput(repos.a) } });
@@ -4753,11 +4881,11 @@ describe('최근 멘션 확인: 담당 업무 수동 요청', () => {
     await settle();
     /** 감지가 만든 묶음. */
     const [bundled, archived] = ['bundled', 'archived'].map((postId) => bundles.state().find((bundle) => bundle.postId === postId)!);
-    await bundles.ignore(archived!.id);
-    await bundles.ignore(bundled!.id);
+    await bundles.complete(archived!.id);
+    await bundles.complete(bundled!.id);
     clock.advance(6 * DAY_MS);
     await bundles.restore(bundled!.id);
-    await bundles.ignore(bundled!.id);
+    await bundles.complete(bundled!.id);
     clock.advance(2 * DAY_MS);
     const { check } = manualCheckOf(flow, bundles, clock, stateStore);
     /** 목록에 보인 두 업무. */
@@ -4788,7 +4916,7 @@ describe('최근 멘션 확인: 담당 업무 수동 요청', () => {
     /** 감지가 만든 본문 멘션 묶음. */
     const [detected] = bundles.state();
     expect(detected).toMatchObject({ postId: 'body-task', remarkId: '-1', status: 'ready' });
-    await bundles.ignore(detected!.id);
+    await bundles.complete(detected!.id);
     clock.advance(8 * DAY_MS);
     const { check } = manualCheckOf(flow, bundles, clock, stateStore);
     /** 그 본문의 업무 줄. */
@@ -4821,8 +4949,8 @@ describe('최근 멘션 확인: 담당 업무 수동 요청', () => {
     /** 두 업무를 고른 결과. 앞이 `archived`다. */
     const [archived, fresh] = [await check.requestAssignment(candidates[0]!), await check.requestAssignment(candidates[1]!)];
     await settle();
-    // 하나는 무시한 뒤 7일이 지나 최소 기록만 남긴다.
-    await bundles.ignore(archived.bundleId);
+    // 하나는 완료한 뒤 7일이 지나 최소 기록만 남긴다.
+    await bundles.complete(archived.bundleId);
     clock.advance(8 * DAY_MS);
     await bundles.archiveExpired();
     /** 감지가 보기 전의 남은 묶음. */

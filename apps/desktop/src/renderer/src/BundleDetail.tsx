@@ -49,9 +49,10 @@ import {
   WRITING_CHANGE_LABELS,
 } from './review-text';
 import { exportToastText } from './diagnosis-text';
+import { ExportButton } from './ExportButton';
 import { FooterMenu } from './FooterMenu';
 import { useUnsentDirective } from './useUnsentDirective';
-import { useSecondsLeft, type ExportToastState, type FailedToastState, type IgnoreToastState, type StoppedToastState, type ToastKind } from './useReview';
+import { useSecondsLeft, type ExportToastState, type FailedToastState, type QueueItem, type StoppedToastState, type ToastKind, type UndoToastState } from './useReview';
 
 /** 문체 검사에 걸린 문장과 근거 설명 옆에 작게 붙이는 말. */
 const DEVELOPER_TERMS_NOTE = '개발자 용어가 있을 수 있음';
@@ -107,11 +108,11 @@ export function RunLine({ bundle }: BundleProps) {
 /**
  * 상세 머리에 더하는 게시 상태 한 줄. 게시 실패면 쉬운 말 사유, 게시 요청을 보내고 결과를 기다리면 "게시 결과 확인 중",
  * 카운트다운 중에 앱이 꺼져 준비됨으로 돌아왔으면 "앱이 꺼져서 게시하지 않았습니다", 검토 중 담당자에서 제외됐으면 게시할 수 없다는 줄이다.
- * 모두 아니면 그리지 않는다. 담당 해제로 처리됨이 된 묶음은 바닥 줄 안내가 알린다.
+ * 모두 아니면 그리지 않는다. 담당 해제로 처리됨이 된 묶음은 바닥 줄 안내가 알리고, 이미 게시한 묶음에는 알릴 일이 아니다.
  */
 export function PostStatusLine({ bundle }: BundleProps) {
   // 게시 실패 묶음도 담당 해제로 막혔으면 [다시 게시]가 꺼진 까닭을 먼저 보인다.
-  if (bundle.assignment?.blockedByUnassignment && bundle.group !== 'processed') return <p className="post-status-line warning">{UNASSIGNED_TEXT}</p>;
+  if (bundle.assignment?.blockedByUnassignment && bundle.group !== 'posted' && bundle.group !== 'processed') return <p className="post-status-line warning">{UNASSIGNED_TEXT}</p>;
   if (bundle.postFailure) return <p className="post-status-line failure">{POST_FAILURE_TEXT[bundle.postFailure]}</p>;
   if (bundle.posting?.phase === 'sending') return <p className="post-status-line">{POST_CHECKING_TEXT}</p>;
   if (bundle.quitDuringCountdown) return <p className="post-status-line warning">{QUIT_DURING_COUNTDOWN_TEXT}</p>;
@@ -388,14 +389,21 @@ interface RecipientLineProps extends DraftProps {
 }
 
 /** 초안 편집기에 넘기는 값. */
-interface DraftEditorProps extends RecipientLineProps, CiteProps {}
+interface DraftEditorProps extends RecipientLineProps, CiteProps {
+  /** 게시 버튼의 이름. 게시 실패 묶음은 "다시 게시"다. */
+  postLabel: string;
+  /** 게시 버튼을 끄는지 여부. */
+  postDisabled: boolean;
+  /** 게시 버튼을 눌렀다. */
+  onPost: () => void;
+}
 
 /**
- * 초안 영역 내용. 머리 바로 아래에 받는 사람 줄, 그 아래 편집기, 편집기 아래에 글자 수를 둔다.
+ * 초안 영역 내용. 머리 바로 아래에 받는 사람 줄, 그 아래 편집기, 편집기 아래에 글자 수를 두고, 그 줄의 오른쪽 끝이 [게시]나 [다시 게시]다.
  * 고치지 않은 초안은 근거 번호가 붙은 글로 보이고, 누르거나 Enter를 치면 같은 자리에 편집기가 열린다. 고치면 근거 번호가 사라지고 "원래 초안으로 되돌리기"가 생긴다.
  * 고칠 수 없는 묶음(처리됨 등)은 글로만 보인다.
  */
-function DraftEditor({ bundleId, draft, onCite }: DraftEditorProps) {
+function DraftEditor({ bundleId, draft, onCite, postLabel, postDisabled, onPost }: DraftEditorProps) {
   /** 근거 번호가 붙은 글 대신 편집기를 열었는지 여부. 고치지 않고 벗어나면 다시 닫는다. */
   const [editing, setEditing] = useState(false);
   // 고칠 때마다 main에 저장하고 새 스냅숏을 받는다. 받기 전에 다음 글자를 쳐도 앞선 값으로 덮이지 않게 마지막으로 친 텍스트를 쓴다.
@@ -465,6 +473,16 @@ function DraftEditor({ bundleId, draft, onCite }: DraftEditorProps) {
           <span className={length.over ? 'small danger-text' : 'small muted'} role={length.over ? 'alert' : undefined}>
             {length.text}
           </span>
+          <button
+            type="button"
+            className="btn primary draft-post"
+            disabled={postDisabled}
+            // 손대지 않고 연 편집기는 초점을 잃으면 닫혀 높이가 달라진다. 누르는 사이 버튼이 움직여 클릭이 빠지지 않게 초점을 옮기지 않는다.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onPost}
+          >
+            {postLabel}
+          </button>
         </div>
       )}
     </>
@@ -663,6 +681,10 @@ interface BundleSectionsProps extends BundleProps {
   sections: ReviewSnapshot['sections'];
   /** 이 묶음을 보는 사이 변화 감시가 이미 답함·원문 사라짐으로 옮겼는지 여부. */
   movedWhileViewing: boolean;
+  /** 바닥 줄에 연 칸. 바닥 줄을 대신하는 동안 [게시]를 끈다. */
+  regeneratePane: RegeneratePane;
+  /** 초안 아래의 [게시]나 [다시 게시]를 눌렀다. */
+  onPost: () => void;
 }
 
 /**
@@ -670,7 +692,7 @@ interface BundleSectionsProps extends BundleProps {
  * 초안이 있으면 작은 창은 요구 → 초안 → 근거 → 저장소, 펼친 창은 요구 → 저장소 → 초안 → 근거 순이다.
  * 생성 중이면 진행, 실패면 오류, 저장소 확인 필요면 저장소 영역에 사유를 둔다.
  */
-export function BundleSections({ bundle, windowKind, sections, movedWhileViewing }: BundleSectionsProps) {
+export function BundleSections({ bundle, windowKind, sections, movedWhileViewing, regeneratePane, onPost }: BundleSectionsProps) {
   /** 이 창의 영역 펼침 상태. */
   const open = sections[windowKind];
   // "스레드 보기"는 보고 있는 묶음에만 펼친다. 다른 묶음으로 넘어가면 다시 멘션만 보인다.
@@ -746,7 +768,15 @@ export function BundleSections({ bundle, windowKind, sections, movedWhileViewing
       {draft && (
         <>
           <ReviewSectionBlock windowKind={windowKind} section="draft" open={open.draft} title="초안">
-            <DraftEditor key={bundle.id} bundleId={bundle.id} draft={draft} onCite={handleCite} />
+            <DraftEditor
+              key={bundle.id}
+              bundleId={bundle.id}
+              draft={draft}
+              onCite={handleCite}
+              postLabel={bundle.status === 'post-failed' ? '다시 게시' : '게시'}
+              postDisabled={!draft.canPost || openChoiceOf(bundle, regeneratePane) !== null}
+              onPost={onPost}
+            />
           </ReviewSectionBlock>
           <ReviewSectionBlock windowKind={windowKind} section="evidence" open={open.evidence} title={`근거 ${draft.evidence.length}개`}>
             <EvidenceList bundleId={bundle.id} draft={draft} highlight={highlight?.bundleId === bundle.id ? highlight : null} />
@@ -758,18 +788,53 @@ export function BundleSections({ bundle, windowKind, sections, movedWhileViewing
   );
 }
 
+/** 바닥 줄에 연 칸과 그 묶음 ID. 지시를 쓰는 칸이거나, 그 경로로 다시 만들기 전에 편집본을 버릴지 묻는 줄이다. */
+interface OpenRegeneratePane {
+  /** 칸을 연 묶음 ID. */
+  bundleId: number;
+  /** 고른 재생성 경로. */
+  kind: RegenerateChoice;
+}
+
+/** 바닥 줄의 재생성 칸 상태. 바닥 줄이 칸을 그리고 초안 아래의 [게시]가 꺼지므로, 둘을 함께 그리는 화면이 들고 넘긴다. */
+export interface RegeneratePane {
+  /** 연 칸. 열지 않았으면 `null`. */
+  pane: OpenRegeneratePane | null;
+  /** 칸을 연다. */
+  open: (pane: OpenRegeneratePane) => void;
+  /** 칸을 닫는다. */
+  close: () => void;
+}
+
+/** 재생성 칸 상태를 기억한다. 상세 영역과 바닥 줄을 함께 그리는 화면이 한 번 부르고 둘에 넘긴다. */
+export function useRegeneratePane(): RegeneratePane {
+  /** 연 칸. */
+  const [pane, setPane] = useState<OpenRegeneratePane | null>(null);
+  return { pane, open: setPane, close: () => setPane(null) };
+}
+
+/**
+ * 지금 바닥 줄을 대신하는 칸. 보고 있는 준비됨 묶음에 연 것만 친다. 다른 묶음으로 넘어가거나 준비됨이 아니게 되면 닫힌 것으로 본다.
+ * 지시를 쓰는 사이 담당에서 빠지는 등 다시 만들 수 없게 되면 main이 지시를 받지 않으므로 그 칸도 닫힌 것으로 본다. 쓰던 글은 main에 남는다.
+ */
+function openChoiceOf(bundle: BundleSnapshot, { pane }: RegeneratePane): RegenerateChoice | null {
+  if (bundle.status !== 'ready' || !bundle.draft || pane?.bundleId !== bundle.id) return null;
+  if (pane.kind === 'directive' && !bundle.draft.canRegenerate) return null;
+  return pane.kind;
+}
+
 /** 바닥 줄에 넘기는 값. */
 interface BundleFooterProps extends BundleProps {
-  /** [무시]를 눌렀다. */
-  onIgnore: () => void;
+  /** [완료]를 눌렀다. */
+  onComplete: () => void;
   /** [되돌리기]를 눌렀다. */
   onRestore: () => void;
   /** 생성 중 묶음의 [취소]를 눌렀다. */
   onCancel: () => void;
   /** 실패 묶음의 [다시 시도]를 눌렀다. */
   onRetry: () => void;
-  /** 준비됨 묶음의 [게시]나 게시 실패 묶음의 [다시 게시]를 눌렀다. */
-  onPost: () => void;
+  /** 다시 만들기의 지시 입력과 버릴지 묻는 줄의 상태. */
+  regeneratePane: RegeneratePane;
   /** 카운트다운 중인 게시의 [취소]를 눌렀다. */
   onCancelPost: () => void;
   /** 바닥 줄이 놓인 창. 작은 창의 노란 바닥 줄은 글을 윗줄에, 버튼을 아랫줄에 둔다. 기본은 펼친 창이다. */
@@ -777,30 +842,31 @@ interface BundleFooterProps extends BundleProps {
 }
 
 /**
- * 상세 바닥 줄. 처리되지 않은 묶음은 왼쪽에 [무시], 처리됨 묶음은 안내와 [되돌리기]다.
- * 저장소 대기 묶음은 노란 바닥 줄에 이유와 [무시]·[저장소를 골라 만들기]·주 버튼([저장소 매핑하기]나 [매핑 고치기])을 둔다.
- * 생성 중 묶음은 [취소]만 있고, 실패 묶음은 오른쪽에 [다시 시도]가, 준비됨 묶음은 오른쪽에 재생성 메뉴와 [게시]가 있다.
- * 게시 실패 묶음은 오른쪽에 [다시 게시]만 있다. 편집해 다시 게시할 수는 있지만 다시 만들지는 않는다.
- * 게시 중 묶음은 카운트다운 중이면 남은 초와 [취소]만, 게시 요청을 보냈으면 결과를 기다린다는 말과 꺼진 [게시]만 있다.
+ * 상세 바닥 줄. 왼쪽 끝은 [내보내기](내보낼 수 있을 때)이고 [완료]가 늘 오른쪽 끝이다. [게시]는 바닥 줄이 아니라 초안 아래에 있다.
+ * 처리됨 묶음은 [내보내기]와 안내, [되돌리기]다. 게시됨 묶음은 오른쪽에 파란 [완료]만 있다.
+ * 저장소 대기 묶음은 노란 바닥 줄에 이유와 [저장소를 골라 만들기]·주 버튼([저장소 매핑하기]나 [매핑 고치기])·[완료]를 둔다.
+ * 생성 중 묶음은 [취소]만 있고, 실패 묶음은 [다시 시도]와 [완료], 준비됨 묶음은 재생성 메뉴와 [완료]다. 게시 실패 묶음은 오른쪽에 [완료]만 있다.
+ * 편집해 다시 게시할 수는 있지만 다시 만들지는 않는다.
+ * 게시 중 묶음만은 예외로, 카운트다운 중이면 남은 초와 [취소]만, 게시 요청을 보냈으면 결과를 기다린다는 말과 꺼진 [게시]만 있다.
  * 재생성 메뉴에서 지시를 덧붙이기로 하면 바닥 줄이 지시를 쓰는 칸이 되고, 편집한 초안이 있으면 다시 만들기 전에 바닥 줄에서 버릴지 묻는다.
  */
-export function BundleFooter({ bundle, onIgnore, onRestore, onCancel, onRetry, onPost, onCancelPost, windowKind = 'expanded' }: BundleFooterProps) {
-  // 바닥 줄의 칸은 보고 있는 묶음에만 연다. 다른 묶음으로 넘어가거나 준비됨이 아니게 되면 닫힌다.
-  /** 바닥 줄에 연 칸과 그 묶음 ID. 지시를 쓰는 칸이거나, 그 경로로 다시 만들기 전에 편집본을 버릴지 묻는 칸이다. 열지 않았으면 `null`. */
-  const [pane, setPane] = useState<{ bundleId: number; kind: RegenerateChoice } | null>(null);
-  /** 지금 묶음에 연 칸. */
-  const openPane = bundle.status === 'ready' && bundle.draft && pane?.bundleId === bundle.id ? pane.kind : null;
+export function BundleFooter({ bundle, onComplete, onRestore, onCancel, onRetry, regeneratePane, onCancelPost, windowKind = 'expanded' }: BundleFooterProps) {
+  /** 지금 바닥 줄을 대신하는 칸. */
+  const openPane = openChoiceOf(bundle, regeneratePane);
   /** 칸을 닫는다. */
-  const closePane = () => setPane(null);
+  const closePane = regeneratePane.close;
   /** 재생성 메뉴에서 고른 경로를 한다. 편집한 초안이 있으면 먼저 버릴지 묻고, 지시를 덧붙이면 지시를 쓰는 칸을 연다. */
   const handlePick = (choice: RegenerateChoice) => {
-    if (choice === 'directive') setPane({ bundleId: bundle.id, kind: 'directive' });
-    else if (bundle.draft?.edited) setPane({ bundleId: bundle.id, kind: choice });
+    if (choice === 'directive' || bundle.draft?.edited) regeneratePane.open({ bundleId: bundle.id, kind: choice });
     else sendRegeneration(bundle.id, choice);
   };
 
-  // 쓰는 사이 담당에서 빠지는 등 다시 만들 수 없게 되면 main이 지시를 받지 않으므로 칸을 닫는다. 쓰던 글은 main에 남는다.
-  if (openPane === 'directive' && bundle.draft?.canRegenerate) {
+  /** 왼쪽 끝의 [내보내기]. 내보낼 수 없는 묶음에는 없다. */
+  const exportButton = bundle.canExport && (
+    <ExportButton exporting={bundle.exporting} onClick={() => void window.stardraft.send({ type: 'export-bundle', bundleId: bundle.id })} />
+  );
+
+  if (openPane === 'directive') {
     return (
       <footer className="review-foot stacked">
         <DirectiveForm bundleId={bundle.id} directives={bundle.directives} edited={bundle.draft?.edited === true} onClose={closePane} />
@@ -835,11 +901,12 @@ export function BundleFooter({ bundle, onIgnore, onRestore, onCancel, onRetry, o
     return <PostingFooter key={`${bundle.id}-${bundle.posting.phase}`} posting={bundle.posting} onCancel={onCancelPost} />;
   }
   if (bundle.status === 'repo-check-needed') {
-    return <RepoWaitFooter bundle={bundle} windowKind={windowKind} onIgnore={onIgnore} />;
+    return <RepoWaitFooter bundle={bundle} windowKind={windowKind} onComplete={onComplete} />;
   }
   if (bundle.group === 'processed') {
     return (
       <footer className="review-foot">
+        {exportButton}
         <span className="small muted">{processedNote(bundle)}</span>
         <span className="spacer" />
         {bundle.canRestore && (
@@ -852,30 +919,19 @@ export function BundleFooter({ bundle, onIgnore, onRestore, onCancel, onRetry, o
   }
   return (
     <footer className="review-foot">
-      <button type="button" className="btn" onClick={onIgnore}>
-        무시
-      </button>
+      {exportButton}
       <span className="spacer" />
       {bundle.status === 'failed' && (
         <button type="button" className="btn primary" onClick={onRetry}>
           다시 시도
         </button>
       )}
-      {bundle.status === 'post-failed' && (
-        <button type="button" className="btn primary" disabled={!bundle.draft?.canPost} onClick={onPost}>
-          다시 게시
-        </button>
+      {bundle.status === 'ready' && (bundle.draft?.canRegenerate !== false || bundle.draft.repoUndetermined) && (
+        <RegenerateMenu onPick={handlePick} disabledChoices={bundle.draft?.repoUndetermined ? UNDETERMINED_DISABLED_CHOICES : []} />
       )}
-      {bundle.status === 'ready' && (
-        <>
-          {(bundle.draft?.canRegenerate !== false || bundle.draft.repoUndetermined) && (
-            <RegenerateMenu onPick={handlePick} disabledChoices={bundle.draft?.repoUndetermined ? UNDETERMINED_DISABLED_CHOICES : []} />
-          )}
-          <button type="button" className="btn primary" disabled={!bundle.draft?.canPost} onClick={onPost}>
-            게시
-          </button>
-        </>
-      )}
+      <button type="button" className={bundle.status === 'posted' ? 'btn primary' : 'btn'} onClick={onComplete}>
+        완료
+      </button>
     </footer>
   );
 }
@@ -884,16 +940,16 @@ export function BundleFooter({ bundle, onIgnore, onRestore, onCancel, onRetry, o
 interface RepoWaitFooterProps extends BundleProps {
   /** 바닥 줄이 놓인 창. */
   windowKind: 'compact' | 'expanded';
-  /** [무시]를 눌렀다. */
-  onIgnore: () => void;
+  /** [완료]를 눌렀다. */
+  onComplete: () => void;
 }
 
 /**
  * 저장소 대기(저장소 매핑 필요, 저장소 확인 필요)의 노란 바닥 줄. 이유 상자 대신 이 줄이 이유를 알린다.
- * 펼친 창은 한 줄(왼쪽 [무시], 글, 오른쪽 버튼)이고, 작은 창은 글을 윗줄에, 버튼을 아랫줄에 둔다(스타일이 정한다).
+ * 펼친 창은 한 줄(왼쪽 글, 오른쪽 버튼)이고, 작은 창은 글을 윗줄에, 버튼을 아랫줄에 둔다(스타일이 정한다).
  * [저장소를 골라 만들기]는 이 묶음만 만들고, 주 버튼은 설정의 그 프로젝트 매핑 편집으로 보낸다.
  */
-function RepoWaitFooter({ bundle, windowKind, onIgnore }: RepoWaitFooterProps) {
+function RepoWaitFooter({ bundle, windowKind, onComplete }: RepoWaitFooterProps) {
   /** 사유. 사유가 남지 않은 옛 묶음은 저장소 매핑 필요로 본다. */
   const repoCheck: RepoWaitSnapshot = bundle.repoCheck ?? { kind: 'unmapped', waitingCount: 1 };
   /** 바닥 줄 글. */
@@ -905,9 +961,6 @@ function RepoWaitFooter({ bundle, windowKind, onIgnore }: RepoWaitFooterProps) {
 
   return (
     <footer className={`review-foot warn ${windowKind}`}>
-      <button type="button" className="btn repo-wait-ignore" onClick={onIgnore}>
-        무시
-      </button>
       <p className="repo-wait-text">
         <strong>{text.lead}</strong> {text.before}
         {text.path !== null && <code>{text.path}</code>} {text.after}
@@ -918,6 +971,9 @@ function RepoWaitFooter({ bundle, windowKind, onIgnore }: RepoWaitFooterProps) {
         </button>
         <button type="button" className="btn primary" onClick={() => sendOpenRepoMapping(bundle.id)}>
           {repoWaitMainButton(repoCheck)}
+        </button>
+        <button type="button" className="btn" onClick={onComplete}>
+          완료
         </button>
       </div>
     </footer>
@@ -933,7 +989,7 @@ interface PostingFooterProps {
 }
 
 /**
- * 게시 중 묶음의 바닥 줄. 카운트다운 중이면 남은 초와 [취소]만 둔다(무시·재생성 없음).
+ * 게시 중 묶음의 바닥 줄. 카운트다운 중이면 남은 초와 [취소]만 둔다(완료·재생성 없음).
  * 게시 요청을 보낸 뒤에는 꺼진 [게시]만 둔다. 결과를 기다린다는 말은 상세 머리에 있다.
  */
 function PostingFooter({ posting, onCancel }: PostingFooterProps) {
@@ -1238,20 +1294,25 @@ function sendOpenRepoMapping(bundleId: number) {
   void window.stardraft.send({ type: 'open-repo-mapping', bundleId });
 }
 
+/** 초안이나 진단을 마지막으로 내보낸 파일을 파일 관리자에서 보인다. 경로는 main이 내보낸 기록에서 읽는다. */
+function sendOpenExport({ kind, id }: QueueItem) {
+  void window.stardraft.send(kind === 'draft' ? { type: 'open-bundle-export', bundleId: id } : { type: 'open-diagnosis-export', diagnosisId: id });
+}
+
 /** 창 아래 토스트 자리에 넘기는 값. */
 interface ToastStackProps {
   /** 묶음 전부. 카운트다운 중인 묶음마다 카운트다운 토스트를 띄운다. */
   bundles: readonly BundleSnapshot[];
-  /** 보이는 무시 토스트. 없으면 `null`. */
-  ignoreToast: IgnoreToastState | null;
+  /** 보이는 되돌리기 토스트. 없으면 `null`. */
+  undoToast: UndoToastState | null;
   /** 보이는 게시 실패 토스트. 띄운 순서다. */
   failedToasts: readonly FailedToastState[];
   /** 보이는 멈춘 게시 토스트. 띄운 순서다. */
   stoppedToasts: readonly StoppedToastState[];
-  /** 보이는 보고서 내보내기 토스트. 띄운 순서다. */
+  /** 보이는 내보내기 토스트. 띄운 순서다. */
   exportToasts: readonly ExportToastState[];
-  /** 무시 토스트의 [되돌리기]를 눌렀다. */
-  onRestore: (bundleId: number) => void;
+  /** 되돌리기 토스트의 [되돌리기]를 눌렀다. */
+  onUndo: (toast: UndoToastState) => void;
   /** 카운트다운 토스트의 [취소]를 눌렀다. */
   onCancelPost: (bundleId: number) => void;
   /** 멈춘 게시 토스트의 [되돌리기]나 [보기]를 눌렀다. */
@@ -1263,13 +1324,13 @@ interface ToastStackProps {
 }
 
 /**
- * 창 아래 토스트 자리. 카운트다운 토스트, 멈춘 게시 토스트, 게시 실패 토스트, 무시 토스트 순으로 쌓는다.
+ * 창 아래 토스트 자리. 카운트다운 토스트, 멈춘 게시 토스트, 게시 실패 토스트, 내보내기 토스트, 되돌리기 토스트 순으로 쌓는다.
  * 자리는 토스트가 없어도 비워 둔 채 그려 둔다. 글과 함께 새로 생기는 안내 영역은 화면 낭독기가 놓치기 쉬워서다.
  * 카운트다운을 뺀 토스트는 오류를 알리거나 행동 버튼이 있으므로 저절로 사라지지 않고 [닫기]로 닫는다.
  * 카운트다운 토스트는 main의 묶음 상태를, 멈춘 게시·게시 실패 토스트는 main의 알림을 따르므로 다른 묶음을 보고 있어도 뜬다.
  * 게시를 누를 때의 확인이 게시를 멈추면 카운트다운 토스트가 사라지고 그 자리에 멈춘 게시 토스트가 뜬다.
  */
-export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, exportToasts, onRestore, onCancelPost, onStoppedAction, onFailedView, onDismiss }: ToastStackProps) {
+export function ToastStack({ bundles, undoToast, failedToasts, stoppedToasts, exportToasts, onUndo, onCancelPost, onStoppedAction, onFailedView, onDismiss }: ToastStackProps) {
   /** 카운트다운 중인 묶음과 카운트다운이 끝날 시각. */
   const countdowns = bundles.flatMap((bundle) => (bundle.posting?.phase === 'countdown' ? [{ bundle, endsAt: bundle.posting.endsAt }] : []));
   /** 게시 실패 토스트와 그 묶음. 그사이 사라진 묶음은 뺀다. */
@@ -1304,16 +1365,16 @@ export function ToastStack({ bundles, ignoreToast, failedToasts, stoppedToasts, 
       ))}
       {exportToasts.map((toast) => (
         <div key={toast.key} className="toast">
-          <span>{exportToastText(toast.fileName, toast.existing)}</span>
+          <span>{exportToastText(toast.fileName, toast.existing, toast.missingImages)}</span>
           {toast.fileName !== null && !toast.existing && (
-            <button type="button" className="btn link" onClick={() => void window.stardraft.send({ type: 'open-diagnosis-export', diagnosisId: toast.diagnosisId })}>
+            <button type="button" className="btn link" onClick={() => sendOpenExport(toast.target)}>
               파일 위치 보기
             </button>
           )}
           <ToastCloseButton onClick={() => onDismiss('export', toast.key)} />
         </div>
       ))}
-      {ignoreToast && <IgnoreToast toast={ignoreToast} onRestore={() => onRestore(ignoreToast.bundleId)} onClose={() => onDismiss('ignore', 0)} />}
+      {undoToast && <UndoToast toast={undoToast} onUndo={() => onUndo(undoToast)} onClose={() => onDismiss('undo', 0)} />}
     </div>
   );
 }
@@ -1346,7 +1407,7 @@ function CountdownToast({ bundle, endsAt, onCancel }: CountdownToastProps) {
   /** 카운트다운의 [취소]. */
   const cancelRef = useRef<HTMLButtonElement>(null);
 
-  // [게시]를 누른 창은 다음 묶음으로 넘어가 [취소]가 이 토스트에만 남는다. 5초 안에 키보드로도 취소할 수 있게 뜨자마자 초점을 준다.
+  // 누른 [게시]는 게시 중이 되며 사라져 초점을 잃는다. 5초 안에 키보드로도 취소할 수 있게 뜨자마자 초점을 준다.
   useEffect(function focusCancelOnCountdownStart() {
     cancelRef.current?.focus();
   }, []);
@@ -1363,22 +1424,22 @@ function CountdownToast({ bundle, endsAt, onCancel }: CountdownToastProps) {
   );
 }
 
-/** 무시 토스트에 넘기는 값. */
-interface IgnoreToastProps {
+/** 되돌리기 토스트에 넘기는 값. */
+interface UndoToastProps {
   /** 보일 토스트. */
-  toast: IgnoreToastState;
+  toast: UndoToastState;
   /** [되돌리기]를 눌렀다. */
-  onRestore: () => void;
+  onUndo: () => void;
   /** [닫기]를 눌렀다. */
   onClose: () => void;
 }
 
-/** 무시한 직후 창 아래에 뜨는 토스트. [되돌리기]로 살릴 수 있고, [닫기]를 누를 때까지 남는다. */
-function IgnoreToast({ toast, onRestore, onClose }: IgnoreToastProps) {
+/** 묶음이나 진단을 완료한 직후 창 아래에 뜨는 토스트. [되돌리기]로 살릴 수 있고, [닫기]를 누를 때까지 남는다. 오류 제목은 길 수 있어 한 줄로 두고 넘치면 줄인다. */
+function UndoToast({ toast, onUndo, onClose }: UndoToastProps) {
   return (
     <div className="toast">
-      <span>{toast.text}</span>
-      <button type="button" className="btn link" onClick={onRestore}>
+      <span className="toast-line">{toast.text}</span>
+      <button type="button" className="btn link" onClick={onUndo}>
         되돌리기
       </button>
       <ToastCloseButton onClick={onClose} />

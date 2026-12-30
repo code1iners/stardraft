@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { bundleChanges, type BundleChanges } from '../core/bundles/bundle-changes';
-import { activeMentions, repoWaitKey, canEditDraft, canRegenerate, isRepoUndetermined, isRestorable, isUnassignedBlocked, listGroupOf, type MentionBundle, type RepoCheck } from '../core/bundles/mention-bundle';
+import { activeMentions, repoWaitKey, canEditDraft, canExportBundle, canRegenerate, isRepoUndetermined, isUnassignedBlocked, isProcessed, listGroupOf, type MentionBundle, type RepoCheck } from '../core/bundles/mention-bundle';
 import type { Draft } from '../core/drafts/draft';
 import { bundleRecipients, draftEditorText, isPostable, postBody } from '../core/drafts/post-body';
 import { bundleSourceWords, developerTerms } from '../core/drafts/style-check';
@@ -14,7 +14,7 @@ import type { RepoPickerState } from '../core/repos/repo-picker';
 import type { ManualPlace } from '../core/bundles/mention-bundles';
 import type { ManualCheckState } from '../core/manual-check/manual-check-session';
 import type { ManualAssignmentCandidate, ManualMentionCandidate } from '../core/manual-check/manual-mention-check';
-import { hasExportedCurrentReport, isRediagnosing, isRepoWaiting, openableSentryUrl, timedOutWhileReproducing, type DiagnosisFailure, type DiagnosisReport, type SentryDiagnosis } from '../core/sentry/sentry-diagnosis';
+import { canExportDiagnosis, isRediagnosing, isRepoWaiting, openableSentryUrl, timedOutWhileReproducing, type DiagnosisFailure, type DiagnosisReport, type SentryDiagnosis } from '../core/sentry/sentry-diagnosis';
 import type {
   BundleMentionSnapshot,
   DiagnosisFailureSnapshot,
@@ -60,6 +60,14 @@ export type DiagnosisProgressLookup = (diagnosisId: number) => DiagnosisProgress
 /** 묶음 ID로 게시 카운트다운이 끝날 시각을 찾는다. 카운트다운 중이 아니면 `null`. */
 export type CountdownLookup = (bundleId: number) => number | null;
 
+/** 묶음이나 진단을 내보내는 중인지 본다. */
+export type ExportingLookup = (target: {
+  /** 대상 종류. */
+  kind: 'draft' | 'diagnosis';
+  /** 묶음 ID나 진단 ID. */
+  id: number;
+}) => boolean;
+
 /** 작은 창과 펼친 창이 그릴 묶음과 진단 상태. `bundles`는 대기열 순서 그대로 넘긴다. 진단은 묶음과 따로 감지한 순서로 넘긴다. */
 export function reviewSnapshot(
   bundles: readonly MentionBundle[],
@@ -72,6 +80,8 @@ export function reviewSnapshot(
   countdownOf: CountdownLookup,
   diagnosisProgressOf: DiagnosisProgressLookup = () => null,
   reproductionAllowedOf: (projectId: string) => boolean = () => false,
+  canRestoreDiagnosis: (diagnosisId: number) => boolean = () => false,
+  exportingOf: ExportingLookup = () => false,
 ): ReviewSnapshot {
   /** 프로젝트와 사유별로 기다리는 저장소 대기 묶음 수. 바닥 줄 글의 "기다리는 n건"이다. */
   const waitCounts = new Map<string, number>();
@@ -82,8 +92,8 @@ export function reviewSnapshot(
     waitCounts.set(key, (waitCounts.get(key) ?? 0) + 1);
   }
   return {
-    bundles: bundles.map((bundle) => bundleSnapshot(bundle, projectOf, generationOf, mappingOf, countdownOf, (item) => waitCounts.get(repoWaitKey(item)) ?? 1)),
-    diagnoses: diagnosisSnapshots(diagnoses, diagnosisProgressOf, reproductionAllowedOf),
+    bundles: bundles.map((bundle) => bundleSnapshot(bundle, projectOf, generationOf, mappingOf, countdownOf, (item) => waitCounts.get(repoWaitKey(item)) ?? 1, exportingOf)),
+    diagnoses: diagnosisSnapshots(diagnoses, diagnosisProgressOf, reproductionAllowedOf, canRestoreDiagnosis, exportingOf),
     sections: { compact: { ...sections.compact }, expanded: { ...sections.expanded } },
     repoPicker: repoPicker && repoPickerSnapshot(repoPicker),
   };
@@ -97,6 +107,8 @@ export function diagnosisSnapshots(
   diagnoses: readonly SentryDiagnosis[],
   progressOf: DiagnosisProgressLookup = () => null,
   reproductionAllowedOf: (projectId: string) => boolean = () => false,
+  canRestoreOf: (diagnosisId: number) => boolean = () => false,
+  exportingOf: ExportingLookup = () => false,
 ): DiagnosisSnapshot[] {
   /** 프로젝트와 사유별로 기다리는 진단 수. */
   const waitCounts = new Map<string, number>();
@@ -125,7 +137,9 @@ export function diagnosisSnapshots(
       directives: [...diagnosis.directives],
       rediagnosisFailure: diagnosis.rediagnosisFailure && failureSnapshot(diagnosis.rediagnosisFailure),
       completedAt: diagnosis.completedAt,
-      exported: hasExportedCurrentReport(diagnosis),
+      canExport: canExportDiagnosis(diagnosis),
+      exporting: exportingOf({ kind: 'diagnosis', id: diagnosis.id }),
+      canRestore: canRestoreOf(diagnosis.id),
       lastExportedPath: diagnosis.lastExport?.path ?? null,
       canOpenInSentry: openableSentryUrl(issue.permalink) !== null,
       attachments: diagnosis.report?.attachments.map((item) => ({ ...item })) ?? [],
@@ -290,6 +304,7 @@ export function bundleSnapshot(
   mappingOf: MappingLookup = () => 'unmapped',
   countdownOf: CountdownLookup = () => null,
   repoWaitCountOf: (bundle: MentionBundle) => number = () => 1,
+  exportingOf: ExportingLookup = () => false,
 ): BundleSnapshot {
   /** 묶음에 남은 멘션. */
   const active = activeMentions(bundle);
@@ -321,7 +336,7 @@ export function bundleSnapshot(
     directives: [...bundle.directives],
     lastMentionAt: shown.length > 0 ? Math.max(...shown.map((mention) => mention.at)) : bundle.createdAt,
     processedAt: bundle.processedAt,
-    canRestore: isRestorable(bundle.status),
+    canRestore: isProcessed(bundle.status),
     canOpenInFlow: flowUrlOf(bundle, projectOf) !== null,
     thread: threadEntries(bundle.watchedContext ?? bundle.context, changes),
     draft: bundle.draft && draftSnapshot(bundle, bundle.draft, mappingOf(bundle.projectId, bundle.draft.repositories)),
@@ -335,6 +350,8 @@ export function bundleSnapshot(
     quitDuringCountdown: bundle.status === 'ready' && bundle.quitDuringCountdown,
     changes: { newWritingCount: changes.newWritings.length, edited: changes.editedWritings.length > 0, goneMentionCount: changes.goneMentions },
     manual: bundle.manual,
+    canExport: canExportBundle(bundle),
+    exporting: exportingOf({ kind: 'draft', id: bundle.id }),
   };
 }
 

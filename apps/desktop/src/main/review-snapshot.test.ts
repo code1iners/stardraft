@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ManualCheckState } from '../core/manual-check/manual-check-session';
 import type { BundledMention, MentionBundle } from '../core/bundles/mention-bundle';
 import type { RunRecord } from '../core/drafts/draft';
-import type { BundleContext } from '../core/flow/bundle-context';
+import { FakeFlowApi } from '../core/fakes/fake-flow-api';
+import { collectBundleContext, type BundleContext } from '../core/flow/bundle-context';
 import { POST_BODY_CHAR_LIMIT as CORE_POST_BODY_CHAR_LIMIT } from '../core/drafts/post-body';
 import { POST_BODY_CHAR_LIMIT } from '../shared/ipc';
 import type { SentryDiagnosis } from '../core/sentry/sentry-diagnosis';
@@ -58,6 +59,7 @@ function bundle(overrides: Partial<MentionBundle> = {}): MentionBundle {
     posting: null,
     quitDuringCountdown: false,
     manual: false,
+    lastExport: null,
     ...overrides,
   };
 }
@@ -134,6 +136,8 @@ describe('묶음 스냅숏', () => {
       quitDuringCountdown: false,
       changes: { newWritingCount: 0, edited: false, goneMentionCount: 0 },
       manual: false,
+      canExport: false,
+      exporting: false,
     });
     expect(snapshot.mentions[0]?.text).toEqual([
       { text: '@테스트 사용자', mention: true },
@@ -264,6 +268,31 @@ describe('묶음 스냅숏: 준비된 뒤의 변화', () => {
     expect(snapshot.thread.every((entry) => entry.change === null)).toBe(true);
   });
 
+  it('이미지만 달라진 글은 수정된 글로 알리지 않고, 이미지 주소는 스냅숏에 넣지 않는다', () => {
+    /** 댓글에 `name` 이미지가 붙은 맥락. */
+    const withImage = (name: string): BundleContext => {
+      /** 이미지. */
+      const images = [{ name, url: `https://flow.team/fake-image/${name}` }];
+      return {
+        ...context(),
+        includesImages: true,
+        post: { ...context().post, images },
+        targetThread: { ...context().targetThread!, images, replies: context().targetThread!.replies.map((reply) => ({ ...reply, images })) },
+      };
+    };
+
+    /** 스냅숏. 초안을 만든 뒤 이미지만 바뀌었다. */
+    const snapshot = bundleSnapshot(
+      bundle({ status: 'ready', draft, context: withImage('before.png'), watchedContext: withImage('after.png'), mentions: [mention('101')] }),
+      () => null,
+    );
+
+    expect(snapshot.changes).toEqual({ newWritingCount: 0, edited: false, goneMentionCount: 0 });
+    expect(snapshot.mentions.map((item) => item.edited)).toEqual([false]);
+    expect(snapshot.thread.every((entry) => entry.change === null)).toBe(true);
+    expect(JSON.stringify(snapshot)).not.toContain('fake-image');
+  });
+
   it('원문 사라짐 묶음은 처리됨이고 되돌릴 수 있으며, 원문 영역에는 사라진 멘션을 보인다', () => {
     /** 스냅숏. */
     const snapshot = bundleSnapshot(bundle({ status: 'source-gone', processedAt: 5_000, draft, mentions: [mention('101', { gone: true })] }), () => null);
@@ -329,6 +358,22 @@ describe('묶음 스냅숏: 스레드 보기', () => {
       ['comment', '동료', false],
       ['reply', '동료', false],
     ]);
+  });
+
+  it('멘션 없이 이미지나 파일을 붙여 올린 대댓글의 글과 첨부 이름을 넘기고, 진짜 시스템 댓글은 넘기지 않는다', async () => {
+    /** 가짜 Flow. */
+    const flow = new FakeFlowApi();
+    flow.addPost({ postId: '90000011', textComponents: [{ contents: '본문', mentions: [] }] });
+    flow.addComment('90000011', { commentId: '700', contents: '@[테스트 사용자](me@example.test) 질문', registeredDateTime: '20261020085000' });
+    flow.addReply('90000011', '700', { replyId: '801', contents: '이 화면이요', registerName: '동료', registeredDateTime: '20261020085500', systemCode: 'S13', attachments: ['화면.png'] });
+    flow.addReply('90000011', '700', { replyId: '802', contents: '업무 상태를 바꿨습니다.', registeredDateTime: '20261020085600', systemCode: 'S45_2^^대기^^진행' });
+    /** 조회한 맥락. */
+    const collected = await collectBundleContext(flow, bundle(), 2_000, ['me@example.test']);
+
+    /** 스냅숏. */
+    const snapshot = bundleSnapshot(bundle({ context: collected.ok ? collected.context : null }), () => null);
+
+    expect(snapshot.thread.slice(2)).toMatchObject([{ authorName: '동료', place: 'reply', text: [{ text: '이 화면이요' }], attachments: ['화면.png'], change: null }]);
   });
 });
 
@@ -469,10 +514,10 @@ describe('묶음 스냅숏: 저장소 대기', () => {
     /** 고른 저장소로 만든 초안의 스냅숏. 매핑이 없어도 저장소가 정해져 있다. */
     const chosen = bundleSnapshot(bundle({ status: 'ready', draft, userRepos: ['/fake/work/web'] }), () => null, undefined, () => 'unmapped').draft;
 
-    /** 무시한 묶음의 스냅숏. 처리됨 묶음은 다시 만들 수 없다는 안내를 따로 하지 않는다. */
-    const ignored = bundleSnapshot(bundle({ status: 'ignored', processedAt: 20_000, draft }), () => null, undefined, () => 'unmapped').draft;
+    /** 완료한 묶음의 스냅숏. 처리됨 묶음은 다시 만들 수 없다는 안내를 따로 하지 않는다. */
+    const completed = bundleSnapshot(bundle({ status: 'completed', processedAt: 20_000, draft }), () => null, undefined, () => 'unmapped').draft;
 
-    expect(ignored?.repoUndetermined).toBe(false);
+    expect(completed?.repoUndetermined).toBe(false);
     expect(undetermined).toMatchObject({ repoUndetermined: true, canRegenerate: false, canPost: true, canEdit: true });
     expect(mapped).toMatchObject({ repoUndetermined: false, canRegenerate: true });
     expect(chosen).toMatchObject({ repoUndetermined: false, canRegenerate: true });
@@ -638,8 +683,8 @@ describe('초안 편집기와 받는 사람', () => {
   });
 
   it('준비됨이 아닌 묶음의 초안은 고칠 수 없다고 넘긴다', () => {
-    /** 무시한 묶음의 초안. */
-    const snapshot = bundleSnapshot(bundle({ status: 'ignored', processedAt: 2_000, draft, mentions, editedText: '고친 초안입니다.' }), () => null).draft;
+    /** 완료한 묶음의 초안. */
+    const snapshot = bundleSnapshot(bundle({ status: 'completed', processedAt: 2_000, draft, mentions, editedText: '고친 초안입니다.' }), () => null).draft;
 
     expect(snapshot).toMatchObject({ editorText: '고친 초안입니다.', edited: true, canEdit: false });
   });
@@ -686,15 +731,21 @@ describe('게시', () => {
     expect(snapshot.posting).toEqual({ phase: 'sending' });
   });
 
-  it('게시됨 묶음은 처리됨이고 되돌릴 수 없으며, 게시 중이 아니면 게시 단계가 없다', () => {
+  it('게시됨 묶음은 처리됨이 아니고, 게시한 뒤 완료하면 되돌릴 수 있는 처리됨이다. 둘 다 고치거나 게시할 수 없고 게시 단계가 없다', () => {
     /** 게시됨 묶음의 스냅숏. */
     const snapshot = bundleSnapshot(
-      bundle({ status: 'posted', processedAt: 20_000, draft, mentions, posting: { body: '답입니다.', sentAt: 15_000, postedId: '950000001', failure: null, answeredMentions: [] } }),
+      bundle({ status: 'posted', draft, mentions, posting: { body: '답입니다.', sentAt: 15_000, postedId: '950000001', failure: null, answeredMentions: [] } }),
+      () => null,
+    );
+    /** 게시한 뒤 완료한 묶음의 스냅숏. */
+    const completed = bundleSnapshot(
+      bundle({ status: 'completed', processedAt: 20_000, draft, mentions, posting: { body: '답입니다.', sentAt: 15_000, postedId: '950000001', failure: null, answeredMentions: [] } }),
       () => null,
     );
 
-    expect(snapshot).toMatchObject({ status: 'posted', group: 'processed', canRestore: false, posting: null });
-    expect(snapshot.draft?.canPost).toBe(false);
+    expect(snapshot).toMatchObject({ status: 'posted', group: 'posted', canRestore: false, processedAt: null, posting: null });
+    expect(completed).toMatchObject({ status: 'completed', group: 'processed', canRestore: true, processedAt: 20_000, posting: null });
+    for (const { draft: shown } of [snapshot, completed]) expect(shown).toMatchObject({ canEdit: false, canRegenerate: false, canPost: false });
   });
 
   it('게시 실패 묶음은 실패 목록에 들고 사유를 넘기며, 편집하고 다시 게시할 수 있지만 다시 만들 수는 없다', () => {
@@ -709,13 +760,13 @@ describe('게시', () => {
   });
 
   it('게시 실패가 아니면 게시 실패의 사유를 넘기지 않고, 준비됨 묶음은 다시 만들 수 있다', () => {
-    /** 무시한 게시 실패 묶음. 게시 기록에 사유가 남아 있다. */
-    const ignored = bundleSnapshot(
-      bundle({ status: 'ignored', processedAt: 20_000, draft, mentions, posting: { body: '답입니다.', sentAt: 15_000, postedId: null, failure: 'gone', answeredMentions: [] } }),
+    /** 완료한 게시 실패 묶음. 게시 기록에 사유가 남아 있다. */
+    const completed = bundleSnapshot(
+      bundle({ status: 'completed', processedAt: 20_000, draft, mentions, posting: { body: '답입니다.', sentAt: 15_000, postedId: null, failure: 'gone', answeredMentions: [] } }),
       () => null,
     );
 
-    expect(ignored.postFailure).toBeNull();
+    expect(completed.postFailure).toBeNull();
     expect(bundleSnapshot(bundle({ status: 'ready', draft, mentions }), () => null, undefined, MAPPED).draft?.canRegenerate).toBe(true);
   });
 
@@ -725,7 +776,7 @@ describe('게시', () => {
 
     expect(returned).toMatchObject({ status: 'ready', quitDuringCountdown: true, posting: null });
     expect(returned.draft?.canPost).toBe(true);
-    expect(bundleSnapshot(bundle({ status: 'ignored', processedAt: 20_000, draft, mentions, quitDuringCountdown: true }), () => null).quitDuringCountdown).toBe(false);
+    expect(bundleSnapshot(bundle({ status: 'completed', processedAt: 20_000, draft, mentions, quitDuringCountdown: true }), () => null).quitDuringCountdown).toBe(false);
     expect(bundleSnapshot(bundle({ status: 'ready', draft, mentions }), () => null).quitDuringCountdown).toBe(false);
   });
 
@@ -1013,7 +1064,9 @@ describe('진단 스냅숏', () => {
       directives: [],
       rediagnosisFailure: null,
       completedAt: null,
-      exported: false,
+      canExport: false,
+      exporting: false,
+      canRestore: false,
       lastExportedPath: null,
       canOpenInSentry: false,
       attachments: [],
@@ -1093,7 +1146,7 @@ describe('진단 스냅숏', () => {
     expect(fresh).toMatchObject({ status: 'queued', rediagnosing: false, report: null });
   });
 
-  it('내보낸 기록은 지금 보고서를 내보냈는지(exported)와 마지막 파일 경로로 넘긴다', () => {
+  it('보고서가 있는 검토 대기와 완료한 진단만 내보낼 수 있다고 넘기고, 마지막으로 내보낸 파일 경로를 함께 넘긴다', () => {
     /** 보고서 생성 시각이 7인 가짜 보고서. */
     const report: NonNullable<SentryDiagnosis['report']> = {
       summary: '요약',
@@ -1108,18 +1161,55 @@ describe('진단 스냅숏', () => {
       attachments: [],
       omittedAttachments: 0,
     };
-    /** 검토 대기 진단. */
-    const ready = (lastExport: SentryDiagnosis['lastExport']) => diagnosis(1, { status: 'ready', repoCheck: null, report, lastExport });
-    const [fresh, same, older] = diagnosisSnapshots([
-      ready(null),
-      ready({ path: '/내보냄/a.md', at: 10, reportCreatedAt: 7 }),
-      ready({ path: '/내보냄/b.md', at: 10, reportCreatedAt: 3 }),
+    /** 내보낸 기록. */
+    const lastExport = { path: '/내보냄/a.md', at: 10, reportCreatedAt: 7 };
+    const snapshots = diagnosisSnapshots([
+      diagnosis(1, { status: 'ready', repoCheck: null, report }),
+      diagnosis(2, { status: 'completed', repoCheck: null, report, completedAt: 7_000, lastExport }),
+      // 다시 진단하는 중이다.
+      diagnosis(3, { status: 'queued', repoCheck: null, report }),
+      // 업데이트 전에 완료해 보고서가 없다. 내보낸 기록만 남았다.
+      diagnosis(4, { status: 'completed', repoCheck: null, completedAt: 7_000, lastExport }),
     ]);
 
-    expect([fresh?.exported, fresh?.lastExportedPath]).toEqual([false, null]);
-    expect([same?.exported, same?.lastExportedPath]).toEqual([true, '/내보냄/a.md']);
-    // 다시 진단으로 보고서가 바뀌면 옛 내보내기는 지금 보고서의 것이 아니지만 마지막 파일 경로는 남는다.
-    expect([older?.exported, older?.lastExportedPath]).toEqual([false, '/내보냄/b.md']);
+    expect(snapshots.map((item) => [item.canExport, item.lastExportedPath])).toEqual([
+      [true, null],
+      [true, '/내보냄/a.md'],
+      [false, null],
+      [false, '/내보냄/a.md'],
+    ]);
+  });
+
+  it('내보내는 중인 진단과 묶음을 표시한다', () => {
+    /** 묶음 7과 진단 2를 내보내는 중인 검토 화면. */
+    const review = reviewSnapshot(
+      [bundle({ id: 7 }), bundle({ id: 8 })],
+      [diagnosis(1), diagnosis(2)],
+      { compact: {}, expanded: {} } as never,
+      () => null,
+      () => null,
+      () => 'unmapped',
+      null,
+      () => null,
+      () => null,
+      () => false,
+      () => false,
+      ({ kind, id }) => (kind === 'draft' ? id === 7 : id === 2),
+    );
+
+    expect(review.bundles.map(({ id, exporting }) => [id, exporting])).toEqual([[7, true], [8, false]]);
+    expect(review.diagnoses.map(({ id, exporting }) => [id, exporting])).toEqual([[1, false], [2, true]]);
+  });
+
+  it('완료한 진단을 되돌릴 수 있는지는 진단 ID로 물은 답을 그대로 넘긴다', () => {
+    const snapshots = diagnosisSnapshots(
+      [diagnosis(1, { status: 'completed', repoCheck: null, completedAt: 7_000 }), diagnosis(2, { status: 'completed', repoCheck: null, completedAt: 7_000 })],
+      undefined,
+      undefined,
+      (id) => id === 1,
+    );
+
+    expect(snapshots.map((item) => item.canRestore)).toEqual([true, false]);
   });
 
   it('[Sentry에서 열기]는 공식 sentry.io 주소가 있을 때만 열 수 있다고 넘기고 주소 자체는 넘기지 않는다', () => {

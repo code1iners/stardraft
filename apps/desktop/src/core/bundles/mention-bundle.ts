@@ -18,12 +18,12 @@ export type BundleStatus =
   | 'posting'
   /** 실패. 생성이 실패했다(시간 초과, 취소함, 빈 초안, 구조 실패 등). */
   | 'failed'
-  /** 게시 실패. 게시 요청이 실패했다. 초안은 그대로 있고, 사유는 게시 기록에 있다. 편집해 다시 게시하거나 무시할 수 있다. */
+  /** 게시 실패. 게시 요청이 실패했다. 초안은 그대로 있고, 사유는 게시 기록에 있다. 편집해 다시 게시하거나 완료할 수 있다. */
   | 'post-failed'
-  /** 게시됨. 이 PC가 게시했고 올라간 글의 ID가 게시 기록에 있다. 되돌릴 수 없다. */
+  /** 게시됨. 이 PC가 게시했고 올라간 글의 ID가 게시 기록에 있다. 사용자가 완료할 때까지 남고, 다시 편집하거나 게시할 수 없다. */
   | 'posted'
-  /** 무시함. 사용자가 무시했다. */
-  | 'ignored'
+  /** 완료함. 사용자가 [완료]를 눌렀다. 게시한 뒤 완료했으면 게시 기록에 올라간 글의 ID가 남아 있다. */
+  | 'completed'
   /** 이미 답함. Flow에 내 답이 있어 자동으로 옮겨졌다. 초안이 있으면 편집본까지 그대로 둔다. */
   | 'already-answered'
   /** 원문 사라짐. 멘션이 모두 사라졌다(삭제, 내 표기 제거, 접근 불가, 머리 댓글 삭제). 초안이 있으면 그대로 둔다. */
@@ -31,8 +31,8 @@ export type BundleStatus =
   /** 담당 해제. 초안이 생기기 전에 내가 담당자에서 빠진 것을 확인해 생성을 멈췄다. 해제 사유는 배정 자료(`unassignedAt`)에 따로 둔다. */
   | 'unassigned';
 
-/** 펼친 창의 목록 묶음 하나. 검토 대기·생성 중·실패·처리됨이다. */
-export type BundleListGroup = 'awaiting-review' | 'generating' | 'failed' | 'processed';
+/** 펼친 창의 목록 묶음 하나. 검토 대기·생성 중·실패·게시됨·처리됨이다. */
+export type BundleListGroup = 'awaiting-review' | 'generating' | 'failed' | 'posted' | 'processed';
 
 /** 멘션 묶음이 상태에 따라 펼친 창의 어느 목록 묶음에 드는지 돌려준다. */
 export function listGroupOf(status: BundleStatus): BundleListGroup {
@@ -47,7 +47,8 @@ export function listGroupOf(status: BundleStatus): BundleListGroup {
     case 'post-failed':
       return 'failed';
     case 'posted':
-    case 'ignored':
+      return 'posted';
+    case 'completed':
     case 'already-answered':
     case 'source-gone':
     case 'unassigned':
@@ -55,10 +56,10 @@ export function listGroupOf(status: BundleStatus): BundleListGroup {
   }
 }
 
-/** 처리됨 상태. 게시됨·무시함·이미 답함·원문 사라짐·담당 해제다. */
-export type ProcessedStatus = Extract<BundleStatus, 'posted' | 'ignored' | 'already-answered' | 'source-gone' | 'unassigned'>;
+/** 처리됨 상태. 완료함·이미 답함·원문 사라짐·담당 해제다. */
+export type ProcessedStatus = Extract<BundleStatus, 'completed' | 'already-answered' | 'source-gone' | 'unassigned'>;
 
-/** 처리됨(게시됨·무시함·이미 답함·원문 사라짐·담당 해제)인지 본다. 처리됨 묶음은 작은 창 대기열에 없고 되돌릴 수만 있다. */
+/** 처리됨(완료함·이미 답함·원문 사라짐·담당 해제)인지 본다. 처리됨 묶음은 작은 창 대기열에 없고 되돌릴 수만 있다. 게시됨은 처리됨이 아니다. */
 export function isProcessed(status: BundleStatus): status is ProcessedStatus {
   return listGroupOf(status) === 'processed';
 }
@@ -71,9 +72,14 @@ export function isAutoProcessed(status: BundleStatus): boolean {
   return status === 'already-answered' || status === 'source-gone';
 }
 
-/** 처리됨에서 되돌릴 수 있는 상태인지 본다. 게시됨은 되돌릴 수 없다. 담당 해제에서 되돌리면 생성 직전에 담당 여부를 다시 확인한다. */
-export function isRestorable(status: BundleStatus): boolean {
-  return status === 'ignored' || status === 'already-answered' || status === 'source-gone' || status === 'unassigned';
+/** 아직 볼 것이 남은 상태인지 본다. 게시됨도 처리됨도 아니다. */
+export function isUnfinished(status: BundleStatus): boolean {
+  return status !== 'posted' && !isProcessed(status);
+}
+
+/** 이 PC가 게시한 글이 있는지 본다. 게시됨이거나 게시한 뒤 완료한 묶음이다. */
+export function hasPostedAnswer(bundle: Pick<MentionBundle, 'posting'>): boolean {
+  return bundle.posting !== null && bundle.posting.postedId !== null;
 }
 
 /**
@@ -82,6 +88,22 @@ export function isRestorable(status: BundleStatus): boolean {
  */
 export function isWatched(status: BundleStatus): boolean {
   return status === 'ready' || status === 'failed' || status === 'post-failed' || status === 'repo-check-needed';
+}
+
+/** 초안을 내보낼 수 있는 상태. 만드는 중이거나 게시하는 중에는 내용이 덜 정해져 넘기지 않는다. */
+const EXPORTABLE_STATUSES: ReadonlySet<BundleStatus> = new Set([
+  'ready',
+  'post-failed',
+  'posted',
+  'completed',
+  'already-answered',
+  'source-gone',
+  'unassigned',
+]);
+
+/** 초안을 작업 지시서 파일로 내보낼 수 있는지 본다. 초안이 있어야 하고, 생성 중과 게시 중(카운트다운 포함)에는 할 수 없다. */
+export function canExportBundle<T extends Pick<MentionBundle, 'status' | 'draft'>>(bundle: T): bundle is T & { draft: Draft } {
+  return bundle.draft !== null && EXPORTABLE_STATUSES.has(bundle.status);
 }
 
 /** 저장소 선택 창으로 고른 구성으로 만들 수 있는 상태인지 본다. 준비됨(다른 저장소로 다시 만들기)과 저장소 확인 필요(저장소를 골라 만들기)다. */
@@ -206,10 +228,10 @@ export function isBeforePostRequest(bundle: Pick<MentionBundle, 'status' | 'post
 
 /**
  * 게시하지 않은 초안이 있는지 본다. 비밀 파일 패턴을 추가하면 이 초안의 근거를 다시 검사한다.
- * 게시됨과 게시 요청을 이미 보낸 게시 중은 빼고, 처리됨이어도 되돌려 게시할 수 있는 초안은 넣는다.
+ * 게시한 글이 있는 묶음(게시됨, 게시한 뒤 완료함)과 게시 요청을 이미 보낸 게시 중은 빼고, 처리됨이어도 되돌려 게시할 수 있는 초안은 넣는다.
  */
 export function hasUnpostedDraft(bundle: Pick<MentionBundle, 'draft' | 'status' | 'posting'>): boolean {
-  if (bundle.draft === null || bundle.status === 'posted') return false;
+  if (bundle.draft === null || hasPostedAnswer(bundle)) return false;
   return bundle.status !== 'posting' || isBeforePostRequest(bundle);
 }
 
@@ -367,6 +389,18 @@ export interface MentionBundle extends BundlePlace {
    * 초안 실행 직전에 "이미 답함"을 판정하지 않으며, 대기열에서는 사용자 행동 자리에 든다.
    */
   manual: boolean;
+  /** 마지막으로 내보낸 기록. 다시 만들거나 완료해도 남고, 최소 기록에는 옮기지 않는다. 내보낸 적이 없으면 `null`. */
+  lastExport: BundleExport | null;
+}
+
+/** 묶음의 초안을 작업 지시서 파일로 내보낸 기록. */
+export interface BundleExport {
+  /** 내보낸 마크다운 파일의 절대 경로. 렌더러와 로그에 넘기지 않는다. */
+  path: string;
+  /** 내보낸 시각(Unix epoch 밀리초). */
+  at: number;
+  /** 파일에 담은 자료의 지문. 지금 자료의 지문과 같으면 새로 만들지 않고 이 파일을 보인다. */
+  fingerprint: string;
 }
 
 /**
@@ -382,7 +416,7 @@ export interface MinimalRecord extends BundlePlace {
   status: ProcessedStatus;
   /** 처리한 시각(Unix epoch 밀리초). */
   processedAt: number;
-  /** 이 PC가 게시한 글. 게시됨이 아니면 `null`. */
+  /** 이 PC가 게시한 글. 게시하지 않고 처리했으면 `null`. */
   posted: PostedAnswer | null;
 }
 
@@ -426,7 +460,7 @@ export function activeMentions(bundle: Pick<MentionBundle, 'mentions'>): Bundled
  * 묶음의 멘션마다 "이미 답함"을 다시 판정한다. 되돌릴 때 기록한 답은 세지 않는다.
  * 이 PC가 게시한 글(`postedRanges`에 있는 답)은 그 글이 답한 범위의 멘션에만 답한 것으로 보고 시각은 보지 않는다.
  * 그 밖의 답은 그 멘션보다 나중에 썼으면 답한 것이다. 시각은 Flow 시각끼리 비교하고(PC 시계는 쓰지 않음), 읽을 수 없거나 같은 초면 답하지 않은 것으로 본다.
- * 잘못 건너뛰면 멘션을 놓치지만, 잘못 만든 묶음은 한 번 무시하면 끝나기 때문이다.
+ * 잘못 건너뛰면 멘션을 놓치지만, 잘못 만든 묶음은 한 번 완료하면 끝나기 때문이다.
  */
 export function judgeAnswered(
   mentions: readonly BundledMention[],
@@ -468,19 +502,29 @@ export function answeredSinceAssignment(assignment: TaskAssignment | undefined, 
 }
 
 /**
- * 작은 창 대기열 순서로 비교한다. 처리되지 않은 묶음이 먼저 오고, 가장 오래된 미처리 멘션 순이다.
- * 처리됨 묶음은 그 뒤에 최근에 처리한 것부터 온다.
+ * 작은 창 대기열 순서로 비교한다. 아직 볼 것이 남은 묶음이 먼저 오고, 가장 오래된 미처리 멘션 순이다.
+ * 게시됨 묶음은 그 뒤에 게시한 순서로, 처리됨 묶음은 맨 뒤에 최근에 처리한 것부터 온다.
  */
 export function compareBundles(a: MentionBundle, b: MentionBundle): number {
-  /** 처리됨 여부. */
-  const [aDone, bDone] = [isProcessed(a.status), isProcessed(b.status)];
-  if (aDone !== bDone) return aDone ? 1 : -1;
-  if (aDone) return (b.processedAt ?? 0) - (a.processedAt ?? 0) || b.id - a.id;
+  /** 대기열의 단계. */
+  const [aStage, bStage] = [queueStage(a), queueStage(b)];
+  if (aStage !== bStage) return QUEUE_STAGES.indexOf(aStage) - QUEUE_STAGES.indexOf(bStage);
+  if (aStage === 'posted') return (a.posting?.sentAt ?? 0) - (b.posting?.sentAt ?? 0) || a.id - b.id;
+  if (aStage === 'processed') return (b.processedAt ?? 0) - (a.processedAt ?? 0) || b.id - a.id;
 
   /** 묶음마다 가장 오래된 미처리 멘션. 남은 멘션이 없으면 첫 멘션이다. */
   const [aFirst, bFirst] = [oldestMention(a), oldestMention(b)];
   if (aFirst && bFirst) return compareMentions(aFirst, bFirst) || a.id - b.id;
   return a.id - b.id;
+}
+
+/** 대기열의 단계. 앞에 오는 것부터다. 아직 볼 것이 남은 묶음, 게시됨, 처리됨이다. */
+const QUEUE_STAGES = ['unfinished', 'posted', 'processed'] as const;
+
+/** 묶음이 드는 대기열의 단계. */
+function queueStage({ status }: MentionBundle): (typeof QUEUE_STAGES)[number] {
+  if (isUnfinished(status)) return 'unfinished';
+  return status === 'posted' ? 'posted' : 'processed';
 }
 
 /** 묶음에서 가장 오래된 미처리 멘션. 남은 멘션이 없으면 첫 멘션이다. */

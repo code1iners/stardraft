@@ -10,6 +10,7 @@ import type {
   FlowCreatedComment,
   FlowCreatedReply,
   FlowEmployee,
+  FlowImage,
   FlowPost,
   FlowProject,
   FlowRemarkAuthorship,
@@ -17,6 +18,7 @@ import type {
   FlowReplyPage,
   FlowTextComponent,
 } from '../ports/flow-api';
+import { IMAGE_FILE_NAME } from '../ports/image-downloader';
 
 /** Flow 공개 API 주소. 모든 회사가 같은 주소를 쓰므로 설정으로 받지 않는다. 코드에서 이 주소는 여기에만 둔다. */
 const FLOW_API_BASE_URL = 'https://api.flow.team';
@@ -335,7 +337,7 @@ function readAlarmPage(data: unknown): FlowAlarmPage | null {
 }
 
 /**
- * 게시물 data에서 제목·작성자와 본문의 TEXT 컴포넌트, 첨부 파일 이름을 읽는다. 본문을 읽을 수 없으면 `null`.
+ * 게시물 data에서 제목·작성자와 본문의 TEXT 컴포넌트, 첨부 파일 이름, 이미지를 읽는다. 본문을 읽을 수 없으면 `null`.
  * `contentJsonYn`이 `"Y"`가 아니면 본문 전체를 글 조각 하나로 본다. 멘션 표기 판정은 그 글에서 한다.
  */
 function readPost(data: unknown, requestedPostId: string): FlowPost | null {
@@ -396,17 +398,40 @@ function readPost(data: unknown, requestedPostId: string): FlowPost | null {
       ];
     }),
     attachments: postAttachments(data, components),
+    ...withImages(postImages(components)),
   };
 }
 
 /**
  * 게시물의 첨부 파일 이름. 본문의 FILE 컴포넌트와 `attachments[]`에서 읽고, 같은 이름은 한 번만 둔다.
- * 실호출에서 이미지는 IMAGE 컴포넌트와 `imageAttachments[]`로 따로 와서 둘 다 읽지 않는다. 파일 항목의 이름 필드는 응답마다 달라 셋을 본다.
+ * 실호출에서 이미지는 IMAGE 컴포넌트와 `imageAttachments[]`로 따로 와서 여기서는 둘 다 읽지 않는다. 파일 항목의 이름 필드는 응답마다 달라 셋을 본다.
  */
 function postAttachments(data: Record<string, unknown>, components: readonly Record<string, unknown>[]): string[] {
   /** FILE 컴포넌트의 내용. */
   const fileComponents = components.filter((component) => component.COMP_TYPE === 'FILE').map((component) => component.COMP_DETAIL);
   return [...new Set([...fileComponents, ...(Array.isArray(data.attachments) ? data.attachments : [])].map(fileNameOf).filter(Boolean))];
+}
+
+/** 본문 IMAGE 컴포넌트의 이미지. `FILE_DOWN_URL`은 이미지가 아니라 빈 HTML을 주므로 `ATCH_URL`만 읽는다. */
+function postImages(components: readonly Record<string, unknown>[]): FlowImage[] {
+  return components.flatMap((component): FlowImage[] => {
+    if (component.COMP_TYPE !== 'IMAGE' || !isRecord(component.COMP_DETAIL)) return [];
+    /** 이미지의 번호, 이름, 주소. */
+    const image = imageOf(component.COMP_DETAIL.ATCH_SRNO, fileNameOf(component.COMP_DETAIL), component.COMP_DETAIL.ATCH_URL);
+    return image.name || image.url ? [image] : [];
+  });
+}
+
+/** 응답의 첨부 번호와 주소로 이미지를 만든다. 번호는 있을 때만 둔다. */
+function imageOf(attachNumber: unknown, name: string, address: unknown): FlowImage {
+  /** 첨부 번호. 없으면 빈 문자열. */
+  const id = idString(attachNumber);
+  return { ...(id ? { id } : {}), name, url: trimmedString(address) };
+}
+
+/** 이미지가 있을 때만 `images`를 둔다. */
+function withImages(images: FlowImage[]): { images?: FlowImage[] } {
+  return images.length > 0 ? { images } : {};
 }
 
 /** 첨부 항목의 파일 이름. 댓글은 `fileName`, 게시물은 `ORCP_FILE_NM`이나 `FILE_NM`으로 온다. 없으면 빈 문자열. */
@@ -415,9 +440,13 @@ function fileNameOf(item: unknown): string {
   return trimmedString(item.fileName) || trimmedString(item.ORCP_FILE_NM) || trimmedString(item.FILE_NM);
 }
 
-/** 댓글이나 대댓글의 첨부 파일 이름. */
-function remarkAttachments(item: Record<string, unknown>): string[] {
-  return Array.isArray(item.attachments) ? item.attachments.map(fileNameOf).filter(Boolean) : [];
+/** 댓글이나 대댓글의 첨부 파일 이름과, 그 가운데 이미지의 주소(`attachUrl`). 첨부에는 종류 필드가 없어 이름으로 이미지를 가린다. */
+function remarkFiles(item: Record<string, unknown>): { attachments: string[]; images?: FlowImage[] } {
+  /** 이름이 있는 첨부. */
+  const files = (Array.isArray(item.attachments) ? item.attachments.filter(isRecord) : [])
+    .map((file) => imageOf(file.attachId, fileNameOf(file), file.attachUrl))
+    .filter((file) => file.name);
+  return { attachments: files.map((file) => file.name), ...withImages(files.filter((file) => IMAGE_FILE_NAME.test(file.name))) };
 }
 
 /** 댓글 목록 한 쪽을 읽는다. `data.comments` 배열이 없으면 `null`. */
@@ -434,7 +463,7 @@ function readCommentPage(data: unknown): FlowCommentPage | null {
           commentId,
           contents: rawString(item.contents),
           ...readAuthorship(item),
-          attachments: remarkAttachments(item),
+          ...remarkFiles(item),
           replies: Array.isArray(item.replies) ? readReplies(item.replies) : [],
           replyHasNext: item.replyHasNext === true || item.replyHasNext === 'Y',
         },
@@ -463,7 +492,7 @@ function readReplies(items: unknown[]): FlowReply[] {
     if (!isRecord(item)) return [];
     /** 대댓글 ID. */
     const replyId = idString(item.replyId);
-    return replyId ? [{ replyId, contents: rawString(item.contents), ...readAuthorship(item), attachments: remarkAttachments(item) }] : [];
+    return replyId ? [{ replyId, contents: rawString(item.contents), ...readAuthorship(item), ...remarkFiles(item) }] : [];
   });
 }
 

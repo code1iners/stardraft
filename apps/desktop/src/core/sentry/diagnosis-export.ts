@@ -1,18 +1,12 @@
-import { copyFile, lstat, mkdir, open, rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { copyFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { localDate, namePart, writeExportFile, type ExportedFile } from '../export/export-file';
+import { bullets, evidenceLine, facts, linkTarget, numbered, oneLine, commitBasis, shortHashOf } from '../export/export-markdown';
 import type { DiagnosisReport, DiagnosisReproduction, ReproductionImpossibleReason, SentryDiagnosis } from './sentry-diagnosis';
-
-/** 내보낸 보고서 하나. */
-export interface ExportedDiagnosisReport {
-  /** 내보낸 마크다운 파일의 절대 경로. */
-  path: string;
-  /** 파일 이름(확장자 포함). 토스트에 보인다. */
-  fileName: string;
-}
 
 /** 내보내기에 필요한 것. */
 export interface ExportDiagnosisOptions {
-  /** 내보낼 진단. 검토 대기 보고서가 있어야 한다. */
+  /** 내보낼 진단. 보고서가 있어야 한다. */
   diagnosis: SentryDiagnosis;
   /** 보고서를 만들 폴더. 없으면 만든다. */
   folder: string;
@@ -22,106 +16,27 @@ export interface ExportDiagnosisOptions {
   attachmentsDir: string;
 }
 
-/** 파일 이름 한 조각의 최대 길이. 프로젝트 이름과 짧은 ID에 각각 적용한다. */
-const NAME_PART_MAX = 60;
-
-/** 이름 번호를 이만큼까지 붙여 보고 그래도 겹치면 실패한다. 무한히 도는 것을 막는 상한이다. */
-const MAX_NAME_ATTEMPTS = 1000;
-
 /**
  * 진단 보고서를 마크다운 파일로 내보낸다. 파일 이름은 `YYYY-MM-DD-<Sentry 프로젝트 이름>-<짧은 ID>.md`이고 날짜는 오류 이슈를 감지한 날(PC의 시간대)이다.
- * 같은 이름이 있으면 덮어쓰지 않고 `-2`, `-3`을 붙인다. 보고서와 같은 이름의 폴더가 이미 있어도 그 이름은 건너뛰어 첨부가 섞이지 않게 한다.
- * 첨부가 있으면 보고서와 같은 이름의 폴더에 복사하고 상대 링크로 건다. 중간에 실패하면 이번에 만든 파일을 지우고 오류를 던진다.
+ * 첨부가 있으면 보고서 옆 폴더에 복사하고 상대 링크로 건다. 이름 겹침과 실패 처리는 `writeExportFile`의 규칙을 따른다.
  */
-export async function exportDiagnosisReport({ diagnosis, folder, attachmentNames, attachmentsDir }: ExportDiagnosisOptions): Promise<ExportedDiagnosisReport> {
+export async function exportDiagnosisReport({ diagnosis, folder, attachmentNames, attachmentsDir }: ExportDiagnosisOptions): Promise<ExportedFile> {
   /** 내보낼 보고서. */
   const { report } = diagnosis;
   if (!report) throw new Error('내보낼 보고서가 없습니다.');
-  await mkdir(folder, { recursive: true });
-  /** 이름이 겹치지 않게 잡은 파일. 다른 내보내기와 겹쳐도 같은 이름을 쓰지 않게 배타적으로 만든다. */
-  const reserved = await reserveFile(folder, baseName(diagnosis));
-  /** 첨부를 복사할 폴더. 첨부가 없으면 만들지 않는다. */
-  const attachmentFolder = join(folder, reserved.name);
-  try {
-    if (attachmentNames.length > 0) {
-      await mkdir(attachmentFolder);
-      for (const name of attachmentNames) await copyFile(join(attachmentsDir, name), join(attachmentFolder, name));
-    }
-    await reserved.handle.writeFile(reportMarkdown(diagnosis, report, reserved.name, attachmentNames), 'utf8');
-  } catch (error) {
-    await reserved.handle.close().catch(() => {});
-    await rm(reserved.path, { force: true });
-    await rm(attachmentFolder, { recursive: true, force: true });
-    throw error;
-  }
-  await reserved.handle.close();
-  return { path: reserved.path, fileName: `${reserved.name}.md` };
-}
-
-/** 이름을 잡아 둔 빈 파일. */
-interface ReservedFile {
-  /** 확장자를 뺀 이름. 첨부 폴더 이름도 이것이다. */
-  name: string;
-  /** 파일의 절대 경로. */
-  path: string;
-  /** 쓰기용으로 열어 둔 파일. 부른 쪽이 닫는다. */
-  handle: Awaited<ReturnType<typeof open>>;
-}
-
-/** `base`, `base-2`, `base-3`… 순서로 아직 없는 이름을 찾아 빈 파일로 만들어 잡는다. 같은 이름의 폴더가 있는 이름은 건너뛴다. */
-async function reserveFile(folder: string, base: string): Promise<ReservedFile> {
-  for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
-    /** 이번에 시도할 이름. */
-    const name = attempt === 1 ? base : `${base}-${attempt}`;
-    if (await exists(join(folder, name))) continue;
-    /** 이번에 시도할 파일 경로. */
-    const path = join(folder, `${name}.md`);
-    try {
-      // `wx`는 파일이 이미 있으면 실패하므로 확인과 만들기 사이에 같은 이름이 생겨도 덮어쓰지 않는다.
-      return { name, path, handle: await open(path, 'wx') };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    }
-  }
-  throw new Error('보고서 파일 이름을 정하지 못했습니다.');
-}
-
-/** 경로에 무언가(파일, 폴더, 깨진 링크)가 있는지 본다. */
-async function exists(path: string): Promise<boolean> {
-  try {
-    await lstat(path);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-    throw error;
-  }
+  return writeExportFile({
+    folder,
+    baseName: baseName(diagnosis),
+    attachments: attachmentNames.map((name) => ({ name, writeTo: (path) => copyFile(join(attachmentsDir, name), path) })),
+    markdown: (name) => reportMarkdown(diagnosis, report, name, attachmentNames),
+  });
 }
 
 /** 번호를 붙이기 전의 파일 이름(확장자 없음): `YYYY-MM-DD-<프로젝트 이름>-<짧은 ID>`. */
 export function baseName(diagnosis: Pick<SentryDiagnosis, 'detectedAt' | 'issueId' | 'issue'>): string {
   /** 짧은 ID. 없으면 오류 이슈 ID로 대신한다. */
   const shortId = namePart(diagnosis.issue.shortId) || namePart(`issue-${diagnosis.issueId}`);
-  return `${dateOf(diagnosis.detectedAt)}-${namePart(diagnosis.issue.projectName) || 'sentry'}-${shortId}`;
-}
-
-/** 시각의 날짜(`YYYY-MM-DD`). PC의 시간대로 센다. */
-function dateOf(at: number): string {
-  /** 시각. */
-  const date = new Date(at);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-/** 파일 이름에 쓸 수 없는 글자를 `-`로 바꾸고 공백은 `-`로 잇는다. 앞뒤의 `.`과 `-`는 떼고 길이를 줄인다. 남는 것이 없으면 빈 문자열이다. */
-function namePart(text: string): string {
-  return (
-    text
-      // eslint-disable-next-line no-control-regex -- 제어 문자도 파일 이름에 넣지 않는다.
-      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
-      .replace(/\s+/g, '-')
-      .replace(/-{2,}/g, '-')
-      .slice(0, NAME_PART_MAX)
-      .replace(/^[.-]+|[.-]+$/g, '')
-  );
+  return `${localDate(diagnosis.detectedAt)}-${namePart(diagnosis.issue.projectName) || 'sentry'}-${shortId}`;
 }
 
 /** 확신도의 이름. */
@@ -146,41 +61,9 @@ function reproductionResultText(reproduction: DiagnosisReproduction): string {
   return reproduction.impossibleReason ? `불가(${IMPOSSIBLE_REASON_TEXT[reproduction.impossibleReason]})` : '불가';
 }
 
-/** 마크다운 링크의 주소 조각. 경로 조각마다 퍼센트 인코딩해 공백과 괄호가 링크를 깨지 않게 한다. */
-function linkTarget(...segments: string[]): string {
-  return segments.map((segment) => encodeURIComponent(segment).replace(/[()]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)).join('/');
-}
-
 /** 이미지 파일인지 본다. 이미지는 그림으로, 나머지는 링크로 건다. */
 function isImage(name: string): boolean {
   return /\.(png|jpe?g|gif|webp)$/i.test(name);
-}
-
-/** 한 줄 값을 표 칸이나 목록에 안전하게 넣는다. 줄바꿈은 공백으로 줄인다. */
-function oneLine(text: string): string {
-  return text.replace(/\s*\r?\n\s*/g, ' ').trim();
-}
-
-/** 번호 목록. 항목마다 여러 줄이면 다음 줄은 들여쓴다. */
-function numbered(items: readonly string[]): string {
-  return items.map((item, index) => `${index + 1}. ${item.replace(/\r?\n/g, '\n   ')}`).join('\n');
-}
-
-/** 글머리 목록. 비어 있으면 "없습니다."다. */
-function bullets(items: readonly string[]): string {
-  return items.length === 0 ? '없습니다.' : items.map((item) => `- ${item.replace(/\r?\n/g, '\n  ')}`).join('\n');
-}
-
-/**
- * 근거 한 줄. `[근거 n] 설명 — `저장소 안 경로:줄``이고 위치를 찾지 못한 근거에는 그 사실을 적는다.
- * 받은 에이전트는 `repository`(진단이 읽은 저장소) 안에서 일하므로, 다른 저장소의 근거에만 저장소 경로를 앞에 붙인다.
- */
-function evidenceLine(evidence: DiagnosisReport['evidence'][number], repository: string): string {
-  /** 줄 범위. */
-  const lines = evidence.startLine === evidence.endLine ? `${evidence.startLine}` : `${evidence.startLine}-${evidence.endLine}`;
-  /** 근거 파일의 경로. 저장소 경로는 근거 검사와 같이 끝 구분자 같은 표기 차이를 무시하고 비교한다. */
-  const path = resolve(evidence.repository) === resolve(repository) ? evidence.path : `${evidence.repository}/${evidence.path}`;
-  return `[근거 ${evidence.id}] ${oneLine(evidence.explanation)} — \`${path}:${lines}\`${evidence.located ? '' : ' (위치를 찾을 수 없음)'}`;
 }
 
 /** 코드 블록. 글 안에 백틱 묶음이 있으면 울타리를 그보다 길게 해, Sentry에서 온 글이 블록을 닫고 본문처럼 읽히지 않게 한다. */
@@ -192,11 +75,6 @@ function codeBlock(text: string): string {
   return `${fence}\n${text}\n${fence}`;
 }
 
-/** 표 형태의 정보 목록(`- 이름: 값`). 값이 없는 항목은 줄째 뺀다. */
-function facts(entries: readonly (readonly [string, string | null])[]): string {
-  return entries.flatMap(([label, value]) => (value === null ? [] : [`- ${label}: ${oneLine(value)}`])).join('\n');
-}
-
 /**
  * 오류 정보의 앞선 진단 줄. 검토 대기 중인 앞선 보고서가 있었으면 그 사실을, 완료한 뒤의 재발이면 "앞서 진단함(완료한 날짜)"과
  * 마지막으로 내보낸 파일 경로를 적는다(경로가 없으면 날짜만). 앞선 진단이 없으면 줄이 없다.
@@ -204,11 +82,8 @@ function facts(entries: readonly (readonly [string, string | null])[]): string {
 function priorDiagnosisFacts(prior: DiagnosisReport['priorDiagnosis']): (readonly [string, string | null])[] {
   if (prior === null) return [];
   if (prior.kind === 'in-review') return [['앞선 진단', '검토 대기 중인 앞선 보고서가 있음']];
-  return [['앞선 진단', `앞서 진단함(${dateOf(prior.completedAt)})`], ['앞서 내보낸 파일', prior.exportPath]];
+  return [['앞선 진단', `앞서 진단함(${localDate(prior.completedAt)})`], ['앞서 내보낸 파일', prior.exportPath]];
 }
-
-/** 커밋 해시를 줄여 보일 글자 수. 전체 해시는 실행 정보에 있다. */
-const SHORT_HASH_LENGTH = 7;
 
 /**
  * 머리말의 재발 줄. 완료한 뒤 재발한 오류면 앞선 해법이 통하지 않았다는 것을 받은 에이전트가 먼저 알게 한다.
@@ -216,7 +91,7 @@ const SHORT_HASH_LENGTH = 7;
  */
 function recurrenceLines(prior: DiagnosisReport['priorDiagnosis']): string[] {
   if (prior?.kind !== 'completed') return [];
-  return [`> 이 오류는 앞서 진단하고 완료한 뒤(${dateOf(prior.completedAt)}) 재발했다.${prior.exportPath === null ? '' : ` 앞선 보고서: \`${prior.exportPath}\``}`];
+  return [`> 이 오류는 앞서 진단하고 완료한 뒤(${localDate(prior.completedAt)}) 재발했다.${prior.exportPath === null ? '' : ` 앞선 보고서: \`${prior.exportPath}\``}`];
 }
 
 /** 머리말. 이 문서가 무엇이고 어느 커밋을 읽었는지, 원인이 아직 확인할 가설이라는 것을 받은 에이전트가 먼저 알게 한다. */
@@ -274,18 +149,16 @@ export function reportMarkdown(diagnosis: SentryDiagnosis, report: DiagnosisRepo
   /** 첨부 링크들. */
   const attachments = attachmentNames.map((file) => `- ${isImage(file) ? '!' : ''}[${file}](${linkTarget(name, file)})`);
   /** 진단을 시작할 때의 HEAD를 줄인 해시. 모르면 `null`. */
-  const shortHash = run.headCommit?.slice(0, SHORT_HASH_LENGTH) ?? null;
+  const shortHash = shortHashOf(run.headCommit);
   /** 진단 당시 커밋하지 않은 변경이 있었는지 여부. 모르면 없었던 것과 같이 쓴다. */
   const uncommitted = run.uncommittedChanges === true;
-  /** 근거 칸 제목에 적을 기준 커밋. */
-  const evidenceBasis = shortHash === null ? '커밋 모름' : `커밋 ${shortHash} 기준${uncommitted ? ', 커밋하지 않은 변경 포함' : ''}`;
   /** 보고서의 칸들. */
   const sections = [
     `# ${oneLine(issue.title || issue.shortId)}`,
     preamble(diagnosis, report, shortHash),
     `## 할 일\n\n${tasks(reproduction, uncommitted ? null : shortHash)}`,
     `## 원인과 확신도\n\n확신도: ${CONFIDENCE_TEXT[report.cause.confidence]}\n\n${report.cause.text}`,
-    `## 근거 (${evidenceBasis})\n\n${bullets(report.evidence.map((evidence) => evidenceLine(evidence, run.repository)))}`,
+    `## 근거 (${commitBasis(run)})\n\n${bullets(report.evidence.map((evidence) => evidenceLine(evidence, run.repository)))}`,
     [
       '## 재현',
       reproductionLines.join('\n'),

@@ -1,7 +1,7 @@
 import { AGENT_INFO } from '../../shared/agent-info';
 import { mcpServerFacts } from '../../shared/mcp-servers-text';
 import type { DiagnosisFailureSnapshot, DiagnosisProgressSnapshot, DiagnosisReportSnapshot, DiagnosisRepoWaitSnapshot, DiagnosisSnapshot } from '../../shared/ipc';
-import { evidenceLocation, failureText, formatDuration, formatTime, type RepoWaitText } from './review-text';
+import { COMPLETED_NOTE, completionText, evidenceLocation, failureText, formatDuration, formatTime, type RepoWaitText } from './review-text';
 
 /** 펼친 창 목록에서 Sentry 진단을 묶는 종류 이름. 초안 묶음보다 위에 온다. */
 export const DIAGNOSIS_KIND_LABEL = '진단';
@@ -302,14 +302,26 @@ export function issueFacts({ issue, origin, detectedAt }: Pick<DiagnosisSnapshot
   return facts.flatMap(([label, value]) => (value === null ? [] : [{ label, value }]));
 }
 
-/** 보고서 내보내기 토스트 글. 내보냈으면 파일 이름을 적고(`fileName`), 내보내지 못했으면 `null`이다. `existing`은 이미 내보낸 파일을 보여 줬는지다. */
-export function exportToastText(fileName: string | null, existing: boolean): string {
+/** 초안이나 보고서의 내보내기 토스트 글. 내보냈으면 파일 이름을 적고(`fileName`), 내보내지 못했으면 `null`이다. `existing`은 이미 내보낸 파일을 보여 줬는지, `missingImages`는 담지 못한 이미지 수다. */
+export function exportToastText(fileName: string | null, existing: boolean, missingImages: number): string {
   if (fileName === null) return '내보내지 못했습니다. 내보낼 폴더를 확인해 주세요.';
-  return existing ? `이미 내보냈습니다: ${fileName}` : `내보냈습니다: ${fileName}`;
+  return `${existing ? '이미 내보냈습니다' : '내보냈습니다'}: ${fileName}${missingImages > 0 ? ` 이미지 ${missingImages}개는 담지 못했습니다.` : ''}`;
 }
 
-/** 내보내지 않고 [완료]를 눌렀을 때 바닥 줄에 보이는 확인 글. */
-export const EXPORT_CONFIRM_TEXT = '내보내지 않았습니다. 완료하면 이 보고서가 사라집니다.';
+/** 완료한 진단의 바닥 줄 글. 보고서도 실패 사유도 없으면 내용을 남기지 않던 때에 완료한 진단이라 지웠다고 알린다. */
+export function completedFooterText({ report, failure }: Pick<DiagnosisSnapshot, 'report' | 'failure'>): string {
+  return report || failure ? COMPLETED_NOTE : '완료한 진단입니다. 보고서는 지웠습니다.';
+}
+
+/** 완료 토스트 글. 대상은 오류 제목이고, 제목이 없으면 짧은 ID다. */
+export function completedToastText(diagnosis: DiagnosisSnapshot): string {
+  return completionText(diagnosisTitle(diagnosis));
+}
+
+/** 진단의 이름. 오류 제목이고, 제목이 없으면 짧은 ID다. */
+export function diagnosisTitle(diagnosis: DiagnosisSnapshot): string {
+  return diagnosis.title || diagnosis.issue.shortId;
+}
 
 /** 다시 진단하는 중의 바닥 줄 글. */
 export const REDIAGNOSING_FOOTER_TEXT = '다시 진단하는 중입니다. 끝나면 이 보고서를 바꿉니다.';

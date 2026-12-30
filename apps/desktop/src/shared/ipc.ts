@@ -580,7 +580,7 @@ export interface ManualCheckSnapshot {
   sheet: ManualCheckSheetSnapshot | null;
 }
 
-/** 멘션 묶음의 상태. 생성 중, 준비됨, 저장소 확인 필요, 게시 중, 실패, 게시 실패, 게시됨, 무시함, 이미 답함, 원문 사라짐, 담당 해제다. */
+/** 멘션 묶음의 상태. 생성 중, 준비됨, 저장소 확인 필요, 게시 중, 실패, 게시 실패, 게시됨, 완료함, 이미 답함, 원문 사라짐, 담당 해제다. */
 export type BundleStatusSnapshot =
   | 'generating'
   | 'ready'
@@ -589,7 +589,7 @@ export type BundleStatusSnapshot =
   | 'failed'
   | 'post-failed'
   | 'posted'
-  | 'ignored'
+  | 'completed'
   | 'already-answered'
   | 'source-gone'
   | 'unassigned';
@@ -620,8 +620,8 @@ export type PostingSnapshot =
   /** 게시 요청을 보냈고 결과를 기다린다. 취소할 수 없다. */
   | { phase: 'sending' };
 
-/** 묶음이 상태로 든 그룹. 검토 대기·생성 중·실패·처리됨이다. 바닥 줄과 처리됨 구분에 쓰고, 펼친 창 목록은 종류별로 묶는다. */
-export const BUNDLE_GROUPS = ['awaiting-review', 'generating', 'failed', 'processed'] as const;
+/** 묶음이 상태로 든 그룹. 검토 대기·생성 중·실패·게시됨·처리됨이다. 대기열 순서와 바닥 줄, 처리됨 구분에 쓰고, 펼친 창 목록은 종류별로 묶는다. */
+export const BUNDLE_GROUPS = ['awaiting-review', 'generating', 'failed', 'posted', 'processed'] as const;
 
 /** 묶음의 상태 그룹 하나. */
 export type BundleGroup = (typeof BUNDLE_GROUPS)[number];
@@ -748,7 +748,7 @@ export interface DraftSnapshot {
   canRegenerate: boolean;
   /**
    * 저장소가 정해지지 않은 초안인지 여부. 사용자가 고른 저장소도 Flow 프로젝트의 저장소 매핑도 없다.
-   * 참이면 "다시 만들기"와 "지시를 덧붙여 다시 만들기"가 꺼지고 "다른 저장소로 다시 만들기"만 된다. 게시와 무시는 된다.
+   * 참이면 "다시 만들기"와 "지시를 덧붙여 다시 만들기"가 꺼지고 "다른 저장소로 다시 만들기"만 된다. 게시와 완료는 된다.
    */
   repoUndetermined: boolean;
   /** 받는 사람. 처음 멘션한 순서다. 사용자 ID는 main이 가지고 있다. */
@@ -886,7 +886,7 @@ export interface BundleSnapshot {
   id: number;
   /** 상태. */
   status: BundleStatusSnapshot;
-  /** 펼친 창 목록의 묶음. 처리됨이면 작은 창 대기열에 없다. */
+  /** 상태 그룹. 게시됨이면 작은 창 대기열의 맨 뒤에 서고, 처리됨이면 대기열에 없다. */
   group: BundleGroup;
   /** 본문 묶음(`post`)인지 댓글 스레드 묶음(`thread`)인지. */
   place: 'post' | 'thread';
@@ -904,7 +904,7 @@ export interface BundleSnapshot {
   directives: string[];
   /** 목록 행에 보일 시각. 가장 최근 멘션의 시각(Unix epoch 밀리초)이다. */
   lastMentionAt: number;
-  /** 처리한 시각(Unix epoch 밀리초). 처리됨이 아니면 `null`. */
+  /** 처리한 시각(Unix epoch 밀리초). 처리됨이 아니면 `null`이고, 게시됨도 `null`이다. */
   processedAt: number | null;
   /** 처리됨에서 되돌릴 수 있는지 여부. */
   canRestore: boolean;
@@ -936,6 +936,10 @@ export interface BundleSnapshot {
   changes: BundleChangesSnapshot;
   /** 최근 멘션 확인으로 만든 수동 요청 묶음인지 여부. 참이면 상세 머리에 "수동 요청" 태그를 보인다. */
   manual: boolean;
+  /** 초안을 지금 내보낼 수 있는지 여부. 초안이 있고 생성 중이나 게시 중이 아니다. */
+  canExport: boolean;
+  /** 초안을 내보내는 중인지 여부. 참이면 [내보내기]가 꺼진 채 "내보내는 중…"으로 보인다. */
+  exporting: boolean;
 }
 
 /** 묶음을 보는 창. 작은 창(`compact`)과 펼친 창(`expanded`)이다. */
@@ -1100,9 +1104,9 @@ export interface DiagnosisSnapshot {
   repoWait: DiagnosisRepoWaitSnapshot | null;
   /** 대기·진행 중의 진행. 대기·진행 중이 아니면 `null`. */
   progress: DiagnosisProgressSnapshot | null;
-  /** 진단 보고서. 검토 대기가 아니면 `null`. */
+  /** 진단 보고서. 검토 대기, 다시 진단하는 중, 검토 대기에서 완료한 진단에 있다. 없으면 `null`. */
   report: DiagnosisReportSnapshot | null;
-  /** 진단 실패의 까닭. 진단 실패가 아니면 `null`. */
+  /** 진단 실패의 까닭. 진단 실패와 진단 실패에서 완료한 진단에 있다. 없으면 `null`. */
   failure: DiagnosisFailureSnapshot | null;
   /** 시간 초과로 실패한 재현하던 진단이라 [재현 없이 다시 시도]를 보일지 여부. */
   canRetryWithoutReproduction: boolean;
@@ -1117,9 +1121,13 @@ export interface DiagnosisSnapshot {
   rediagnosisFailure: DiagnosisFailureSnapshot | null;
   /** 완료한 시각. 완료가 아니면 `null`. */
   completedAt: number | null;
-  /** 지금 보이는 보고서를 내보낸 적이 있는지 여부. 거짓이면 [완료]가 "내보내지 않았습니다" 확인을 거친다. */
-  exported: boolean;
-  /** 마지막으로 내보낸 파일의 경로. 내보낸 적 없으면 `null`. 완료함의 `기록`에 보인다. */
+  /** 보고서를 지금 내보낼 수 있는지 여부. 검토 대기와, 보고서가 남은 완료한 진단이다. */
+  canExport: boolean;
+  /** 보고서를 내보내는 중인지 여부. 참이면 [내보내기]가 꺼진 채 "내보내는 중…"으로 보인다. */
+  exporting: boolean;
+  /** 완료한 진단을 지금 되돌릴 수 있는지 여부. 완료가 아니거나, 되돌릴 내용이 없거나, 실패였는데 프로젝트 등록이 풀렸으면 거짓이다. */
+  canRestore: boolean;
+  /** 마지막으로 내보낸 파일의 경로. 내보낸 적 없으면 `null`. 완료한 진단의 `오류 정보`(보고서가 없으면 `기록`)에 보인다. */
   lastExportedPath: string | null;
   /** [Sentry에서 열기]로 열 주소가 있는지 여부. 주소는 main이 가지고 있다. */
   canOpenInSentry: boolean;
@@ -1156,7 +1164,7 @@ export interface DiagnosisSnapshot {
 
 /** 작은 창과 펼친 창이 그릴 멘션 묶음과 진단 상태. */
 export interface ReviewSnapshot {
-  /** 묶음. 처리되지 않은 묶음이 작은 창 대기열 순서(가장 오래된 미처리 멘션 순)로 먼저 오고, 처리됨 묶음이 최근에 처리한 것부터 뒤에 온다. */
+  /** 묶음. 아직 볼 것이 남은 묶음이 가장 오래된 미처리 멘션 순으로 먼저 오고, 그 뒤에 게시됨 묶음이 게시한 순서로, 처리됨 묶음이 최근에 처리한 것부터 온다. */
   bundles: BundleSnapshot[];
   /** Sentry 진단. 묶음 배열과 따로 둔다. 감지한 순서다. */
   diagnoses: DiagnosisSnapshot[];
@@ -1258,9 +1266,9 @@ export interface ParallelWorkSnapshot {
   running: number;
 }
 
-/** 진단 보고서를 내보낼 폴더. */
-export interface ReportFolderSnapshot {
-  /** 폴더 경로. 고르지 않았으면 기본 폴더(사용자 문서 폴더 아래 `Stardraft/Reports/Sentry`)다. */
+/** 내보낼 폴더 하나(진단 보고서나 Flow 초안). */
+export interface ExportFolderSnapshot {
+  /** 폴더 경로. 고르지 않았으면 기본 폴더(사용자 문서 폴더 아래 `Stardraft/Reports/Sentry`나 `Stardraft/Reports/Flow`)다. */
   path: string;
   /** 기본 폴더를 쓰는 중인지 여부. */
   isDefault: boolean;
@@ -1307,7 +1315,9 @@ export interface AppSnapshot {
   /** 설정 "에이전트" 칸의 병렬 작업 수와 진행 중인 수. */
   parallelWork: ParallelWorkSnapshot;
   /** 설정 "Sentry" 칸의 "보고서를 내보낼 폴더". */
-  reportFolder: ReportFolderSnapshot;
+  reportFolder: ExportFolderSnapshot;
+  /** 설정 "초안" 칸의 "초안을 내보낼 폴더". */
+  draftFolder: ExportFolderSnapshot;
   /** 앱 내 업데이트의 화면 상태. 소스에서 실행하면 업데이트를 끄므로 `null`이다. */
   update: UpdateStateSnapshot | null;
 }
@@ -1356,11 +1366,17 @@ export type AppEvent =
   /** 설정 "초안" 칸의 추가 지침이나 비밀 파일 패턴이 바뀌었다. */
   | { type: 'draft-settings-changed'; draftSettings: DraftSettingsSnapshot }
   /** 보고서를 내보낼 폴더가 바뀌었다. */
-  | { type: 'report-folder-changed'; reportFolder: ReportFolderSnapshot }
+  | { type: 'report-folder-changed'; reportFolder: ExportFolderSnapshot }
+  /** 초안을 내보낼 폴더가 바뀌었다. */
+  | { type: 'draft-folder-changed'; draftFolder: ExportFolderSnapshot }
   /** 진단 보고서를 내보냈다. 토스트가 파일 이름을 보인다. `existing`은 새로 만들지 않고 이미 내보낸 파일을 보여 줬는지다. */
   | { type: 'diagnosis-exported'; diagnosisId: number; fileName: string; existing: boolean }
   /** 진단 보고서를 내보내지 못했다. 토스트가 알린다. */
   | { type: 'diagnosis-export-failed'; diagnosisId: number }
+  /** 초안을 내보냈다. 토스트가 파일 이름을 보인다. `existing`은 새로 만들지 않고 이미 내보낸 파일을 보여 줬는지, `missingImages`는 담지 못한 이미지 수다. */
+  | { type: 'bundle-exported'; bundleId: number; fileName: string; existing: boolean; missingImages: number }
+  /** 초안을 내보내지 못했다. 토스트가 알린다. */
+  | { type: 'bundle-export-failed'; bundleId: number }
   /** 병렬 작업 수나 진행 중인 수가 바뀌었다. */
   | { type: 'parallel-work-changed'; parallelWork: ParallelWorkSnapshot }
   /** 앱 내 업데이트의 상태가 바뀌었다. */
@@ -1399,14 +1415,24 @@ export type AppCommand =
    * `reproduce`는 "재현도 다시 하기"다. 끄면 읽기 전용으로 돌고 앞선 재현 칸과 첨부를 그대로 옮긴다. 재현을 허용하지 않은 저장소에서는 쓰이지 않는다.
    */
   | { type: 'rediagnose-with-directive'; diagnosisId: number; directive: string; reproduce: boolean }
-  /** 진단을 [완료]한다. 진단 실패와 검토 대기 보고서가 대상이고, 최소 기록만 남기고 본문과 첨부를 지운다. Sentry에는 요청하지 않는다. */
+  /** 진단을 [완료]한다. 진단 실패와 검토 대기 보고서가 대상이고, 7일 동안 내용을 그대로 두어 되돌릴 수 있다. Sentry에는 요청하지 않는다. */
   | { type: 'complete-diagnosis'; diagnosisId: number }
-  /** 검토 대기 보고서를 설정의 폴더에 마크다운 파일로 내보낸다. 끝나면 `diagnosis-exported`나 `diagnosis-export-failed`로 알린다. 상태는 바뀌지 않는다. */
+  /** 완료한 진단을 [되돌리기]한다. 보고서가 있으면 검토 대기, 실패였으면 진단 실패가 되고 진단을 다시 돌리지 않는다. 되돌릴 수 없으면 아무것도 하지 않는다. */
+  | { type: 'restore-diagnosis'; diagnosisId: number }
+  /** 검토 대기나 완료한 진단의 보고서를 설정의 폴더에 마크다운 파일로 내보낸다. 끝나면 `diagnosis-exported`나 `diagnosis-export-failed`로 알린다. 상태는 바뀌지 않는다. */
   | { type: 'export-diagnosis'; diagnosisId: number }
+  /** 묶음의 초안을 작업 지시서 마크다운 파일로 내보낸다. 끝나면 `bundle-exported`나 `bundle-export-failed`로 알린다. 상태는 바뀌지 않는다. */
+  | { type: 'export-bundle'; bundleId: number }
+  /** 묶음을 마지막으로 내보낸 파일을 OS 파일 관리자에서 선택해 보인다. 경로는 main이 내보낸 기록에서 읽는다. 기록이 없거나 파일이 없으면 아무것도 하지 않는다. */
+  | { type: 'open-bundle-export'; bundleId: number }
   /** 보고서를 내보낼 폴더를 폴더 선택 창으로 바꾼다. */
   | { type: 'pick-report-folder' }
   /** 보고서를 내보낼 폴더를 OS 파일 관리자로 연다. 아직 없으면 만들어서 연다. */
   | { type: 'open-report-folder' }
+  /** 초안을 내보낼 폴더를 폴더 선택 창으로 바꾼다. */
+  | { type: 'pick-draft-folder' }
+  /** 초안을 내보낼 폴더를 OS 파일 관리자로 연다. 아직 없으면 만들어서 연다. */
+  | { type: 'open-draft-folder' }
   /** 진단을 마지막으로 내보낸 파일을 OS 파일 관리자에서 선택해 보인다. 경로는 main이 내보낸 기록에서 읽는다. 기록이 없거나 파일이 없으면 아무것도 하지 않는다. */
   | { type: 'open-diagnosis-export'; diagnosisId: number }
   /** 진단의 오류 이슈를 Sentry에서 연다. 주소는 main이 정한다. */
@@ -1478,8 +1504,8 @@ export type AppCommand =
   | { type: 'set-launch-at-login'; enabled: boolean }
   /** 병렬 작업 수를 바꾼다. 1~5의 정수만 받는다. 돌던 실행은 그대로 두고 다음 실행을 꺼낼 때부터 쓴다. */
   | { type: 'set-parallel-work-count'; count: number }
-  /** 묶음을 무시한다. 처리됨이면 main이 무시한다. */
-  | { type: 'ignore-bundle'; bundleId: number }
+  /** 묶음을 완료한다. 처리됨이거나 생성 중·게시 중이면 main이 무시한다. */
+  | { type: 'complete-bundle'; bundleId: number }
   /** 처리됨 묶음을 되돌린다. 되돌릴 수 없는 묶음이면 main이 무시한다. */
   | { type: 'restore-bundle'; bundleId: number }
   /** 생성 중 묶음의 초안 실행을 취소한다. 생성 중이 아니면 main이 무시한다. */
@@ -1828,7 +1854,7 @@ export function parseAppCommand(value: unknown): AppCommand | null {
       return isBundleIdInput(candidate.bundleId) && isRegenerationTextInput(candidate.requirement)
         ? { type: 'fix-requirement', bundleId: candidate.bundleId, requirement: candidate.requirement }
         : null;
-    case 'ignore-bundle':
+    case 'complete-bundle':
     case 'restore-bundle':
     case 'regenerate-bundle':
     case 'revert-draft-edit':
@@ -1840,6 +1866,8 @@ export function parseAppCommand(value: unknown): AppCommand | null {
     case 'open-repo-picker':
     case 'post-bundle':
     case 'cancel-posting':
+    case 'export-bundle':
+    case 'open-bundle-export':
       return isBundleIdInput(candidate.bundleId) ? { type: candidate.type, bundleId: candidate.bundleId } : null;
     case 'open-sentry-repo-mapping':
     case 'cancel-diagnosis':
@@ -1849,6 +1877,7 @@ export function parseAppCommand(value: unknown): AppCommand | null {
     case 'stop-diagnosis':
     case 'rediagnose':
     case 'complete-diagnosis':
+    case 'restore-diagnosis':
     case 'export-diagnosis':
     case 'open-diagnosis-export':
     case 'open-diagnosis-in-sentry':
@@ -1935,6 +1964,8 @@ export function parseAppCommand(value: unknown): AppCommand | null {
     // 인자 없는 명령이 한 갈래에 너무 많으면 TypeScript가 합집합 대입을 검사하지 못해 갈래를 나눈다.
     case 'pick-report-folder':
     case 'open-report-folder':
+    case 'pick-draft-folder':
+    case 'open-draft-folder':
     case 'refresh-reproduction-servers':
       return { type: candidate.type };
     default:

@@ -19,7 +19,7 @@ export type DiagnosisStatus =
   | 'ready'
   /** 진단 실패. 보고서 없이 끝났고 사유는 `failure`다. 자동으로 더 재시도하지 않는다. */
   | 'failed'
-  /** 완료. 최소 기록(오류 이슈 ID, 재발 식별자, 완료 시각)만 남았다. */
+  /** 완료. 7일 동안 내용이 그대로 남아 되돌릴 수 있고, 그 뒤에는 최소 기록(오류 이슈 ID, 재발 식별자, 완료 시각)만 남는다. */
   | 'completed';
 
 /** 저장소 대기의 사유. Flow 묶음과 이름·재개 방식이 같다. */
@@ -59,7 +59,7 @@ export interface DiagnosisIssue {
   projectName: string;
 }
 
-/** 보고서를 마지막으로 내보낸 기록. 완료한 뒤에도 파일 경로는 최소 기록으로 남는다. */
+/** 보고서를 마지막으로 내보낸 기록. 완료하거나 되돌려도 그대로고, 완료함에서 사라진 뒤에도 최소 기록에 남는다. */
 export interface DiagnosisExport {
   /** 내보낸 마크다운 파일의 절대 경로. */
   path: string;
@@ -89,21 +89,21 @@ export interface SentryDiagnosis {
   repoCheck: DiagnosisRepoCheck | null;
   /** 오류 이슈 정보. */
   issue: DiagnosisIssue;
-  /** 진단 보고서. 검토 대기가 아니면 `null`. */
+  /** 진단 보고서. 검토 대기, 다시 진단하는 대기, 검토 대기에서 완료한 진단에 있다. 없으면 `null`. */
   report: DiagnosisReport | null;
-  /** 진단 실패의 까닭. 진단 실패가 아니면 `null`. */
+  /** 진단 실패의 까닭. 진단 실패와 진단 실패에서 완료한 진단에 있다. 없으면 `null`. */
   failure: DiagnosisFailure | null;
-  /** 실행 기록. 이 진단을 만드는 동안 돌린 실행이다. 완료하면 지운다. */
+  /** 실행 기록. 이 진단을 만드는 동안 돌린 실행이다. 완료함에서 사라질 때 지운다. */
   runs: RunRecord[];
   /** 완료한 시각(Unix epoch 밀리초). 완료가 아니면 `null`. */
   completedAt: number | null;
   /** 마지막으로 내보낸 기록. 내보낸 적 없으면 `null`. 완료해도 남는다. */
   lastExport: DiagnosisExport | null;
-  /** 다시 진단에서 쌓인 지시. 덧붙인 순서다. 지시 없이 다시 진단하거나 완료하면 비운다. */
+  /** 다시 진단에서 쌓인 지시. 덧붙인 순서다. 지시 없이 다시 진단하거나 완료함에서 사라지면 비운다. */
   directives: string[];
   /**
    * 마지막 다시 진단이 실패하거나 취소해 앞선 보고서로 돌아왔다는 기록. 보고서 위 알림 줄이 사유와 [지시를 덧붙여 다시 진단]을 보인다.
-   * 새 다시 진단을 시작하거나 성공하거나 완료하면 `null`로 되돌린다.
+   * 새 다시 진단을 시작하거나 성공하거나 완료함에서 사라지면 `null`로 되돌린다.
    */
   rediagnosisFailure: DiagnosisFailure | null;
   /**
@@ -281,6 +281,22 @@ export interface DetectionKey {
  */
 export function hasExportedCurrentReport(diagnosis: Pick<SentryDiagnosis, 'report' | 'lastExport'>): boolean {
   return diagnosis.report !== null && diagnosis.lastExport !== null && diagnosis.lastExport.reportCreatedAt === diagnosis.report.run.createdAt;
+}
+
+/** 보고서를 내보낼 수 있는지 본다. 검토 대기이거나 완료한 진단이고 보고서가 남아 있어야 한다. 다시 진단하는 동안은 내보낼 수 없다. */
+export function canExportDiagnosis<T extends Pick<SentryDiagnosis, 'status' | 'report'>>(diagnosis: T): diagnosis is T & { report: DiagnosisReport } {
+  return (diagnosis.status === 'ready' || diagnosis.status === 'completed') && diagnosis.report !== null;
+}
+
+/**
+ * 완료한 진단을 되돌리면 될 상태를 정한다. 보고서가 있으면 검토 대기, 실패였으면 진단 실패다. 되돌릴 수 없으면 `null`이다.
+ * 진단 실패는 다시 진단할 수 있어야 뜻이 있어 프로젝트가 등록되어 있을 때만 되돌린다.
+ * 보고서도 실패도 없는 완료 진단(내용을 남기지 않던 때에 완료한 진단)은 되돌릴 것이 없다.
+ */
+export function restoredStatus(diagnosis: Pick<SentryDiagnosis, 'status' | 'report' | 'failure'>, projectRegistered: boolean): 'ready' | 'failed' | null {
+  if (diagnosis.status !== 'completed') return null;
+  if (diagnosis.report !== null) return 'ready';
+  return diagnosis.failure !== null && projectRegistered ? 'failed' : null;
 }
 
 /**

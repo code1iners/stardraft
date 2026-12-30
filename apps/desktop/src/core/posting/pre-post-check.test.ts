@@ -232,6 +232,32 @@ describe('게시를 누를 때의 확인: 화면에 없던 변화', () => {
     expect(postCount()).toBe(0);
   });
 
+  it('업데이트 전에 저장한 초안이면 만들 때 있던 첨부 댓글로는 멈추지 않고, 초안을 만든 뒤 올라왔지만 화면에 없던 첨부 댓글이면 멈춘다', async () => {
+    const { clock, flow, stateStore, bundles, posting, bundleId, stops, poll } = await setup();
+    await poll();
+    /** 변화 감시까지 한 묶음. 비교 기준은 09:01, 감시 내용은 09:02에 조회했다. */
+    const watched = bundles.get(bundleId)!;
+    /** 첨부 댓글을 거르던 때 저장한 맥락의 모양. */
+    const asOldContext = ({ fetchedAt, post, targetThread, otherComments }: NonNullable<typeof watched.context>) => ({ fetchedAt, post, targetThread, otherComments });
+    await stateStore.saveBundle({ ...watched, context: asOldContext(watched.context!), watchedContext: asOldContext(watched.watchedContext!) });
+    await bundles.load();
+    flow.addReply(POST_ID, '700', { replyId: '801', contents: '이 화면이요', registerId: COLLEAGUE, registeredDateTime: '20261020085500', systemCode: 'S13', attachments: ['화면.png'] });
+
+    await posting.post(bundleId);
+    await settle();
+    expect(stops).toEqual([]);
+    await posting.cancel(bundleId);
+
+    // 옛 앱이 09:02에 조회할 때 이미 있었지만 걸러서 화면에 보이지 않은 댓글이다.
+    flow.addReply(POST_ID, '700', { replyId: '802', contents: '로그도요', registerId: COLLEAGUE, registeredDateTime: '20261020090130', systemCode: 'S14', attachments: ['로그.zip'] });
+    await posting.post(bundleId);
+    await settle();
+    expect(stops).toEqual([{ bundleId, stop: { kind: 'changed', newMentionCount: 0, newWritingCount: 1, edited: false, goneMentionCount: 0 } }]);
+    clock.advance(COUNTDOWN_MS + CHECK_GRACE_MS);
+    await settle();
+    expect(bundles.get(bundleId)?.status).toBe('ready');
+  });
+
   it('누를 때 화면에 없던 원문 수정(내 표기는 남음)도 멈추고 "원문 수정됨"을 알린다', async () => {
     const { flow, bundles, posting, bundleId, stops } = await setup();
     flow.editComment(POST_ID, '700', `${MY_MARKUP} 재시도는 몇 번이고 간격은 얼마인가요?`);

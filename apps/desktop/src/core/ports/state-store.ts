@@ -84,7 +84,7 @@ export interface StateStore {
    * 다른 묶음에 이미 든 멘션 위치를 주면 실패하고 아무것도 바꾸지 않는다.
    */
   addManualBundle(bundle: UnsavedBundle, replacedRecordIds: readonly number[]): Promise<MentionBundle>;
-  /** 이미 저장한 묶음 하나를 주어진 값으로 맞춘다. 무시·되돌리기처럼 상태를 바꿀 때 쓴다. */
+  /** 이미 저장한 묶음 하나를 주어진 값으로 맞춘다. 완료·되돌리기처럼 상태를 바꿀 때 쓴다. */
   saveBundle(bundle: MentionBundle): Promise<void>;
   /** 처리됨 목록에서 빠져 최소 기록만 남은 묶음 전부. 묶음 ID 순서다. */
   listMinimalRecords(): Promise<MinimalRecord[]>;

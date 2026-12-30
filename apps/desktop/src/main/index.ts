@@ -14,6 +14,7 @@ import { HttpSentryApi } from '../core/sentry/http-sentry-api';
 import { SentryConnection, type SentryConnectionState } from '../core/sentry/sentry-connection';
 import { SentryDetection } from '../core/sentry/sentry-detection';
 import { DiagnosisAttachmentFolders } from '../core/sentry/diagnosis-attachments';
+import { DraftExportFolder, DraftExports } from '../core/drafts/draft-exports';
 import { DiagnosisExports, DiagnosisReportFolder } from '../core/sentry/diagnosis-exports';
 import { SentryDiagnoses } from '../core/sentry/sentry-diagnoses';
 import { ReproductionMcpLoader } from '../core/reproduction/mcp-loading';
@@ -23,6 +24,7 @@ import { localPortOpen, Simulators } from '../core/reproduction/simulators';
 import { SentryProjects } from '../core/sentry/sentry-projects';
 import { SentryTargetAdapter } from '../core/sentry/sentry-target-adapter';
 import { readRepoGitState } from '../core/repos/repo-git-state';
+import { FlowImageDownloader } from './flow-image-downloader';
 import { gitStatusReader } from './git-status';
 import { MentionBundles } from '../core/bundles/mention-bundles';
 import { BundleRetention } from '../core/bundles/retention';
@@ -57,7 +59,8 @@ import { APP_ID, appPlatform, applyAppIdentity, dataFolderPath, logsFolderPath }
 import { createAppLogger } from './app-logger';
 import { AppWindows } from './app-windows';
 import { editorSystem } from './editor-system';
-import { globalProblemSnapshot, registerIpc } from './ipc';
+import { globalProblemSnapshot, projectLookup, registerIpc } from './ipc';
+import { flowUrlOf } from './review-snapshot';
 import { OsNotifier } from './os-notifier';
 import { ReviewSections } from './review-sections';
 import { hardenRenderers } from './security';
@@ -191,7 +194,7 @@ function start(): void {
       problems: globalProblems,
     });
     await sentryConnection.load();
-    /** 진단 첨부 파일 폴더. 완료할 때 그 진단의 폴더를 지우고, 앱을 켤 때 표에 없는 진단의 폴더를 치운다. */
+    /** 진단 첨부 파일 폴더. 완료함에서 사라질 때 그 진단의 폴더를 지우고, 앱을 켤 때 표에 없는 진단의 폴더를 치운다. */
     const attachmentFolders = new DiagnosisAttachmentFolders(dataFolderPath());
     /**
      * 감지한 Sentry 진단. 저장소 대기 진단은 프로젝트 단위로 알리고 매핑이나 폴더가 생기면 대기로 돌린다. 진단 실행은 생성 대기열의 Sentry 어댑터가 한다.
@@ -207,6 +210,7 @@ function start(): void {
       discardAttachments: (staged) => attachmentFolders.discard(staged),
       resolveRepo: (projectId) => sentryProjects.resolveRepo(projectId),
       isRegistered: (registration) => sentryProjects.isRegistered(registration),
+      isProjectRegistered: (projectId) => sentryProjects.has(projectId),
     });
     /** 진단할 Sentry 프로젝트의 등록과 저장소 매핑. 등록을 풀면 그 프로젝트의 감지 기록과 기다리던 진단을 치운다. */
     const sentryProjects: SentryProjects = new SentryProjects({
@@ -227,7 +231,7 @@ function start(): void {
       logger,
     });
     await reportFolder.load();
-    /** 검토 대기 보고서를 마크다운 파일로 내보낸다. 첨부는 앱 데이터의 진단별 폴더에서 복사한다. */
+    /** 진단 보고서를 마크다운 파일로 내보낸다. 첨부는 앱 데이터의 진단별 폴더에서 복사한다. */
     const diagnosisExports = new DiagnosisExports({
       diagnoses: sentryDiagnoses,
       folder: reportFolder,
@@ -237,7 +241,7 @@ function start(): void {
       reveal: (path) => shell.showItemInFolder(path),
       logger,
     });
-    // 완료했거나 목록에서 사라진 진단의 첨부 폴더가 지우다 만 채 남았을 수 있어 표에 없는 폴더를 치운다. 실패해도 앱을 막지 않는다.
+    // 목록에서 사라진 진단의 첨부 폴더가 지우다 만 채 남았을 수 있어 표에 없는 폴더를 치운다. 실패해도 앱을 막지 않는다.
     void attachmentFolders
       .removeUnknown(sentryDiagnoses.ids())
       .catch((error: unknown) => logger.warn('sentry-diagnoses.attachments-sweep-failed', errorFields(error)));
@@ -367,7 +371,7 @@ function start(): void {
     // 처리한 지 7일이 된 묶음과 완료한 지 7일이 된 진단을 지금 정리하고, 그 뒤 하루에 한 번 정리한다.
     retention = new BundleRetention({ bundles: mentionBundles, diagnoses: sentryDiagnoses, clock: systemClock, logger });
     retention.start();
-    /** 진단 보고서의 실행 정보에 적을 커밋하지 않은 변경 유무를 읽는다. */
+    /** 진단 보고서와 초안에 남길 커밋하지 않은 변경 유무를 읽는다. */
     const readGitStatus = gitStatusReader(process.platform);
     /**
      * 재현하는 진단의 사본. 홈 밖인 OS 임시 폴더에 둔다(Codex 권한 프로필은 홈 아래의 `.env`만 막을 수 있어, 사본의 `.env`를 열려면 사본이 홈 밖이어야 한다).
@@ -427,6 +431,7 @@ function start(): void {
       stateStore: appData.stateStore,
       myName: () => flowAccount.state().account?.name || null,
       projectTitle: (projectId) => repoMappings.projectTitle(projectId),
+      repoState: (repository) => readRepoGitState(repository, readGitStatus),
       clock: systemClock,
       logger,
       // Sentry 진단도 같은 대기열에서 병렬 작업 수를 함께 쓴다. 토큰 문제와 Sentry 미도달은 Sentry 어댑터만 멈춘다.
@@ -597,6 +602,27 @@ function start(): void {
       }
       shownConfirm = restartConfirm;
     });
+    /** 초안을 내보낼 폴더. 고르지 않았으면 사용자 문서 폴더 아래 `Stardraft/Reports/Flow`다. */
+    const draftFolder = new DraftExportFolder({
+      settingsStore: appData.settingsStore,
+      defaultFolder: join(app.getPath('documents'), 'Stardraft', 'Reports', 'Flow'),
+      logger,
+    });
+    await draftFolder.load();
+    /** Flow 초안을 작업 지시서 파일로 내보낸다. */
+    const draftExports = new DraftExports({
+      bundles: mentionBundles,
+      folder: draftFolder,
+      sourceOf: (bundle) => {
+        /** 참여 목록에서 찾은 Flow 프로젝트를 돌려주는 함수. */
+        const projectOf = projectLookup(repoMappings);
+        return { projectTitle: projectOf(bundle.projectId)?.title || null, url: flowUrlOf(bundle, projectOf) };
+      },
+      imageDownloader: new FlowImageDownloader({ fetch: net.fetch, clock: systemClock }),
+      clock: systemClock,
+      reveal: (path) => shell.showItemInFolder(path),
+      logger,
+    });
     registerIpc({
       windows: appWindows,
       logger,
@@ -606,7 +632,9 @@ function start(): void {
       reproduction,
       sentryDiagnoses,
       diagnosisExports,
+      draftExports,
       reportFolder,
+      draftFolder,
       globalProblems,
       agentConnections,
       agentPreferences,
@@ -740,13 +768,16 @@ function start(): void {
     }
 
     // 저장된 키는 트레이를 띄운 뒤에 읽는다. 업데이트 뒤에는 키체인 재허용을 묻고 답할 때까지 끝나지 않기 때문이다.
-    // 키를 읽으면 감지를 시작한 앱은 바로 알림을 조회한다.
+    // 키를 읽으면 감지를 시작한 앱은 바로 알림을 조회한다. 참여 Flow 프로젝트 목록도 받아 초안을 내보낼 때 이름을 알 수 있게 한다.
     // 초안 대기열도 키를 읽은 뒤에 시작한다. 키를 읽었다는 알림은 따로 없고, 읽기 전에는 맥락을 조회할 수 없기 때문이다.
     // 키를 읽지 못했으면 "키 확인 필요"가 풀릴 때까지 대기열은 멈춰 있다.
     // 응답을 받지 못하고 꺼진 게시도 키를 읽은 뒤에 그 자리를 조회해 올라갔는지 확인한다.
     flowAccount
       .checkStoredKey()
-      .then(syncDetection)
+      .then(() => {
+        syncDetection();
+        void repoMappings.loadProjectsAtStart();
+      })
       .catch((error: unknown) => logger.error('flow-account.stored-key-check-failed', errorFields(error)))
       .finally(() => {
         void draftQueue.start();

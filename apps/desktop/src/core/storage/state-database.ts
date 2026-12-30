@@ -3,6 +3,7 @@ import Database from 'better-sqlite3';
 import { existsSync } from 'node:fs';
 import {
   compareMentions,
+  type BundleExport,
   type BundleStatus,
   type MentionBundle,
   type MinimalRecord,
@@ -487,6 +488,57 @@ export const STATE_MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE sentry_diagnosis ADD COLUMN without_reproduction INTEGER NOT NULL DEFAULT 0;
   `,
+  // 31: 공통 완료. 사용자가 끝낸 묶음의 상태를 완료함(`completed`) 하나로 맞춘다. 게시됨과 무시함(`ignored`)은 그때 이미 끝난 것이라 완료함이 된다.
+  // 처리한 시각과 게시 기록은 그대로다. 게시했던 묶음은 게시 기록에 올라간 글의 ID가 있어 되돌리면 게시됨이 된다. 보관 중인 계정의 줄도 같다.
+  // 최소 기록의 상태에는 CHECK가 있어 20과 같은 순서로 표를 새로 만들어 옮긴다.
+  `
+  UPDATE mention_bundle SET status = 'completed' WHERE status IN ('posted', 'ignored');
+
+  CREATE TABLE minimal_record_new (
+    bundle_id INTEGER PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    post_id TEXT NOT NULL,
+    remark_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('completed', 'already-answered', 'source-gone', 'unassigned')),
+    processed_at INTEGER NOT NULL,
+    posted_id TEXT
+  ) STRICT;
+  INSERT INTO minimal_record_new (bundle_id, account_id, post_id, remark_id, status, processed_at, posted_id)
+    SELECT bundle_id, account_id, post_id, remark_id,
+      CASE WHEN status IN ('posted', 'ignored') THEN 'completed' ELSE status END, processed_at, posted_id
+    FROM minimal_record;
+  CREATE TABLE minimal_record_mention_new (
+    account_id TEXT NOT NULL,
+    post_id TEXT NOT NULL,
+    remark_id TEXT NOT NULL,
+    reply_id TEXT NOT NULL,
+    bundle_id INTEGER NOT NULL REFERENCES minimal_record_new (bundle_id) ON DELETE CASCADE,
+    PRIMARY KEY (account_id, post_id, remark_id, reply_id)
+  ) STRICT;
+  INSERT INTO minimal_record_mention_new (account_id, post_id, remark_id, reply_id, bundle_id)
+    SELECT account_id, post_id, remark_id, reply_id, bundle_id FROM minimal_record_mention ORDER BY rowid;
+  CREATE TABLE minimal_record_answered_new (
+    bundle_id INTEGER NOT NULL REFERENCES minimal_record_new (bundle_id) ON DELETE CASCADE,
+    post_id TEXT NOT NULL,
+    remark_id TEXT NOT NULL,
+    reply_id TEXT NOT NULL,
+    PRIMARY KEY (bundle_id, post_id, remark_id, reply_id)
+  ) STRICT;
+  INSERT INTO minimal_record_answered_new (bundle_id, post_id, remark_id, reply_id)
+    SELECT bundle_id, post_id, remark_id, reply_id FROM minimal_record_answered ORDER BY rowid;
+  DROP TABLE minimal_record_answered;
+  DROP TABLE minimal_record_mention;
+  DROP TABLE minimal_record;
+  ALTER TABLE minimal_record_new RENAME TO minimal_record;
+  ALTER TABLE minimal_record_mention_new RENAME TO minimal_record_mention;
+  ALTER TABLE minimal_record_answered_new RENAME TO minimal_record_answered;
+  CREATE INDEX minimal_record_account_id ON minimal_record (account_id);
+  CREATE INDEX minimal_record_mention_bundle_id ON minimal_record_mention (bundle_id);
+  `,
+  // 32: 묶음의 초안을 마지막으로 내보낸 기록(경로, 시각, 내용 지문)의 JSON. 옛 묶음은 내보낸 적이 없다.
+  `
+  ALTER TABLE mention_bundle ADD COLUMN last_export TEXT;
+  `,
 ];
 
 /** 계정에 매이는 대기열 줄의 종류. Flow 초안만 계정에 매이고, 다른 종류(진단 등)는 계정과 무관하다. */
@@ -823,6 +875,7 @@ export class SqliteStateStore implements StateStore, GenerationQueueStore {
       posting: postingRecordOf(readJson<PostingRecord>(row.posting), mentions.get(row.id) ?? []),
       quitDuringCountdown: row.quit_during_countdown === 1,
       manual: row.manual === 1,
+      lastExport: readJson<BundleExport>(row.last_export),
       ...(row.assignment ? { assignment: JSON.parse(row.assignment) as NonNullable<MentionBundle['assignment']> } : {}),
     }));
   }
@@ -918,6 +971,7 @@ export class SqliteStateStore implements StateStore, GenerationQueueStore {
       posting: jsonOrNull(bundle.posting),
       quitDuringCountdown: bundle.quitDuringCountdown ? 1 : 0,
       manual: bundle.manual ? 1 : 0,
+      lastExport: jsonOrNull(bundle.lastExport),
       assignment: jsonOrNull(bundle.assignment ?? null),
     };
     /** 묶음 ID. */
@@ -928,10 +982,10 @@ export class SqliteStateStore implements StateStore, GenerationQueueStore {
           .prepare(
             `INSERT INTO mention_bundle (account_id, post_id, remark_id, project_id, status, post_title, connect_url, new_mention_count, created_at, processed_at,
                context, watched_context, repo_check, user_repos, draft, edited_text, removed_recipients, directives, fixed_requirement, regeneration, failure, runs, posting,
-               quit_during_countdown, manual, assignment)
+               quit_during_countdown, manual, last_export, assignment)
              VALUES (@account, @postId, @remarkId, @projectId, @status, @postTitle, @connectUrl, @newMentionCount, @createdAt, @processedAt,
                @context, @watchedContext, @repoCheck, @userRepos, @draft, @editedText, @removedRecipients, @directives, @fixedRequirement, @regeneration, @failure, @runs, @posting,
-               @quitDuringCountdown, @manual, @assignment)`,
+               @quitDuringCountdown, @manual, @lastExport, @assignment)`,
           )
           .run(values).lastInsertRowid,
       );
@@ -944,7 +998,7 @@ export class SqliteStateStore implements StateStore, GenerationQueueStore {
              context = @context, watched_context = @watchedContext, repo_check = @repoCheck, user_repos = @userRepos, draft = @draft, edited_text = @editedText,
              removed_recipients = @removedRecipients, directives = @directives, fixed_requirement = @fixedRequirement,
              regeneration = @regeneration, failure = @failure, runs = @runs, posting = @posting,
-             quit_during_countdown = @quitDuringCountdown, manual = @manual, assignment = @assignment
+             quit_during_countdown = @quitDuringCountdown, manual = @manual, last_export = @lastExport, assignment = @assignment
            WHERE id = @id AND account_id = @account`,
         )
         .run({ ...values, id });
@@ -1263,6 +1317,8 @@ interface BundleRow {
   quit_during_countdown: number;
   /** 최근 멘션 확인에서 고른 수동 요청 묶음이면 1. */
   manual: number;
+  /** 마지막으로 내보낸 기록의 JSON. 내보낸 적이 없으면 `null`. */
+  last_export: string | null;
   /** 별도 감지 사유인 담당 업무 자료. */
   assignment: string | null;
 }
@@ -1323,7 +1379,7 @@ interface MinimalRecordRow {
   status: string;
   /** 처리한 시각(Unix epoch 밀리초). */
   processed_at: number;
-  /** 이 PC가 게시한 글의 ID. 게시됨이 아니면 `null`. */
+  /** 이 PC가 게시한 글의 ID. 게시하지 않고 처리했으면 `null`. */
   posted_id: string | null;
 }
 
